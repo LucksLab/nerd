@@ -12,11 +12,13 @@ probe_timecourse:
     - round1_free
     - round2_global
     - round3_constrained
+  # For reaction groups with many nucleotides where round2_global raises
+  # "math range error" (exp overflow), see config_profiled.yaml for the
+  # numerically robust round2_global_profiled alternative.
 
   # Reaction groups pulled from examples/nerd.sqlite
   rg_ids:
     - 3
-
 
   # The example database stores probing timecourse amplitudes under "modrate".
   valtype: modrate
