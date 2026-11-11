@@ -8,6 +8,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path, PurePosixPath
+import shutil
 import time
 import yaml
 from typing import Any, Callable, Dict, List, Optional
@@ -40,6 +41,32 @@ def _task(step: str):
     if task_class is None:
         raise ValueError("Task '%s' is not available in this build." % step)
     return task_class()
+
+
+_MUT_COUNT_RETRY_OUTPUTS = ("artifacts", "shapemapper_temp")
+
+
+def _prepare_retry_spec(task_name: str, spec: JobSpec) -> JobSpec:
+    """Clear generated mut_count output before reusing an attempt work directory."""
+    if task_name != "mut_count":
+        return spec
+
+    # Failed SSH attempts may have synchronized partial artifacts to the
+    # controller, so clear the local copy as well as the execution-host copy.
+    for name in _MUT_COUNT_RETRY_OUTPUTS:
+        path = spec.workdir / name
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.is_dir():
+            shutil.rmtree(path)
+
+    # Job commands run after changing into the exact work-unit directory. This
+    # handles SSH/Slurm workdirs without granting the scheduler a broad remote
+    # deletion primitive and is intentionally limited to two literal children.
+    cleanup = "rm -rf -- artifacts shapemapper_temp\n"
+    if not spec.command.startswith(cleanup):
+        spec.command = cleanup + spec.command
+    return spec
 
 
 def _context(
@@ -608,6 +635,7 @@ def retry_task(conn: sqlite3.Connection, task_id: int):
         raise ValueError("Only failed or cancelled attempts can be retried explicitly.")
     profile = _profile_for_row(row)
     spec = store.job_spec(row)
+    spec = _prepare_retry_spec(str(row["task_name"]), spec)
     prior_log = spec.workdir / "command.log"
     if prior_log.is_file():
         archived = spec.workdir / ("command.attempt-%s.log" % row["try_index"])

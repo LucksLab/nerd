@@ -265,6 +265,59 @@ def test_cancel_and_retry_are_attempt_aware(tmp_path, monkeypatch):
     conn.close()
 
 
+def test_mut_count_retry_clears_only_generated_work_unit_outputs(tmp_path, monkeypatch):
+    from nerd.scheduler import service
+    from nerd.scheduler.models import JobHandle, JobStatus, TaskState
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "run:\n  label: retry-mut-count\n  executor: quest\n"
+        "executors:\n  quest:\n    type: ssh_slurm\n"
+        "    host: quest\n    remote_base_dir: /scratch/nerd-runs\n"
+    )
+    conn = _db(tmp_path / "nerd.sqlite")
+    task_id = db_api.begin_task(
+        conn, "mut_count", "reaction_group", 9, "quest", str(tmp_path),
+        "retry-mut-count", "key",
+    )
+    workdir = tmp_path / "rg-9"
+    (workdir / "artifacts" / "sample").mkdir(parents=True)
+    (workdir / "artifacts" / "sample" / "partial.txt").write_text("partial")
+    (workdir / "shapemapper_temp").mkdir()
+    (workdir / "shapemapper_temp" / "collision.txt").write_text("stale")
+    (workdir / "keep.txt").write_text("keep")
+    spec = JobSpec(
+        "shapemapper --name sample", workdir,
+        remote_workdir="/scratch/nerd-runs/batch/rg-9",
+    )
+    attempt = store.create_attempt(conn, task_id, "quest", "ssh_slurm", spec, config)
+    store.transition_attempt(
+        conn, attempt["scheduler_attempt_id"], AttemptState.SCHEDULER_FAILED,
+        status=JobStatus(AttemptState.SCHEDULER_FAILED, exit_code=1),
+    )
+    store.transition_task(conn, task_id, TaskState.FAILED)
+
+    submitted_specs = []
+
+    class CapturingExecutor:
+        def submit(self, received_spec):
+            submitted_specs.append(received_spec)
+            return JobHandle("456")
+
+    monkeypatch.setattr(service, "executor_for", lambda profile: CapturingExecutor())
+    retried = retry_task(conn, task_id)
+
+    assert retried["try_index"] == 2
+    assert not (workdir / "artifacts").exists()
+    assert not (workdir / "shapemapper_temp").exists()
+    assert (workdir / "keep.txt").read_text() == "keep"
+    assert submitted_specs[0].command.startswith(
+        "rm -rf -- artifacts shapemapper_temp\n"
+    )
+    assert submitted_specs[0].command.endswith("shapemapper --name sample")
+    conn.close()
+
+
 def test_wait_for_task_can_collect_when_scheduler_finishes(monkeypatch):
     from nerd.scheduler import service
 
