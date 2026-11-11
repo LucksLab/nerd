@@ -416,7 +416,7 @@ def _sync_failure_diagnostics(row: sqlite3.Row, status: JobStatus) -> None:
 
 def _reconcile_one(conn: sqlite3.Connection, task_id: int) -> sqlite3.Row:
     row = store.latest_attempt_for_task(conn, task_id)
-    if row["executor_type"] == "controller" or row["scheduler_state"] in {
+    if row["executor_type"] in {"controller", store.SYNCHRONOUS_EXECUTOR} or row["scheduler_state"] in {
         AttemptState.COMPLETED.value, AttemptState.VALIDATION_FAILED.value,
         AttemptState.SUBMISSION_FAILED.value, AttemptState.CANCELLED.value,
     }:
@@ -466,12 +466,29 @@ def reconcile(conn: sqlite3.Connection, task_id: int):
     return row
 
 
+def _require_durable(row, task_id: int, action: str) -> None:
+    """Reject scheduler-only actions for tasks that ran in-process."""
+    if row["executor_type"] == store.SYNCHRONOUS_EXECUTOR:
+        raise ValueError(
+            "Task %s ran synchronously with 'nerd run', so there is nothing to %s. "
+            "Run the workflow again to repeat it." % (task_id, action)
+        )
+
+
 def _logs_for_row(row, tail: int) -> str:
+    if row["executor_type"] == store.SYNCHRONOUS_EXECUTOR and not row["log_path"]:
+        # Pure-Python workflows run no shell command, so no command log exists.
+        return (
+            "Task %s ran in-process and wrote no command log. Its messages are in "
+            "the run log under %s." % (
+                row["task_id"], Path(str(row["output_dir"] or ".")) / "run_logs",
+            )
+        )
     local_path = Path(row["log_path"])
     if local_path.is_file():
         lines = local_path.read_text(errors="replace").splitlines()
         return "\n".join(lines[-tail:]) if tail > 0 else ""
-    if row["executor_type"] == "controller":
+    if row["executor_type"] in {"controller", store.SYNCHRONOUS_EXECUTOR}:
         return ""
     return executor_for(_profile_for_row(row)).logs(
         JobHandle(str(row["scheduler_id"])), store.job_spec(row), tail=tail
@@ -515,6 +532,7 @@ def cancel_task(conn: sqlite3.Connection, task_id: int):
         store.rollup_parent(conn, task_id)
         return store.task_overview(conn, task_id)
     row = store.latest_attempt_for_task(conn, task_id)
+    _require_durable(row, task_id, "cancel")
     if row["executor_type"] == "controller":
         raise ValueError("Controller-only task is already complete and cannot be cancelled.")
     if row["scheduler_state"] in {
@@ -565,6 +583,7 @@ def collect_task(conn: sqlite3.Connection, task_id: int):
             raise RuntimeError("Some work units failed collection: %s" % "; ".join(errors))
         return overview
     row = reconcile(conn, task_id)
+    _require_durable(row, task_id, "collect")
     state = AttemptState(str(row["scheduler_state"]))
     if state == AttemptState.COMPLETED:
         return row
@@ -628,6 +647,7 @@ def retry_task(conn: sqlite3.Connection, task_id: int):
         store.rollup_parent(conn, task_id)
         return store.task_overview(conn, task_id)
     row = store.latest_attempt_for_task(conn, task_id)
+    _require_durable(row, task_id, "retry")
     if row["scheduler_state"] not in {
         AttemptState.SCHEDULER_FAILED.value, AttemptState.SUBMISSION_FAILED.value,
         AttemptState.CANCELLED.value, AttemptState.VALIDATION_FAILED.value,

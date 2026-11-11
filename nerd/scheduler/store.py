@@ -194,8 +194,63 @@ def latest_attempt_for_task(conn: sqlite3.Connection, task_id: int) -> sqlite3.R
         (task_id,),
     ).fetchone()
     if row is None:
-        raise ValueError("Task %s has no asynchronous attempts." % task_id)
+        return synchronous_task_row(conn, task_id)
     return get_attempt(conn, int(row[0]))
+
+
+SYNCHRONOUS_EXECUTOR = "synchronous"
+
+
+def synchronous_task_row(conn: sqlite3.Connection, task_id: int) -> Dict[str, Any]:
+    """Describe a task that ran in-process with ``nerd run`` in the attempt-row shape.
+
+    A synchronous run never creates a scheduler attempt, so lifecycle views
+    (``task show``, ``task logs``, ``task list``) would otherwise have nothing
+    to display for the default execution mode. The row is built from
+    ``core_tasks`` plus the task's last recorded command attempt, which exists
+    only when the workflow ran a shell command.
+    """
+    task = task_record(conn, task_id)
+    attempt = conn.execute(
+        "SELECT id, try_index, exit_code, log_path FROM core_task_attempts "
+        "WHERE task_id=? ORDER BY try_index DESC LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    failed = task["state"] in {"failed", "cancelled"}
+    return {
+        "scheduler_attempt_id": None,
+        "attempt_id": attempt[0] if attempt else None,
+        "task_id": int(task["id"]),
+        "try_index": attempt[1] if attempt else None,
+        "executor_profile": task["backend"] or "local",
+        "executor_type": SYNCHRONOUS_EXECUTOR,
+        "scheduler_state": SYNCHRONOUS_EXECUTOR,
+        "scheduler_id": None,
+        "remote_workdir": None,
+        "log_path": attempt[3] if attempt else None,
+        "exit_code": attempt[2] if attempt else None,
+        "signal": None,
+        "error": task["message"] if failed else None,
+        "submitted_at": task["started_at"],
+        "scheduler_started_at": task["started_at"],
+        "scheduler_finished_at": task["ended_at"],
+        "collected_at": task["ended_at"],
+        "job_spec_json": None,
+        "config_path": None,
+        "task_name": task["task_name"],
+        "task_state": task["state"],
+        "label": task["label"],
+        "output_dir": task["output_dir"],
+        "task_message": task["message"],
+        "task_started_at": task["started_at"],
+        "task_ended_at": task["ended_at"],
+        "tool": task["tool"],
+        "tool_version": task["tool_version"],
+        "parent_task_id": task["parent_task_id"],
+        "unit_key": task["unit_key"],
+        "unit_label": task["unit_label"],
+        "unit_index": task["unit_index"],
+    }
 
 
 def task_record(conn: sqlite3.Connection, task_id: int) -> sqlite3.Row:

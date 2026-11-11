@@ -49,7 +49,7 @@ def test_database_selector_is_natural_on_lifecycle_command(
     result = cli_runner.invoke(app, ["task", "show", "1", "--db", str(selected_db)])
 
     assert result.exit_code == 1
-    assert "Task 1 has no asynchronous attempts" in result.output
+    assert "Task 1 does not exist" in result.output
     assert selected_db.exists()
     assert not (tmp_path / "nerd.sqlite").exists()
 
