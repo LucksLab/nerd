@@ -96,9 +96,17 @@ def analysis_conn():
 def test_catalog_prioritizes_reaction_metadata_and_lists_available_types(analysis_conn):
     catalog = analysis_catalog(analysis_conn)
 
+    assert catalog["constructs"] == [{
+        "construct_id": 1,
+        "disp_name": "switch WT",
+        "sequence": "AC",
+        "nucleotide_ids": [1, 2],
+    }]
+
     run = next(item for item in catalog["fmod_runs"] if item["fmod_run_id"] == 12)
     assert run["sample_name"] == "time-30"
     assert run["construct_name"] == "switch WT"
+    assert run["construct_id"] == 1
     assert run["buffer_name"] == "HEPES 7.5"
     assert run["temperature"] == 25
     assert run["replicate"] == 1
@@ -107,6 +115,8 @@ def test_catalog_prioritizes_reaction_metadata_and_lists_available_types(analysi
 
     group = catalog["reaction_groups"][0]
     assert group["rg_label"] == "WT_25C_rep1"
+    assert group["construct_id"] == 1
+    assert group["construct_count"] == 1
     assert group["timepoint_count"] == 2
     assert group["time_min"] == 30
     assert group["time_max"] == 60

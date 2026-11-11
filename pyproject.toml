@@ -31,6 +31,7 @@ dev = [
 webui = [
     "fastapi>=0.110",       # sample-input-helper backend
     "uvicorn>=0.29",        # ASGI server for the webui
+    "ViennaRNA>=2.6",       # minimum-free-energy secondary structures
 ]
 
 [tool.setuptools.packages.find]

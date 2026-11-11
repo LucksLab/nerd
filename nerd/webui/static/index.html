@@ -70,6 +70,8 @@
 </div>
 
 <main id="analyzeWorkspace" class="analyze-workspace hidden">
+  <div class="analysis-layout">
+    <div class="analysis-data-pane">
   <section id="modrateView" class="analysis-view active">
     <div class="analysis-controls">
       <div class="analysis-control-wide">
@@ -134,6 +136,56 @@
     <div id="timecourseEmpty" class="analysis-empty">Choose a reaction group and nucleotide sites to inspect their time courses.</div>
     <div id="timecoursePlots" class="timecourse-plots hidden"></div>
   </section>
+    </div>
+
+  <aside class="structure-prototype" aria-labelledby="structurePrototypeTitle">
+    <div class="structure-prototype-head">
+      <div>
+        <h2 id="structurePrototypeTitle">Secondary structure</h2>
+        <span class="hint">Private viewer prototype · structures are not saved</span>
+      </div>
+    </div>
+    <details id="structureSetup" class="structure-setup" open>
+      <summary><b>Structure setup</b><span id="structureSetupSummary" class="hint">Choose a construct and enter a structure</span></summary>
+      <div class="structure-prototype-controls">
+      <label class="field">Construct
+        <select id="structureConstruct" class="input" disabled></select>
+      </label>
+      <div class="structure-sequence-block">
+        <div class="control-heading"><b>Sequence</b><span id="structureSequenceLength" class="hint"></span></div>
+        <div id="structureSequence" class="structure-sequence">Connect to a project to choose a construct.</div>
+      </div>
+      <label class="field">Dot-bracket structure <span class="hint">editable</span>
+        <textarea id="structureDotBracket" class="input input-mono" rows="3" spellcheck="false"
+          placeholder="(((...)))"></textarea>
+      </label>
+      <div class="structure-prototype-actions">
+        <button id="renderStructureBtn" class="btn btn-primary btn-sm" type="button" disabled>Render structure</button>
+        <button id="predictMfeBtn" class="btn btn-secondary btn-sm" type="button" disabled>Use ViennaRNA MFE</button>
+      </div>
+      <span id="structurePredictionStatus" class="hint">ViennaRNA MFE is loaded by default. You can replace it with your own dot-bracket structure.</span>
+      <span class="hint">Whitespace is ignored · press Cmd/Ctrl+Enter to render</span>
+      <div id="structurePrototypeError" class="form-error" role="alert"></div>
+      </div>
+    </details>
+    <div class="structure-color-control">
+      <div class="field"><label id="structureColorHeading" for="structureColorSource">Color by Raw reactivities</label>
+        <select id="structureColorSource" class="input input-sm" disabled>
+          <option value="none">None</option>
+        </select>
+        <span class="structure-scale-row" aria-label="Color scale range">
+          <span class="hint">Scale</span>
+          <input id="structureColorMin" class="input input-sm" type="number" step="any" placeholder="min: auto" aria-label="Color scale minimum">
+          <span class="hint">to</span>
+          <input id="structureColorMax" class="input input-sm" type="number" step="any" placeholder="max: auto" aria-label="Color scale maximum">
+          <button id="structureColorAutoBtn" class="btn btn-ghost btn-sm" type="button">Auto</button>
+        </span>
+      </div>
+      <span id="structureColorStatus" class="hint">Select analysis data to make it available here.</span>
+    </div>
+    <div id="rfviewHost" class="rfview-host" aria-label="RNA secondary structure viewer"></div>
+    </aside>
+  </div>
 </main>
 
 <!-- ---------- collapsible panels ---------- -->
@@ -326,6 +378,7 @@
 
 <div id="toasts" class="toasts"></div>
 <script src="/static/vendor/tabulator/tabulator.min.js"></script>
+<script src="/static/vendor/rfview/RFview.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

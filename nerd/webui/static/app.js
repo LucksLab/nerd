@@ -25,13 +25,19 @@ let dirtyProbeSampleIds = new Set();
 let pendingCreateCellEdits = new Map();
 let createCellEditTimer = null;
 let createCellEditInFlight = false;
-let analysisCatalog = { fmod_runs: [], reaction_groups: [] };
+let analysisCatalog = { constructs: [], fmod_runs: [], reaction_groups: [] };
 let timecourseSites = [];
 let selectedRunIds = [];
 let selectedKobsGroupIds = [];
 let modificationRateData = null;
 let kineticRateData = null;
 let timecourseData = null;
+let timecourseKineticRateData = null;
+let timecourseKineticRateRequest = 0;
+let timecourseKineticRateKey = null;
+let structureViewer = null;
+let structurePredictionRequest = 0;
+const structurePredictionCache = new Map();
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PLOT_COLORS = ["#4338ca", "#0891b2", "#b45309"];
@@ -686,6 +692,7 @@ function groupLabel(group) {
 
 async function loadAnalysisCatalog() {
   analysisCatalog = await api("/api/analyze/catalog");
+  renderStructureConstructChoices();
   renderFmodRunChoices();
   renderKobsGroupChoices();
   const groups = analysisCatalog.reaction_groups || [];
@@ -698,6 +705,382 @@ async function loadAnalysisCatalog() {
   if (groups.length && !$("reactionGroupSelect").value) $("reactionGroupSelect").value = String(groups[0].rg_id);
   if (groups.length) await selectReactionGroup();
 }
+
+function ensureStructureViewer() {
+  if (structureViewer) return structureViewer;
+  if (typeof RFviewJS !== "function") {
+    throw new Error("RFviewJS could not be loaded.");
+  }
+  structureViewer = new RFviewJS($("rfviewHost"), {
+    toolbarPosition: "top",
+    statusBar: true,
+    canvasDrop: false,
+    showColors: false,
+    buttons: {
+      upload: false,
+      rfam: false,
+      cleanOne: false,
+      cleanAll: false,
+      manualInput: false,
+      colorMap: false,
+      pairAnnotations: false,
+    },
+  });
+  return structureViewer;
+}
+
+function selectedStructureConstruct() {
+  const constructId = Number($("structureConstruct").value);
+  return (analysisCatalog.constructs || []).find((construct) => construct.construct_id === constructId);
+}
+
+function activeAnalysisView() {
+  return document.querySelector("[data-analysis-view].active")?.dataset.analysisView || "modrateView";
+}
+
+function syncStructureConstruct(constructId) {
+  const normalizedId = Number(constructId);
+  if (!normalizedId || selectedStructureConstruct()?.construct_id === normalizedId) return;
+  if (!(analysisCatalog.constructs || []).some((construct) => construct.construct_id === normalizedId)) return;
+  $("structureConstruct").value = String(normalizedId);
+  updateStructureSequence();
+}
+
+function syncStructureConstructFromItems(items) {
+  const constructIds = [...new Set(items.map((item) => Number(item?.construct_id)).filter(Boolean))];
+  if (constructIds.length === 1) syncStructureConstruct(constructIds[0]);
+}
+
+function renderStructureConstructChoices() {
+  const select = $("structureConstruct");
+  const constructs = analysisCatalog.constructs || [];
+  setSelectOptions(
+    select,
+    constructs.map((construct) => ({ value: construct.construct_id, label: construct.disp_name })),
+    select.value,
+    constructs.length ? "Choose a construct…" : "No constructs in this project",
+  );
+  select.disabled = !constructs.length;
+  if (constructs.length && !select.value) select.value = String(constructs[0].construct_id);
+  updateStructureSequence();
+}
+
+function updateStructureSequence() {
+  const requestId = ++structurePredictionRequest;
+  const construct = selectedStructureConstruct();
+  const sequence = String(construct?.sequence || "").replace(/\s/g, "");
+  $("structureSequence").textContent = sequence || "Choose a construct to view its sequence.";
+  $("structureSequenceLength").textContent = sequence ? `${sequence.length} nt` : "";
+  $("structureDotBracket").value = "";
+  $("structureDotBracket").dataset.custom = "false";
+  $("structureDotBracket").placeholder = sequence ? ".".repeat(Math.min(sequence.length, 60)) : "(((...)))";
+  $("renderStructureBtn").disabled = !sequence;
+  $("predictMfeBtn").disabled = !sequence;
+  $("structurePredictionStatus").textContent = sequence ? "Loading ViennaRNA MFE…" : "";
+  $("structurePrototypeError").textContent = "";
+  $("structureSetupSummary").textContent = construct
+    ? `${construct.disp_name} · ${sequence.length} nt`
+    : "Choose a construct and enter a structure";
+  $("structureSetup").open = true;
+  structureViewer?.clear();
+  refreshStructureColorSources();
+  if (construct && sequence) loadMfeStructure(construct, requestId);
+}
+
+async function loadMfeStructure(construct = selectedStructureConstruct(), requestId = ++structurePredictionRequest) {
+  if (!construct) return;
+  const field = $("structureDotBracket");
+  const button = $("predictMfeBtn");
+  const status = $("structurePredictionStatus");
+  const error = $("structurePrototypeError");
+  button.disabled = true;
+  status.textContent = "Loading ViennaRNA MFE…";
+  error.textContent = "";
+  try {
+    let prediction = structurePredictionCache.get(construct.construct_id);
+    if (!prediction) {
+      prediction = await api(`/api/analyze/structures/${construct.construct_id}/mfe`);
+      structurePredictionCache.set(construct.construct_id, prediction);
+    }
+    if (requestId !== structurePredictionRequest || selectedStructureConstruct()?.construct_id !== construct.construct_id) return;
+    field.value = prediction.structure;
+    field.dataset.custom = "false";
+    field.dataset.energy = String(prediction.energy_kcal_mol);
+    status.textContent = `ViennaRNA MFE · ${Number(prediction.energy_kcal_mol).toFixed(2)} kcal/mol`;
+    renderStructurePrototype(false);
+  } catch (exception) {
+    if (requestId !== structurePredictionRequest) return;
+    status.textContent = "MFE unavailable; enter a dot-bracket structure to continue.";
+    error.textContent = exception.message;
+    $("structureSetup").open = true;
+  } finally {
+    if (requestId === structurePredictionRequest) button.disabled = false;
+  }
+}
+
+function structureColorSources() {
+  const construct = selectedStructureConstruct();
+  const sources = [{ value: "none", label: "None" }];
+  if (!construct) return sources;
+  const view = activeAnalysisView();
+  if (view === "modrateView" && modificationRateData) {
+    selectedRunIds.forEach((runId) => {
+      const run = analysisCatalog.fmod_runs.find((item) => item.fmod_run_id === runId);
+      if (run?.construct_id !== construct.construct_id) return;
+      sources.push({
+        value: `raw:${runId}`,
+        label: `Raw reactivities · ${run.sample_name} · ${modificationRateData.valtype}`,
+      });
+    });
+  }
+  if (view === "kobsView" && kineticRateData) {
+    const logged = $("logKobsToggle").checked;
+    selectedKobsGroupIds.forEach((groupId) => {
+      const group = analysisCatalog.reaction_groups.find((item) => item.rg_id === groupId);
+      if (Number(group?.construct_count) !== 1 || group?.construct_id !== construct.construct_id) return;
+      sources.push({
+        value: `kobs:${groupId}`,
+        label: `Fitted rates · ${group.rg_label || `group ${groupId}`} · ${logged ? "−ln(k_obs)" : "k_obs"}`,
+      });
+    });
+  }
+  const timecourseRateKey = `${Number($("reactionGroupSelect").value)}:${$("timecourseValtype").value}`;
+  if (view === "timecourseView"
+      && timecourseKineticRateKey === timecourseRateKey
+      && (timecourseKineticRateData?.values || []).length) {
+    const groupId = Number($("reactionGroupSelect").value);
+    const group = analysisCatalog.reaction_groups.find((item) => item.rg_id === groupId);
+    if (Number(group?.construct_count) === 1 && Number(group?.construct_id) === construct.construct_id) {
+      sources.push({
+        value: `timefit:${groupId}`,
+        label: `Fitted rates · ${group.rg_label || `group ${groupId}`} · −ln(k_obs)`,
+      });
+    }
+  }
+  return sources;
+}
+
+function refreshStructureColorSources() {
+  const select = $("structureColorSource");
+  const view = activeAnalysisView();
+  const headings = {
+    modrateView: "Color by Raw reactivities",
+    kobsView: "Color by Fitted rates",
+    timecourseView: "Color by Fitted rates",
+  };
+  $("structureColorHeading").textContent = headings[view] || "Color by selected data";
+  const sources = structureColorSources();
+  setSelectOptions(select, sources, select.value);
+  select.disabled = sources.length === 1;
+  if (![...select.options].some((option) => option.value === select.value)) select.value = "none";
+  const emptyMessages = {
+    modrateView: "Select raw-reactivity runs for this construct to enable coloring.",
+    kobsView: "Select fitted-rate groups for this construct to enable coloring.",
+    timecourseView: "Choose a time-course group with stored fitted rates.",
+  };
+  $("structureColorStatus").textContent = sources.length === 1
+    ? emptyMessages[view]
+    : "Choose one selected data series; missing positions remain gray.";
+}
+
+function structureColorBounds(values) {
+  const finite = values.filter((value) => Number.isFinite(value));
+  if (!finite.length) throw new Error("The selected data does not contain finite values.");
+  let autoMin = Math.min(...finite);
+  let autoMax = Math.max(...finite);
+  if (autoMin === autoMax) {
+    const padding = Math.max(Math.abs(autoMin) * .05, .01);
+    autoMin -= padding;
+    autoMax += padding;
+  }
+  const minText = $("structureColorMin").value.trim();
+  const maxText = $("structureColorMax").value.trim();
+  const min = minText === "" ? autoMin : Number(minText);
+  const max = maxText === "" ? autoMax : Number(maxText);
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    throw new Error("Color scale bounds must be finite numbers.");
+  }
+  if (min >= max) throw new Error("Color scale minimum must be less than its maximum.");
+  $("structureColorMin").placeholder = `min: ${fmtValue(autoMin, 4)}`;
+  $("structureColorMax").placeholder = `max: ${fmtValue(autoMax, 4)}`;
+  return { min, max };
+}
+
+function continuousStructureColorMap(values, title) {
+  const { min, max } = structureColorBounds(values);
+  return {
+    type: "gradient",
+    min,
+    max,
+    nanColor: "#9ca3af",
+    title,
+    stops: [
+      { value: min, color: "#2563eb" },
+      { value: min + (max - min) / 2, color: "#facc15" },
+      { value: max, color: "#dc2626" },
+    ],
+  };
+}
+
+function shapeStructureColorMap(values, title) {
+  const { min, max } = structureColorBounds(values);
+  const range = max - min;
+  return {
+    type: "discrete",
+    min,
+    max,
+    nanColor: "#9ca3af",
+    title,
+    stops: [
+      { value: min + range * .3, color: "#111827" },
+      { value: min + range * .7, color: "#f5c518" },
+      { value: max, color: "#cc0000" },
+    ],
+  };
+}
+
+function selectedStructureColorData(construct) {
+  const source = $("structureColorSource").value || "none";
+  if (source === "none") return { values: null, colorMap: null, measured: 0, label: "No color" };
+  const [kind, idText] = source.split(":");
+  const sourceId = Number(idText);
+  let rows = [];
+  let valueField;
+  let valueTransform = (value) => value;
+  let label;
+  if (kind === "raw") {
+    rows = (modificationRateData?.values || []).filter((row) => row.fmod_run_id === sourceId);
+    valueField = "fmod_val";
+    const run = analysisCatalog.fmod_runs.find((item) => item.fmod_run_id === sourceId);
+    label = `${run?.sample_name || `run ${sourceId}`} · ${modificationRateData?.valtype || "reactivity"}`;
+  } else if (kind === "kobs" || kind === "timefit") {
+    const rateData = kind === "timefit" ? timecourseKineticRateData : kineticRateData;
+    rows = (rateData?.values || []).filter((row) => row.rg_id === sourceId);
+    const logged = kind === "timefit" || $("logKobsToggle").checked;
+    valueField = logged ? "log_kobs" : "kobs";
+    if (logged) valueTransform = (value) => -value;
+    const group = analysisCatalog.reaction_groups.find((item) => item.rg_id === sourceId);
+    label = `${group?.rg_label || `group ${sourceId}`} · ${logged ? "−ln(k_obs)" : "k_obs"}`;
+  }
+  rows = rows.filter(analysisBaseIsVisible);
+  if (!rows.length) throw new Error("The selected coloring data is no longer available.");
+  if ((construct.nucleotide_ids || []).length !== String(construct.sequence || "").replace(/\s/g, "").length) {
+    throw new Error("This construct does not have one ordered nucleotide record per sequence position.");
+  }
+  const byNucleotide = new Map(rows.map((row) => [
+    Number(row.nt_id),
+    valueTransform(Number(row[valueField])),
+  ]));
+  const values = construct.nucleotide_ids.map((ntId) => {
+    const value = byNucleotide.get(Number(ntId));
+    return Number.isFinite(value) ? value : null;
+  });
+  const measured = values.filter((value) => value !== null).length;
+  if (!measured) throw new Error("No values from that data series map to this construct.");
+  return {
+    values,
+    measured,
+    label,
+    colorMap: kind === "raw" ? shapeStructureColorMap(values, label) : continuousStructureColorMap(values, label),
+  };
+}
+
+function dotBracketError(structure) {
+  if (!/^[().\[\]{}<>]+$/.test(structure)) {
+    return "Use only dot-bracket characters: . ( ) [ ] { } < >";
+  }
+  const opens = { "(": ")", "[": "]", "{": "}", "<": ">" };
+  const closes = new Set(Object.values(opens));
+  const stacks = { "(": [], "[": [], "{": [], "<": [] };
+  for (let index = 0; index < structure.length; index += 1) {
+    const char = structure[index];
+    if (opens[char]) stacks[char].push(index);
+    if (closes.has(char)) {
+      const open = Object.keys(opens).find((candidate) => opens[candidate] === char);
+      if (!stacks[open].length) return `Unmatched ${char} at position ${index + 1}.`;
+      stacks[open].pop();
+    }
+  }
+  const unmatched = Object.entries(stacks).find(([, positions]) => positions.length);
+  return unmatched ? `Unmatched ${unmatched[0]} at position ${unmatched[1].at(-1) + 1}.` : null;
+}
+
+function renderStructurePrototype(collapseSetup = true) {
+  const construct = selectedStructureConstruct();
+  const sequence = String(construct?.sequence || "").replace(/\s/g, "").toUpperCase().replaceAll("T", "U");
+  const structure = $("structureDotBracket").value.replace(/\s/g, "");
+  const error = $("structurePrototypeError");
+  error.textContent = "";
+  if (!construct) {
+    error.textContent = "Choose a construct.";
+    return;
+  }
+  if (!structure) {
+    error.textContent = "Enter a dot-bracket structure.";
+    return;
+  }
+  if (structure.length !== sequence.length) {
+    error.textContent = `Length mismatch: ${structure.length} structure characters for a ${sequence.length}-nt sequence.`;
+    return;
+  }
+  const validationError = dotBracketError(structure);
+  if (validationError) {
+    error.textContent = validationError;
+    return;
+  }
+  try {
+    const colorData = selectedStructureColorData(construct);
+    const viewer = ensureStructureViewer();
+    viewer.load({
+      id: construct.disp_name,
+      label: construct.disp_name,
+      sequence,
+      structure,
+      values: colorData.values || undefined,
+      colorMap: colorData.colorMap || undefined,
+    });
+    viewer.setShowColors(!!colorData.values);
+    $("structureColorStatus").textContent = colorData.values
+      ? `${colorData.label} · ${colorData.measured}/${sequence.length} positions · scale ${fmtValue(colorData.colorMap.min, 4)}–${fmtValue(colorData.colorMap.max, 4)}`
+      : "No data coloring.";
+    $("structureSetupSummary").textContent = `${construct.disp_name} · ${sequence.length} nt · rendered`;
+    if (collapseSetup) $("structureSetup").open = false;
+  } catch (exception) {
+    error.textContent = exception.message;
+    $("structureSetup").open = true;
+  }
+}
+
+$("structureConstruct").addEventListener("change", updateStructureSequence);
+$("renderStructureBtn").addEventListener("click", renderStructurePrototype);
+$("predictMfeBtn").addEventListener("click", () => loadMfeStructure());
+$("structureDotBracket").addEventListener("input", () => {
+  structurePredictionRequest += 1;
+  $("structureDotBracket").dataset.custom = "true";
+  $("predictMfeBtn").disabled = !selectedStructureConstruct();
+  $("structurePredictionStatus").textContent = "Custom dot-bracket structure";
+});
+$("structureDotBracket").addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") renderStructurePrototype();
+});
+$("structureColorSource").addEventListener("change", () => {
+  if (structureViewer && $("structureDotBracket").value.trim()) renderStructurePrototype(false);
+});
+[$("structureColorMin"), $("structureColorMax")].forEach((input) => {
+  input.addEventListener("change", () => {
+    if (structureViewer && $("structureColorSource").value !== "none") renderStructurePrototype(false);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && structureViewer && $("structureColorSource").value !== "none") {
+      renderStructurePrototype(false);
+    }
+  });
+});
+$("structureColorAutoBtn").addEventListener("click", () => {
+  $("structureColorMin").value = "";
+  $("structureColorMax").value = "";
+  if (structureViewer && $("structureColorSource").value !== "none") renderStructurePrototype(false);
+});
 
 function renderFmodRunChoices() {
   const list = $("fmodRunChoices");
@@ -720,6 +1103,9 @@ function renderFmodRunChoices() {
       selectedRunIds = input.checked
         ? [...selectedRunIds, run.fmod_run_id]
         : selectedRunIds.filter((id) => id !== run.fmod_run_id);
+      syncStructureConstructFromItems(selectedRunIds.map((id) =>
+        analysisCatalog.fmod_runs.find((item) => item.fmod_run_id === id)
+      ).filter(Boolean));
       renderFmodRunChoices();
       updateModrateValtypes();
     });
@@ -762,18 +1148,26 @@ async function loadModificationRates() {
   const valtype = $("modrateValtype").value;
   if (!selectedRunIds.length || !valtype) {
     modificationRateData = null;
+    refreshStructureColorSources();
     setExportEnabled("exportModrateBtn", false);
     $("modrateEmpty").classList.remove("hidden");
     $("modratePlotScroll").classList.add("hidden");
     return;
   }
+  modificationRateData = null;
+  refreshStructureColorSources();
   const query = new URLSearchParams({ valtype });
   selectedRunIds.forEach((id) => query.append("run_id", id));
   setExportEnabled("exportModrateBtn", false);
   try {
     modificationRateData = await api(`/api/analyze/modification-rates?${query}`);
     renderModificationRatePlot(modificationRateData);
-  } catch (e) { toast(e.message, "err"); }
+    refreshStructureColorSources();
+  } catch (e) {
+    modificationRateData = null;
+    refreshStructureColorSources();
+    toast(e.message, "err");
+  }
 }
 
 function svgElement(name, attrs = {}) {
@@ -904,6 +1298,9 @@ function renderKobsGroupChoices() {
       selectedKobsGroupIds = input.checked
         ? [...selectedKobsGroupIds, group.rg_id]
         : selectedKobsGroupIds.filter((id) => id !== group.rg_id);
+      syncStructureConstructFromItems(selectedKobsGroupIds.map((id) =>
+        analysisCatalog.reaction_groups.find((item) => item.rg_id === id)
+      ).filter(Boolean));
       renderKobsGroupChoices();
       updateKobsValtypes();
     });
@@ -947,6 +1344,7 @@ async function loadKineticRates() {
   const valtype = $("kobsValtype").value;
   if (!selectedKobsGroupIds.length || !valtype) {
     kineticRateData = null;
+    refreshStructureColorSources();
     setExportEnabled("exportKobsBtn", false);
     $("kobsEmpty").textContent = selectedKobsGroupIds.length
       ? "The selected reaction groups do not share a fitted data type."
@@ -955,13 +1353,20 @@ async function loadKineticRates() {
     $("kobsPlotScroll").classList.add("hidden");
     return;
   }
+  kineticRateData = null;
+  refreshStructureColorSources();
   const query = new URLSearchParams({ valtype });
   selectedKobsGroupIds.forEach((id) => query.append("rg_id", id));
   setExportEnabled("exportKobsBtn", false);
   try {
     kineticRateData = await api(`/api/analyze/kinetic-rates?${query}`);
     renderKineticRatePlot(kineticRateData);
-  } catch (e) { toast(e.message, "err"); }
+    refreshStructureColorSources();
+  } catch (e) {
+    kineticRateData = null;
+    refreshStructureColorSources();
+    toast(e.message, "err");
+  }
 }
 
 function renderKineticRatePlot(data) {
@@ -1045,6 +1450,24 @@ document.querySelectorAll("[data-analysis-view]").forEach((button) => {
     document.querySelectorAll(".analysis-view").forEach((view) => view.classList.remove("active"));
     button.classList.add("active");
     $(button.dataset.analysisView).classList.add("active");
+    if (button.dataset.analysisView === "modrateView") {
+      syncStructureConstructFromItems(selectedRunIds.map((id) =>
+        analysisCatalog.fmod_runs.find((item) => item.fmod_run_id === id)
+      ).filter(Boolean));
+    }
+    if (button.dataset.analysisView === "kobsView") {
+      syncStructureConstructFromItems(selectedKobsGroupIds.map((id) =>
+        analysisCatalog.reaction_groups.find((item) => item.rg_id === id)
+      ).filter(Boolean));
+    }
+    if (button.dataset.analysisView === "timecourseView") {
+      const group = analysisCatalog.reaction_groups.find((item) =>
+        item.rg_id === Number($("reactionGroupSelect").value)
+      );
+      if (group) syncStructureConstruct(group.construct_id);
+    }
+    refreshStructureColorSources();
+    if (structureViewer && $("structureDotBracket").value.trim()) renderStructurePrototype(false);
     if (button.dataset.analysisView === "timecourseView") loadTimecourseData();
     if (button.dataset.analysisView === "kobsView") loadKineticRates();
   });
@@ -1052,18 +1475,29 @@ document.querySelectorAll("[data-analysis-view]").forEach((button) => {
 
 $("modrateValtype").addEventListener("change", loadModificationRates);
 $("kobsValtype").addEventListener("change", loadKineticRates);
-$("logKobsToggle").addEventListener("change", () => renderKineticRatePlot(kineticRateData));
+$("logKobsToggle").addEventListener("change", () => {
+  renderKineticRatePlot(kineticRateData);
+  refreshStructureColorSources();
+  if (structureViewer && $("structureColorSource").value.startsWith("kobs:")) renderStructurePrototype(false);
+});
 $("kobsR2Threshold").addEventListener("input", () => renderKineticRatePlot(kineticRateData));
 $("acOnlyToggle").addEventListener("change", () => {
   if (modificationRateData) renderModificationRatePlot(modificationRateData);
   if (kineticRateData) renderKineticRatePlot(kineticRateData);
   if (timecourseSites.length) renderTimecourseSiteSelectors();
+  if (structureViewer && $("structureColorSource").value !== "none") renderStructurePrototype(false);
 });
 
 async function selectReactionGroup() {
   const rgId = Number($("reactionGroupSelect").value);
   const group = analysisCatalog.reaction_groups.find((item) => item.rg_id === rgId);
-  if (!group) return;
+  if (!group) {
+    timecourseKineticRateData = null;
+    timecourseKineticRateKey = null;
+    refreshStructureColorSources();
+    return;
+  }
+  if (activeAnalysisView() === "timecourseView") syncStructureConstruct(group.construct_id);
   const details = [];
   if (group.probe_concentration !== null) details.push(`probe concentration ${group.probe_concentration}`);
   if (group.rt_protocol) details.push(`RT ${group.rt_protocol}`);
@@ -1107,6 +1541,7 @@ function renderTimecourseSiteSelectors() {
 async function loadTimecourseData() {
   const rgId = $("reactionGroupSelect").value;
   const valtype = $("timecourseValtype").value;
+  loadTimecourseStructureRates();
   const ntIds = [...$("timecourseSiteSelectors").querySelectorAll("select")]
     .map((select) => select.value).filter(Boolean);
   const uniqueNtIds = [...new Set(ntIds)];
@@ -1124,6 +1559,39 @@ async function loadTimecourseData() {
     timecourseData = await api(`/api/analyze/timecourse?${query}`);
     renderTimecoursePlots(timecourseData);
   } catch (e) { toast(e.message, "err"); }
+}
+
+async function loadTimecourseStructureRates() {
+  const rgId = Number($("reactionGroupSelect").value);
+  const valtype = $("timecourseValtype").value;
+  const requestId = ++timecourseKineticRateRequest;
+  const key = rgId && valtype ? `${rgId}:${valtype}` : null;
+  if (!key) {
+    timecourseKineticRateData = null;
+    timecourseKineticRateKey = null;
+    refreshStructureColorSources();
+    return;
+  }
+  if (timecourseKineticRateData && timecourseKineticRateKey === key) {
+    refreshStructureColorSources();
+    return;
+  }
+  timecourseKineticRateData = null;
+  timecourseKineticRateKey = null;
+  refreshStructureColorSources();
+  try {
+    const query = new URLSearchParams({ rg_id: rgId, valtype });
+    const data = await api(`/api/analyze/kinetic-rates?${query}`);
+    if (requestId !== timecourseKineticRateRequest) return;
+    timecourseKineticRateData = data;
+    timecourseKineticRateKey = key;
+    refreshStructureColorSources();
+  } catch (e) {
+    if (requestId !== timecourseKineticRateRequest) return;
+    timecourseKineticRateData = null;
+    timecourseKineticRateKey = null;
+    refreshStructureColorSources();
+  }
 }
 
 function renderTimecoursePlots(data) {
@@ -1239,7 +1707,7 @@ $("exportKobsBtn").addEventListener("click", () => {
   }));
   exportCsv(
     exportName("fitted-rates", kineticRateData?.valtype),
-    ["rg_id", "rg_label", "fit_run_id", "fit_kind", "model", "created_at", "nt_id", "site", "base", "site_base", "valtype", "log_kobs", "kobs", "log_kdeg", "kdeg", "r2", "display_scale", "display_value", "r2_threshold", "below_r2_threshold"],
+    ["rg_id", "rg_label", "fit_run_id", "fit_kind", "model", "created_at", "nt_id", "site", "base", "site_base", "valtype", "log_kappa", "kappa", "log_kobs", "kobs", "log_kdeg", "kdeg", "r2", "display_scale", "display_value", "r2_threshold", "below_r2_threshold"],
     rows,
   );
 });

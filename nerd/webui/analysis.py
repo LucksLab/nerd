@@ -18,6 +18,20 @@ def _dict_rows(rows: Iterable[Any]) -> List[Dict[str, Any]]:
 
 def analysis_catalog(conn: Any) -> Dict[str, Any]:
     """Return experiment-aware selectors for modification runs and timecourses."""
+    constructs = _dict_rows(conn.execute(
+        """
+        SELECT id AS construct_id, disp_name, sequence
+        FROM meta_constructs
+        ORDER BY LOWER(disp_name), id
+        """
+    ).fetchall())
+    nucleotide_ids: Dict[int, List[int]] = {}
+    for row in conn.execute(
+        "SELECT id, construct_id FROM meta_nucleotides ORDER BY construct_id, id"
+    ).fetchall():
+        nucleotide_ids.setdefault(int(row["construct_id"]), []).append(int(row["id"]))
+    for construct in constructs:
+        construct["nucleotide_ids"] = nucleotide_ids.get(int(construct["construct_id"]), [])
     fmod_runs = _dict_rows(conn.execute(
         """
         SELECT
@@ -36,6 +50,7 @@ def analysis_catalog(conn: Any) -> Dict[str, Any]:
             pr.probe_concentration,
             pr.rt_protocol,
             pr.done_by,
+            pr.construct_id,
             mc.disp_name AS construct_name,
             COALESCE(mb.disp_name, mb.name) AS buffer_name,
             GROUP_CONCAT(DISTINCT fv.valtype) AS valtypes
@@ -57,6 +72,8 @@ def analysis_catalog(conn: Any) -> Dict[str, Any]:
         SELECT
             prg.rg_id,
             prg.rg_label,
+            MIN(pr.construct_id) AS construct_id,
+            COUNT(DISTINCT pr.construct_id) AS construct_count,
             GROUP_CONCAT(DISTINCT mc.disp_name) AS construct_name,
             GROUP_CONCAT(DISTINCT COALESCE(mb.disp_name, mb.name)) AS buffer_name,
             GROUP_CONCAT(DISTINCT pr.temperature) AS temperature,
@@ -105,7 +122,11 @@ def analysis_catalog(conn: Any) -> Dict[str, Any]:
         group["valtypes"] = _csv_values(group.get("valtypes"))
         group["fit_valtypes"] = _csv_values(group.get("fit_valtypes"))
 
-    return {"fmod_runs": fmod_runs, "reaction_groups": reaction_groups}
+    return {
+        "constructs": constructs,
+        "fmod_runs": fmod_runs,
+        "reaction_groups": reaction_groups,
+    }
 
 
 def kinetic_rates(conn: Any, rg_ids: Sequence[int], valtype: str) -> Dict[str, Any]:
@@ -184,6 +205,11 @@ def kinetic_rates(conn: Any, rg_ids: Sequence[int], valtype: str) -> Dict[str, A
         fit["log_kdeg"] = log_kdeg
         fit["kdeg"] = kdeg
         try:
+            normalized = _normalized_rate_params(params)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        fit.update(normalized)
+        try:
             r2 = float(params["diag:r2"]) if "diag:r2" in params else None
             fit["r2"] = r2 if r2 is not None and math.isfinite(r2) else None
         except (TypeError, ValueError):
@@ -204,11 +230,6 @@ def modification_rates(conn: Any, run_ids: Sequence[int], valtype: str) -> Dict[
     normalized_valtype = str(valtype or "").strip()
     if not normalized_valtype:
         raise ValueError("Choose a data type.")
-        try:
-            normalized = _normalized_rate_params(params)
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-        fit.update(normalized)
 
     placeholders = ",".join("?" for _ in selected)
     rows = _dict_rows(conn.execute(
@@ -269,28 +290,6 @@ def timecourse_options(conn: Any, rg_id: int) -> Dict[str, Any]:
     return {"rg_id": int(rg_id), "sites": list(sites.values())}
 
 
-def _fit_curve(params: Dict[str, float], time_max: float, points: int = 200) -> List[Dict[str, float]]:
-    normalized = _normalized_rate_params(params)
-    log_kappa = normalized["log_kappa"]
-    log_kdeg = float(params["log_kdeg"])
-    log_fmod0 = float(params["log_fmod0"])
-    kappa = math.exp(log_kappa)
-    kdeg = math.exp(log_kdeg)
-    fmod0 = math.exp(log_fmod0)
-    upper = max(1.0, float(time_max))
-    curve = []
-    for index in range(points):
-        time = upper * index / (points - 1)
-        value = 1.0 - math.exp(-kappa * (1.0 - math.exp(-kdeg * time))) + fmod0
-        curve.append({"time": time, "fmod_val": value})
-    return curve
-
-
-def _best_fits(conn: Any, rg_id: int, nt_ids: Sequence[int], valtype: str) -> Dict[int, Dict[str, Any]]:
-    placeholders = ",".join("?" for _ in nt_ids)
-    rows = _dict_rows(conn.execute(
-        f"""
-        SELECT
 def _normalized_rate_params(params: Mapping[str, Any]) -> Dict[str, float]:
     if params.get("log_kdeg") not in (None, ""):
         log_kdeg = float(params["log_kdeg"])
@@ -322,6 +321,28 @@ def _normalized_rate_params(params: Mapping[str, Any]) -> Dict[str, float]:
     }
 
 
+def _fit_curve(params: Dict[str, float], time_max: float, points: int = 200) -> List[Dict[str, float]]:
+    normalized = _normalized_rate_params(params)
+    log_kappa = normalized["log_kappa"]
+    log_kdeg = float(params["log_kdeg"])
+    log_fmod0 = float(params["log_fmod0"])
+    kappa = math.exp(log_kappa)
+    kdeg = math.exp(log_kdeg)
+    fmod0 = math.exp(log_fmod0)
+    upper = max(1.0, float(time_max))
+    curve = []
+    for index in range(points):
+        time = upper * index / (points - 1)
+        value = 1.0 - math.exp(-kappa * (1.0 - math.exp(-kdeg * time))) + fmod0
+        curve.append({"time": time, "fmod_val": value})
+    return curve
+
+
+def _best_fits(conn: Any, rg_id: int, nt_ids: Sequence[int], valtype: str) -> Dict[int, Dict[str, Any]]:
+    placeholders = ",".join("?" for _ in nt_ids)
+    rows = _dict_rows(conn.execute(
+        f"""
+        SELECT
             r.id AS fit_run_id,
             r.nt_id,
             r.fit_kind,

@@ -44,6 +44,7 @@ from nerd.webui.analysis import (
     analysis_catalog, kinetic_rates, modification_rates, timecourse_data,
     timecourse_options,
 )
+from nerd.webui.structure import StructurePredictionError, predict_mfe_structure
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -217,6 +218,21 @@ def _analysis_connection() -> Any:
 @app.get("/api/analyze/catalog")
 def get_analysis_catalog() -> Dict[str, Any]:
     return analysis_catalog(_analysis_connection())
+
+
+@app.get("/api/analyze/structures/{construct_id}/mfe")
+def get_mfe_structure(construct_id: int) -> Dict[str, Any]:
+    row = _analysis_connection().execute(
+        "SELECT disp_name, sequence FROM meta_constructs WHERE id = ?",
+        (construct_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Construct not found.")
+    try:
+        prediction = predict_mfe_structure(row["sequence"] or "")
+    except StructurePredictionError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"construct_id": construct_id, "disp_name": row["disp_name"], **prediction}
 
 
 @app.get("/api/analyze/modification-rates")
