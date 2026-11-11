@@ -87,3 +87,45 @@ def test_missing_task_is_reported_as_missing(synchronous_run):
 
     with pytest.raises(ValueError, match="Task 999 does not exist"):
         service.reconcile(conn, 999)
+
+
+@pytest.fixture
+def cached_run(tmp_path):
+    db_path = tmp_path / "nerd.sqlite"
+    conn = db_api.connect(db_path)
+    db_api.init_schema(conn)
+    cfg = {"run": {"label": "sync", "output_dir": str(tmp_path / "output"), "backend": "local"}}
+    _InProcessTask().exec(conn, cfg)
+    cached = _InProcessTask().exec(conn, cfg)
+    assert cached.status == "cached"
+    yield conn, db_path, cached
+    conn.close()
+
+
+def test_task_list_includes_cached_tasks_without_reconciling_them(
+    cli_runner, cached_run, monkeypatch
+):
+    _, db_path, cached = cached_run
+
+    def unexpected_reconcile(conn, task_id):
+        raise AssertionError("terminal task %s was sent for reconciliation" % task_id)
+
+    monkeypatch.setattr(service, "reconcile", unexpected_reconcile)
+    result = cli_runner.invoke(app, ["task", "list", "--db", str(db_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "cached" in result.output
+    assert str(cached.task_id) in result.output
+
+
+@pytest.mark.parametrize("waiter", [service.wait_for_task, service.watch_task])
+def test_waiting_on_a_cached_task_returns_immediately(cached_run, monkeypatch, waiter):
+    conn, _, cached = cached_run
+
+    def unexpected_sleep(seconds):
+        raise AssertionError("waited on a task that is already finished")
+
+    monkeypatch.setattr(service.time, "sleep", unexpected_sleep)
+    row = waiter(conn, cached.task_id)
+
+    assert row["task_state"] == "cached"

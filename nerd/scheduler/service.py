@@ -414,6 +414,14 @@ def _sync_failure_diagnostics(row: sqlite3.Row, status: JobStatus) -> None:
         error_marker.unlink()
 
 
+# States after which a root task never changes again. "cached" is written by
+# the synchronous cache-hit path and has no TaskState member.
+TERMINAL_TASK_STATES = frozenset({
+    TaskState.COMPLETED.value, TaskState.PARTIAL_SUCCESS.value,
+    TaskState.FAILED.value, TaskState.CANCELLED.value, "cached",
+})
+
+
 def _reconcile_one(conn: sqlite3.Connection, task_id: int) -> sqlite3.Row:
     row = store.latest_attempt_for_task(conn, task_id)
     if row["executor_type"] in {"controller", store.SYNCHRONOUS_EXECUTOR} or row["scheduler_state"] in {
@@ -680,17 +688,11 @@ def wait_for_task(
     """Wait for a durable task to reach a useful terminal/collection state."""
     if poll_interval <= 0:
         raise ValueError("Poll interval must be greater than zero.")
-    terminal = {
-        TaskState.COMPLETED.value,
-        TaskState.PARTIAL_SUCCESS.value,
-        TaskState.FAILED.value,
-        TaskState.CANCELLED.value,
-    }
     while True:
         row = reconcile(conn, task_id)
         if row["task_state"] == TaskState.AWAITING_COLLECTION.value:
             return collect_task(conn, task_id) if collect else row
-        if row["task_state"] in terminal:
+        if row["task_state"] in TERMINAL_TASK_STATES:
             return row
         time.sleep(poll_interval)
 
@@ -708,8 +710,9 @@ def list_tasks(
     if refresh:
         active = conn.execute(
             "SELECT id FROM core_tasks WHERE parent_task_id IS NULL "
-            "AND state NOT IN ('completed','partial_success','failed','cancelled') "
-            "ORDER BY id DESC"
+            "AND state NOT IN (%s) ORDER BY id DESC"
+            % ",".join("?" for _ in TERMINAL_TASK_STATES),
+            sorted(TERMINAL_TASK_STATES),
         ).fetchall()
         for item in active:
             reconcile(conn, int(item[0]))
@@ -729,10 +732,6 @@ def watch_task(
     """Watch a task in the foreground; Ctrl-C never cancels remote work."""
     if poll_interval <= 0:
         raise ValueError("Poll interval must be greater than zero.")
-    terminal = {
-        TaskState.COMPLETED.value, TaskState.PARTIAL_SUCCESS.value,
-        TaskState.FAILED.value, TaskState.CANCELLED.value,
-    }
     while True:
         row = reconcile(conn, task_id)
         if collect:
@@ -752,6 +751,6 @@ def watch_task(
             on_update(row)
         if not collect and row["task_state"] == TaskState.AWAITING_COLLECTION.value:
             return row
-        if row["task_state"] in terminal:
+        if row["task_state"] in TERMINAL_TASK_STATES:
             return row
         time.sleep(poll_interval)
