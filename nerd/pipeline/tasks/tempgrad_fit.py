@@ -320,7 +320,11 @@ class TempgradFitTask(Task):
                 buffer_id = int(row["id"] if hasattr(row, "keys") else row[0])
                 buffer_disp = str(row["disp_name"] if hasattr(row, "keys") else row[1])
             else:
-                log.warning("Buffer '%s' not found; continuing without buffer filter.", buffer_name)
+                known = [
+                    str(item[0]) for item in
+                    ctx.db.execute("SELECT name FROM meta_buffers ORDER BY name").fetchall()
+                ]
+                raise _unknown_filter_error("buffer", [str(buffer_name)], known)
 
         params = []
         clauses = ["fr.status = 'completed'"]
@@ -1611,17 +1615,7 @@ class TempgradFitTask(Task):
         values = [str(v).strip() for v in values if v not in (None, "")]
         if not values:
             return None
-        placeholders = ",".join("?" for _ in values)
-        sql = f"""
-            SELECT id
-            FROM meta_constructs
-            WHERE lower(disp_name) IN ({placeholders})
-               OR lower(name) IN ({placeholders})
-        """
-        params = [v.lower() for v in values] + [v.lower() for v in values]
-        rows = conn.execute(sql, params).fetchall()
-        ids = [int(row[0]) for row in rows]
-        return ids or None
+        return _resolve_named_ids(conn, "meta_constructs", "construct", values)
 
     @staticmethod
     def _normalize_group_by(value: Any) -> List[str]:
@@ -1731,17 +1725,44 @@ class TempgradFitTask(Task):
         values = [str(v).strip() for v in values if v not in (None, "")]
         if not values:
             return None
-        placeholders = ",".join("?" for _ in values)
-        sql = f"""
-            SELECT id
-            FROM meta_buffers
-            WHERE lower(name) IN ({placeholders})
-               OR lower(disp_name) IN ({placeholders})
-        """
-        params = [v.lower() for v in values] + [v.lower() for v in values]
-        rows = conn.execute(sql, params).fetchall()
-        ids = [int(row[0]) for row in rows]
-        return ids or None
+        return _resolve_named_ids(conn, "meta_buffers", "buffer", values)
+
+
+def _unknown_filter_error(kind: str, unknown: List[str], known: List[str]) -> ValueError:
+    """Build the error for a filter that names something the database lacks."""
+    return ValueError(
+        "tempgrad_fit filter '%s' names %s not found in this database: %s. "
+        "Known %ss: %s. A filter that matches nothing is rejected rather than "
+        "dropped, because dropping it would fit a wider selection than requested."
+        % (
+            kind, "a %s" % kind if len(unknown) == 1 else "%ss" % kind,
+            ", ".join(repr(name) for name in unknown), kind,
+            ", ".join(known) if known else "(none)",
+        )
+    )
+
+
+def _resolve_named_ids(
+    conn: sqlite3.Connection, table: str, kind: str, values: List[str],
+) -> List[int]:
+    """Resolve names or display names to ids; every requested name must exist."""
+    rows = conn.execute("SELECT id, name, disp_name FROM %s ORDER BY id" % table).fetchall()
+    ids: List[int] = []
+    unknown: List[str] = []
+    for value in values:
+        wanted = value.lower()
+        matched = [
+            int(row[0]) for row in rows
+            if wanted in {str(row[1] or "").lower(), str(row[2] or "").lower()}
+        ]
+        if matched:
+            ids.extend(matched)
+        else:
+            unknown.append(value)
+    if unknown:
+        known = sorted({str(row[2] or row[1]) for row in rows})
+        raise _unknown_filter_error(kind, unknown, known)
+    return list(dict.fromkeys(ids))
 
 
 # numpy is optional at runtime; import only after definitions to keep annotations simple.
