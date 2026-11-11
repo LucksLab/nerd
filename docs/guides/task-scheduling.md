@@ -59,6 +59,16 @@ The supported types are:
 SSH profiles use the user's OpenSSH configuration and `ssh-agent`. NERD rejects
 passwords and private-key settings in its YAML and never persists credentials.
 Configure host aliases, jump hosts, and identity selection in `~/.ssh/config`.
+If different computers use different aliases for the same executor, set
+`NERD_SSH_HOST_<EXECUTOR>` locally (for example,
+`NERD_SSH_HOST_QUEST=quest-login`). The executor name stored in NERD remains
+unchanged.
+
+NERD automatically applies unattended connection behavior to both `ssh` and
+`rsync`: password prompts are disabled, no terminal is allocated, and an
+interactive alias's configured `RemoteCommand` is ignored. Do not repeat these
+settings in `ssh_options`. This affects only connections launched by NERD;
+normal interactive use of the same SSH alias is unchanged.
 
 Legacy `run.backend` configuration is still translated to a profile where
 possible, but named profiles are recommended for new runs.

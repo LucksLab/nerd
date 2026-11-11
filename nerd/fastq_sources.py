@@ -8,6 +8,7 @@ import subprocess
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from nerd.scheduler.profiles import ExecutorProfile, load_executor_profile
+from nerd.ssh import ssh_base, ssh_destination
 
 
 LOCAL = "local"
@@ -55,11 +56,12 @@ def remote_profiles(executors: Mapping[str, Any]) -> List[Dict[str, str]]:
         except ValueError:
             continue
         if profile.executor_type == "ssh_slurm" and profile.options.get("host"):
+            host = str(profile.options["host"])
             choices.append({
                 "value": REMOTE_PREFIX + str(name),
-                "label": "Remote HPC — %s" % name,
+                "label": "Remote HPC — %s (SSH: %s)" % (name, host),
                 "alias": str(name),
-                "host": str(profile.options["host"]),
+                "host": host,
             })
     return choices
 
@@ -84,16 +86,7 @@ def profile_for_source(source: Any, executors: Mapping[str, Any]) -> ExecutorPro
 
 
 def _ssh_base(profile: ExecutorProfile) -> Tuple[List[str], str]:
-    host = str(profile.options.get("host") or "")
-    user = profile.options.get("user")
-    destination = "%s@%s" % (user, host) if user else host
-    args = ["ssh"]
-    if profile.options.get("port"):
-        args.extend(["-p", str(profile.options["port"])])
-    options = profile.options.get("ssh_options") or profile.options.get("options")
-    if options:
-        args.extend(shlex.split(str(options)))
-    return args, destination
+    return ssh_base(profile.options), ssh_destination(profile.options)
 
 
 def _remote_run(profile: ExecutorProfile, command: Iterable[str], timeout: int = 30) -> subprocess.CompletedProcess:
@@ -115,7 +108,10 @@ def list_remote_directory(directory: str, profile: ExecutorProfile) -> List[str]
     result = _remote_run(profile, ["find", directory, "-maxdepth", "1", "-type", "f", "-print"])
     if result.returncode != 0:
         message = (result.stderr or result.stdout or "remote listing failed").strip()
-        raise FastqSourceError("Could not list %s via %s: %s" % (directory, profile.name, message))
+        raise FastqSourceError(
+            "Could not list %s via %s (SSH: %s): %s"
+            % (directory, profile.name, profile.options.get("host"), message)
+        )
     return sorted(PurePosixPath(line.strip()).name for line in result.stdout.splitlines() if line.strip())
 
 

@@ -71,10 +71,35 @@ host = "other-cluster"
 remote_base_dir = "/work/abc123/nerd-runs"
 ```
 
-Test each alias first with `ssh quest hostname` (substitute the alias). The
+Test each alias first with
+`ssh -o BatchMode=yes -o RemoteCommand=none -T quest hostname` (substitute the
+alias). The
 sample helper does not store passwords or key paths; authentication remains in
 OpenSSH and `ssh-agent`. Restart/reconnect the helper after changing
 `project.toml` so the new location appears in the dropdown.
+
+NERD makes every SSH and rsync connection non-interactive: it disables remote
+commands configured by an interactive alias, does not allocate a terminal, and
+fails instead of displaying an authentication prompt. Therefore the executor
+does not need `ssh_options` for `BatchMode` or `RequestTTY`. Authentication must
+already work through `ssh-agent`, an unlocked key, or a reusable SSH control
+connection.
+
+The executor name (`quest` above) is the stable name saved with samples and
+shared by the project. The SSH alias can differ from one computer to another.
+Override it locally before starting NERD by converting the executor name to
+uppercase and replacing punctuation with underscores:
+
+```bash
+export NERD_SSH_HOST_QUEST=quest-login
+nerd webui create
+```
+
+That computer will use `ssh quest-login` everywhere the `quest` executor is
+used, including remote FASTQ listing and later analysis runs. The sample
+helper shows both names as `Remote HPC — quest (SSH: quest-login)`. A generic
+`NERD_SSH_HOST` override is also available when a project has only one remote
+executor; the profile-specific variable takes precedence when both are set.
 
 Paths in `project.toml` are resolved relative to the project root. Executor
 profiles may use `local`, `slurm`, or `ssh_slurm`. SSH credentials and private

@@ -124,6 +124,12 @@ NERD host: quest
         -> abc123@login.quest.northwestern.edu
 ```
 
+NERD automatically turns off configured remote commands and terminal
+allocation for its own SSH and rsync calls. This means an alias that opens a
+custom interactive shell can still be used by NERD. Normal `ssh quest` sessions
+keep their configured interactive behavior. NERD also disables authentication
+prompts, so connect once first or load the required key into `ssh-agent`.
+
 NERD passes the profile name to your Mac's normal `ssh` command. This means
 that the hostname, NetID, port, connection reuse, and any institution-approved
 SSH settings stay in `~/.ssh/config`. NERD does not need to know or store your
@@ -132,7 +138,7 @@ password.
 Always test a local SSH profile before using it in NERD:
 
 ```bash
-ssh quest 'hostname'
+ssh -o BatchMode=yes -o RemoteCommand=none -T quest hostname
 ```
 
 The command should print the name of a Quest login node and return to your Mac.
@@ -169,7 +175,8 @@ executors:
 
 The executor name under `executors` can be anything meaningful, such as
 `quest`, `quest_test`, or `quest_large`. The `host` value must exactly match a
-`Host` name in `~/.ssh/config`:
+`Host` name in `~/.ssh/config`, unless this computer supplies a local
+`NERD_SSH_HOST_<EXECUTOR>` override:
 
 ```yaml
 run:
@@ -180,6 +187,12 @@ executors:
     type: ssh_slurm
     host: quest-nerd
 ```
+
+For example, `NERD_SSH_HOST_QUEST_TEST=quest-login` keeps the shared executor
+name `quest_test` but makes this computer connect with `ssh quest-login`.
+
+Do not add `ssh_options` merely to set `BatchMode=yes` or `RequestTTY=no`;
+NERD enforces both behaviors for every direct SSH call and rsync transfer.
 
 Do not add `password`, `private_key`, `identity_file`, or `key_file` to the NERD
 YAML. NERD intentionally rejects credential paths in executor profiles. If

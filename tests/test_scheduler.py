@@ -124,8 +124,15 @@ def test_ssh_slurm_submits_through_openssh_without_wait(tmp_path, monkeypatch):
     sbatch = next(call for call in remote_calls if call and call[0] == "sbatch")
     assert "--parsable" in sbatch
     assert "--wait" not in sbatch
-    assert executor._ssh_base() == ["ssh", "-o", "BatchMode=yes"]
-    assert any(call[0] == "rsync" for call in local_calls)
+    assert executor._ssh_base() == [
+        "ssh", "-o", "BatchMode=yes", "-o", "RemoteCommand=none",
+        "-o", "BatchMode=yes", "-T",
+    ]
+    rsync = next(call for call in local_calls if call[0] == "rsync")
+    assert rsync[1] == "-e"
+    assert "BatchMode=yes" in rsync[2]
+    assert "RemoteCommand=none" in rsync[2]
+    assert rsync[2].endswith(" -T")
 
 
 class _AsyncFileTask(Task):

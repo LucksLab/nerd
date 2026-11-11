@@ -26,12 +26,27 @@ def test_source_normalization_and_remote_profile_choices():
     assert normalize_source(None) == "local"
     assert normalize_source("remote_HPC:quest") == "remote_hpc:quest"
     assert remote_profiles(EXECUTORS) == [{
-        "value": "remote_hpc:quest", "label": "Remote HPC — quest",
+        "value": "remote_hpc:quest", "label": "Remote HPC — quest (SSH: quest)",
         "alias": "quest", "host": "quest",
     }]
     assert profile_for_source("remote_hpc:quest", EXECUTORS).name == "quest"
     with pytest.raises(FastqSourceError, match="not configured"):
         profile_for_source("remote_hpc:other", EXECUTORS)
+
+
+def test_remote_profile_uses_per_computer_ssh_alias(monkeypatch):
+    monkeypatch.setenv("NERD_SSH_HOST_QUEST", "quest-login")
+
+    profile = profile_for_source("remote_hpc:quest", EXECUTORS)
+
+    assert profile.name == "quest"
+    assert profile.options["host"] == "quest-login"
+    assert remote_profiles(EXECUTORS)[0] == {
+        "value": "remote_hpc:quest",
+        "label": "Remote HPC — quest (SSH: quest-login)",
+        "alias": "quest",
+        "host": "quest-login",
+    }
 
 
 def test_remote_listing_uses_selected_profile(monkeypatch):

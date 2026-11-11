@@ -14,6 +14,7 @@ from typing import List, Optional, Sequence
 
 from .models import AttemptState, JobHandle, JobSpec, JobStatus
 from .profiles import ExecutorProfile
+from nerd.ssh import rsync_base, ssh_base, ssh_destination
 
 
 RESULT_FILE = ".nerd-job-result.json"
@@ -286,17 +287,13 @@ class SSHSlurmExecutor(SlurmExecutor):
         host = self.profile.options.get("host")
         if not host:
             raise ExecutorError("ssh_slurm executor requires a host.")
-        user = self.profile.options.get("user")
-        return "%s@%s" % (user, host) if user else str(host)
+        return ssh_destination(self.profile.options)
 
     def _ssh_base(self) -> List[str]:
-        args = ["ssh"]
-        if self.profile.options.get("port"):
-            args.extend(["-p", str(self.profile.options["port"])])
-        options = self.profile.options.get("ssh_options") or self.profile.options.get("options")
-        if options:
-            args.extend(shlex.split(str(options)))
-        return args
+        return ssh_base(self.profile.options)
+
+    def _rsync_base(self) -> List[str]:
+        return rsync_base(self.profile.options)
 
     def _remote(self, args: Sequence[str]) -> subprocess.CompletedProcess:
         return self._run(self._ssh_base() + [self._destination(), shlex.join(list(args))])
@@ -320,12 +317,16 @@ class SSHSlurmExecutor(SlurmExecutor):
             made = self._remote(["mkdir", "-p", parent])
             if made.returncode != 0:
                 raise ExecutorError((made.stderr or "Could not create remote stage-in directory.").strip())
-            cp = self._run(["rsync", "-az", str(src), "%s:%s" % (self._destination(), destination)])
+            cp = self._run(self._rsync_base() + [
+                "-az", str(src), "%s:%s" % (self._destination(), destination),
+            ])
             if cp.returncode != 0:
                 raise ExecutorError((cp.stderr or "rsync stage-in failed").strip())
         script = self._write_script(spec)
-        upload = self._run(["rsync", "-az", str(script),
-                            "%s:%s" % (self._destination(), str(Path(remote_dir) / SCRIPT_FILE))])
+        upload = self._run(self._rsync_base() + [
+            "-az", str(script),
+            "%s:%s" % (self._destination(), str(Path(remote_dir) / SCRIPT_FILE)),
+        ])
         if upload.returncode != 0:
             raise ExecutorError((upload.stderr or "Could not upload Slurm script.").strip())
         args = self._sbatch_args(spec, str(Path(remote_dir) / SCRIPT_FILE))
@@ -370,8 +371,8 @@ class SSHSlurmExecutor(SlurmExecutor):
         patterns = ["command.log", RESULT_FILE, STARTED_FILE] + list(spec.stage_out)
         spec.workdir.mkdir(parents=True, exist_ok=True)
         for pattern in dict.fromkeys(patterns):
-            cp = self._run([
-                "rsync", "-az", "--relative", "--prune-empty-dirs",
+            cp = self._run(self._rsync_base() + [
+                "-az", "--relative", "--prune-empty-dirs",
                 "%s:%s/./%s" % (self._destination(), remote_dir, pattern),
                 "%s/" % spec.workdir,
             ])
@@ -387,8 +388,8 @@ class SSHSlurmExecutor(SlurmExecutor):
             "command.log", RESULT_FILE, STARTED_FILE,
             "artifacts/**/*.log", "artifacts/**/stderr*", "artifacts/**/stdout*",
         ):
-            cp = self._run([
-                "rsync", "-az", "--relative", "--prune-empty-dirs",
+            cp = self._run(self._rsync_base() + [
+                "-az", "--relative", "--prune-empty-dirs",
                 "%s:%s/./%s" % (self._destination(), remote_dir, pattern),
                 "%s/" % spec.workdir,
             ])

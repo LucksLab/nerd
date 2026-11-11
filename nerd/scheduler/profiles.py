@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import os
+import re
 import shlex
 from typing import Any, Dict, Optional
 
@@ -25,6 +27,26 @@ _TYPE_ALIASES = {
 }
 
 
+def _ssh_host_override(profile_name: str) -> Optional[str]:
+    """Return this computer's SSH alias override for a named profile.
+
+    Executor profile names are stable project identifiers, while OpenSSH Host
+    aliases are local workstation details.  A profile-specific environment
+    variable wins over the single-profile convenience variable.
+    """
+    suffix = re.sub(r"[^A-Za-z0-9]", "_", str(profile_name)).upper()
+    value = os.environ.get("NERD_SSH_HOST_%s" % suffix) or os.environ.get("NERD_SSH_HOST")
+    return value.strip() if value and value.strip() else None
+
+
+def _apply_local_ssh_host(profile: ExecutorProfile) -> ExecutorProfile:
+    if profile.executor_type == "ssh_slurm":
+        override = _ssh_host_override(profile.name)
+        if override:
+            profile.options["host"] = override
+    return profile
+
+
 def _legacy_profile(cfg: Dict[str, Any]) -> ExecutorProfile:
     run = cfg.get("run", {}) or {}
     backend = str(run.get("backend", "local")).lower()
@@ -45,7 +67,9 @@ def _legacy_profile(cfg: Dict[str, Any]) -> ExecutorProfile:
         executor_type = "ssh_slurm"
     else:
         executor_type = "local"
-    return ExecutorProfile(name=backend or "local", executor_type=executor_type, options=options)
+    return _apply_local_ssh_host(ExecutorProfile(
+        name=backend or "local", executor_type=executor_type, options=options,
+    ))
 
 
 def load_executor_profile(
@@ -66,8 +90,10 @@ def load_executor_profile(
         executor_type = _TYPE_ALIASES.get(str(raw.get("type", name)).lower())
         if executor_type is None:
             raise ValueError("Executor profile '%s' has unknown type '%s'." % (name, raw.get("type")))
-        profile = ExecutorProfile(name=str(name), executor_type=executor_type,
-                                  options={k: v for k, v in raw.items() if k != "type"})
+        profile = _apply_local_ssh_host(ExecutorProfile(
+            name=str(name), executor_type=executor_type,
+            options={k: v for k, v in raw.items() if k != "type"},
+        ))
         _validate_ssh_auth(profile)
         return profile
     profile = _legacy_profile(cfg)

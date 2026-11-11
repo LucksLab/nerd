@@ -220,6 +220,9 @@ def test_ssh_host_commands_put_all_container_checks_behind_openssh(monkeypatch):
     assert result.ready
     assert calls and all(call[0] == "ssh" for call in calls)
     assert all("quest" in call for call in calls)
+    assert all("BatchMode=yes" in call for call in calls)
+    assert all("RemoteCommand=none" in call for call in calls)
+    assert all("-T" in call for call in calls)
     assert any("module load apptainer" in call[-1] for call in calls)
 
 

@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 
+from nerd.ssh import rsync_base, ssh_base, ssh_destination
 from nerd.utils.logging import get_logger
 from nerd.utils.paths import get_command_log_path
 from .base import Runner
@@ -58,12 +59,10 @@ class RemoteRunner(Runner):
         if not host:
             log.error("RemoteRunner requires SLURM_REMOTE_HOST (host) in env.")
             return 127
-        ssh_dest = f"{user+'@' if user else ''}{host}"
-        ssh_base = ["ssh"]
-        if port:
-            ssh_base += ["-p", str(port)]
-        if options:
-            ssh_base += options.split()
+        ssh_config = {"host": host, "user": user, "port": port, "ssh_options": options}
+        ssh_dest = ssh_destination(ssh_config)
+        ssh_command = ssh_base(ssh_config)
+        rsync_command = rsync_base(ssh_config)
 
         # Remote working directory
         remote_base = merged_env.get("SLURM_REMOTE_BASE_DIR")
@@ -74,7 +73,7 @@ class RemoteRunner(Runner):
 
         # Ensure remote dir
         subprocess.run(
-            ssh_base + [ssh_dest, f"mkdir -p '{remote_dir}'"],
+            ssh_command + [ssh_dest, f"mkdir -p '{remote_dir}'"],
             check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
         )
         log.info("Remote prep: host=%s, dir=%s, mode=%s", ssh_dest, remote_dir, self.mode)
@@ -101,11 +100,11 @@ class RemoteRunner(Runner):
                     remote_path = str(Path(remote_dir) / dst_rel)
                     parent = str(Path(remote_path).parent)
                     subprocess.run(
-                        ssh_base + [ssh_dest, f"mkdir -p '{parent}'"],
+                        ssh_command + [ssh_dest, f"mkdir -p '{parent}'"],
                         check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                     )
                     cp = subprocess.run(
-                        ["rsync", "-az", src, f"{ssh_dest}:{remote_path}"],
+                        rsync_command + ["-az", src, f"{ssh_dest}:{remote_path}"],
                         check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                     )
                     if cp.returncode != 0:
@@ -132,20 +131,20 @@ class RemoteRunner(Runner):
         _DELIM = "NERD_REMOTE_EOF"
         heredoc = f"cat > '{remote_dir}/job.sbatch.sh' << '{_DELIM}'\n{script_text}{_DELIM}\n"
         subprocess.run(
-            ssh_base + [ssh_dest, heredoc],
+            ssh_command + [ssh_dest, heredoc],
             check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
         )
         subprocess.run(
-            ssh_base + [ssh_dest, f"chmod +x '{remote_dir}/job.sbatch.sh'"],
+            ssh_command + [ssh_dest, f"chmod +x '{remote_dir}/job.sbatch.sh'"],
             check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
         )
 
         # Execute: sbatch or direct ssh
         get_logger(__name__).info("Executing remote script via SSH in %s", remote_dir)
-        rc = self._exec_ssh(ssh_base, ssh_dest, remote_dir, timeout)
+        rc = self._exec_ssh(ssh_command, ssh_dest, remote_dir, timeout)
 
         # Stage out logs and patterns; preserve relative paths
-        self._stage_out(ssh_base, ssh_dest, remote_dir, workdir, merged_env)
+        self._stage_out(rsync_command, ssh_dest, remote_dir, workdir, merged_env)
         return rc
 
     def _render_script(self, command: str, chdir: str, preamble: Optional[str]) -> str:
@@ -223,7 +222,8 @@ class RemoteRunner(Runner):
         log.info("ssh returned code=%s", cp.returncode)
         return int(cp.returncode)
 
-    def _stage_out(self, ssh_base: list, ssh_dest: str, remote_dir: str, workdir: Path, env: Dict[str, str]) -> None:
+    def _stage_out(self, rsync_command: list, ssh_dest: str, remote_dir: str,
+                   workdir: Path, env: Dict[str, str]) -> None:
         log = get_logger(__name__)
         patterns = ["command.log"]
         stage_out = env.get("SLURM_STAGE_OUT")
@@ -233,8 +233,8 @@ class RemoteRunner(Runner):
             try:
                 log.info("Stage-out: attempting pattern '%s'", pat)
                 cp = subprocess.run(
-                    [
-                        "rsync", "-az", "--relative", "--prune-empty-dirs",
+                    rsync_command + [
+                        "-az", "--relative", "--prune-empty-dirs",
                         f"{ssh_dest}:{remote_dir}/./{pat}",
                         f"{str(workdir)}/",
                     ],

@@ -13,6 +13,7 @@ import subprocess
 from typing import Any, Dict, List, Optional, Sequence
 
 from nerd.scheduler.profiles import ExecutorProfile
+from nerd.ssh import ssh_base, ssh_destination
 
 
 SHAPEMAPPER_IMAGE_PLACEHOLDER = "ghcr.io/luckslab/nerd-shapemapper:<release-tag>"
@@ -126,14 +127,8 @@ class HostCommands:
             host = self.profile.options.get("host")
             if not host:
                 raise ContainerError("ssh_slurm executor requires a host.")
-            destination = "%s@%s" % (self.profile.options["user"], host) \
-                if self.profile.options.get("user") else str(host)
-            args = ["ssh"]
-            if self.profile.options.get("port"):
-                args.extend(["-p", str(self.profile.options["port"])])
-            options = self.profile.options.get("ssh_options") or self.profile.options.get("options")
-            if options:
-                args.extend(shlex.split(str(options)))
+            destination = ssh_destination(self.profile.options)
+            args = ssh_base(self.profile.options)
             args.extend([destination, "bash -lc %s" % shlex.quote(shell_command)])
             return self._local(args, timeout)
         return self._local(["bash", "-lc", shell_command], timeout)
