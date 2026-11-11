@@ -83,11 +83,41 @@ class NmrCreateTask(Task):
         label_dir = Path(ctx.output_dir) / ctx.label
         roots = search_roots(label_dir, inputs.get("search_roots") or [])
 
+        # Validate every reaction before the first write. Each database helper
+        # commits on its own, so a failure part-way through cannot be rolled
+        # back and would leave reactions registered without their trace files,
+        # which the kinetic fit then trips over.
+        prepared: List[tuple] = []
+        problems: List[str] = []
+        for index, reaction in enumerate(inputs.get("reactions", []), start=1):
+            name = "reaction %d (%s)" % (index, reaction.get("kinetic_data_dir") or "no kinetic_data_dir")
+            try:
+                record, trace_map = self._build_reaction_payload(ctx, reaction)
+            except KeyError as exc:
+                problems.append("%s: missing required field %s" % (name, exc))
+                continue
+            except (TypeError, ValueError) as exc:
+                problems.append("%s: %s" % (name, exc))
+                continue
+            valid = True
+            for role, info in trace_map.items():
+                try:
+                    self._resolve_trace_path(info["path"], roots)
+                except FileNotFoundError as exc:
+                    problems.append("%s, trace '%s': %s" % (name, role, exc))
+                    valid = False
+            if valid:
+                prepared.append((record, trace_map))
+        if problems:
+            raise ValueError(
+                "nmr_create imported nothing because %d problem(s) were found:\n- %s"
+                % (len(problems), "\n- ".join(problems))
+            )
+
         created = 0
         updated = 0
         traces_registered = 0
-        for reaction in inputs.get("reactions", []):
-            record, trace_map = self._build_reaction_payload(ctx, reaction)
+        for record, trace_map in prepared:
             existing_id = db_api.get_nmr_reaction_id_by_dir(ctx.db, record["kinetic_data_dir"])
             reaction_id = db_api.upsert_nmr_reaction(ctx.db, record)
             if reaction_id is None:
