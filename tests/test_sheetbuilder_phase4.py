@@ -18,6 +18,7 @@ from nerd.sheetbuilder.catalog import EntityCatalog
 from nerd.sheetbuilder.export import (
     copy_nt_row_annotations, default_nt_rows, export, validate_primer_annotations,
 )
+from nerd.sheetbuilder.groups import timepoint_index
 from nerd.sheetbuilder.model import Sheet
 from nerd.sheetbuilder.session import Session
 
@@ -190,6 +191,26 @@ def test_pattern_explicit_construct_takes_precedence_over_split_construct():
     assert row.get("construct") == "existing"
     assert row.context["construct_family"] == "HIV"
     assert row.context["construct_name"] == "A27C"
+
+
+@pytest.mark.parametrize(
+    ("sample_name", "expected"),
+    [
+        ("P4P6_A186U_5Mg_tp6_p", 6),
+        ("P4P6_ArichU_0-2Mg_tp4_p", 4),
+        ("P4P6_ArichU_0-2Mg_tp04_p_S251_R1_001.fastq.gz", 4),
+    ],
+)
+def test_timepoint_index_falls_back_to_delimited_sample_name(sample_name, expected):
+    row = Sheet().add_row({"sample_name": sample_name})
+
+    assert timepoint_index(row) == expected
+
+
+def test_timepoint_index_does_not_infer_undelimited_tp_text():
+    row = Sheet().add_row({"sample_name": "P4P6_tpRNA_0-2Mg_control_p"})
+
+    assert timepoint_index(row) is None
 
 
 def test_session_uses_phase4_database_output_and_draft_location(cli_runner, tmp_path):

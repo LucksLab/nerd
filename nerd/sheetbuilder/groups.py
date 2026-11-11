@@ -30,6 +30,12 @@ GROUP_KEY_COLUMNS: Tuple[str, ...] = ("buffer", "replicate", "temperature", "con
 # Token in a row's context holding the timepoint index.
 TP_CONTEXT_KEYS = ("tp_num", "timepoint", "tp")
 
+# Fallback for rows whose pattern-only context was never populated (or came
+# from an older draft that did not persist it).  Keep the boundaries strict so
+# a construct or buffer containing the letters "tp" is not mistaken for a
+# timepoint.  Sequencer suffixes after the treated marker do not affect this.
+TP_SAMPLE_NAME_RE = re.compile(r"(?:^|[_-])tp0*(\d+)(?=$|[_-])", re.IGNORECASE)
+
 DEFAULT_LABEL_TEMPLATE = "{temperature}_{n}"
 
 
@@ -42,13 +48,16 @@ def group_key(row: Row) -> Tuple[str, ...]:
 
 
 def timepoint_index(row: Row) -> Optional[int]:
-    """The timepoint index for this row, from pattern context or the sheet."""
+    """The timepoint index for this row, from pattern context or its name."""
     for key in TP_CONTEXT_KEYS:
         if key in row.context:
             try:
                 return int(float(str(row.context[key])))
             except (TypeError, ValueError):
                 continue
+    match = TP_SAMPLE_NAME_RE.search(_text(row.get("sample_name")))
+    if match:
+        return int(match.group(1))
     return None
 
 
