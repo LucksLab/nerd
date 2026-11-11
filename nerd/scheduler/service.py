@@ -227,7 +227,9 @@ def _submit_unit(
         store.transition_attempt(conn, scheduler_attempt_id, AttemptState.COLLECTING,
                                  handle=JobHandle("controller"))
         try:
-            task.consume_outputs(ctx, inputs, params, run_dir, task_id=task_id)
+            task.ensure_work_performed(
+                task.consume_outputs(ctx, inputs, params, run_dir, task_id=task_id)
+            )
         except Exception as exc:
             status = JobStatus(AttemptState.VALIDATION_FAILED, message=str(exc))
             store.transition_attempt(conn, scheduler_attempt_id, AttemptState.VALIDATION_FAILED,
@@ -618,7 +620,9 @@ def collect_task(conn: sqlite3.Connection, task_id: int):
     try:
         with _working_directory(Path(spec.controller_cwd or Path.cwd())):
             inputs, params = task.prepare(cfg)
-            task.consume_outputs(ctx, inputs, params, spec.workdir, task_id=task_id)
+            task.ensure_work_performed(
+                task.consume_outputs(ctx, inputs, params, spec.workdir, task_id=task_id)
+            )
     except Exception as exc:
         failed = JobStatus(AttemptState.VALIDATION_FAILED, exit_code=status.exit_code,
                            message=str(exc), started_at=status.started_at,

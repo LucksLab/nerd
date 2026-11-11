@@ -16,7 +16,11 @@ from nerd.utils.paths import make_run_dir, update_latest_symlink, get_command_lo
 from nerd.utils.hashing import config_hash
 from nerd.db import api as db_api
 from nerd.pipeline.runners.local import LocalRunner
-from nerd.reporting.summary import ArtifactReference, TaskSummary
+from nerd.reporting.summary import ArtifactReference, TaskIssue, TaskSummary
+
+
+class NoWorkPerformedError(ValueError):
+    """A workflow finished without attempting a single item."""
 
 
 @dataclass
@@ -135,6 +139,13 @@ class Task(abc.ABC):
                 timings={"preparation_seconds": 0.0, "execution_seconds": 0.0,
                          "collection_seconds": 0.0},
                 counts={"attempted": 0, "succeeded": 0, "failed": 0, "skipped": 1},
+                warnings=[TaskIssue(
+                    "cached",
+                    "Nothing was run: an identical config already completed as task %s, "
+                    "and its results reflect the database as it was then. Set "
+                    "force_run: true in the %s block to run again."
+                    % (existing["id"], self.name),
+                )],
                 database_path=self._database_path(db_conn),
                 next_actions=["nerd task show %s" % existing["id"]],
             )
@@ -337,6 +348,7 @@ class Task(abc.ABC):
         try:
             collection_started = time.monotonic()
             result = self.consume_outputs(ctx, inputs, params, run_dir, task_id=task_id)
+            self.ensure_work_performed(result)
             collection_seconds = time.monotonic() - collection_started
         except Exception as exc:
             db_api.finish_task(
@@ -365,6 +377,25 @@ class Task(abc.ABC):
             },
             duration_seconds=round(time.monotonic() - total_started, 6),
         )
+
+    def ensure_work_performed(self, result: Any) -> None:
+        """Fail a run whose own counts report that nothing was attempted.
+
+        A workflow that selects zero items (an empty database, or filters that
+        exclude every row) has not produced a result. Recording it as
+        completed would also make the identical config a cache hit later, so
+        the empty outcome would be reused after the inputs are fixed. Results
+        that carry no ``attempted`` count are left alone.
+        """
+        counts = result.get("counts") if isinstance(result, dict) else None
+        if not isinstance(counts, dict) or "attempted" not in counts:
+            return
+        if int(counts["attempted"] or 0) == 0:
+            raise NoWorkPerformedError(
+                "No work was performed: %s selected 0 items. Check the selection "
+                "and filters in the config, and that the upstream step has "
+                "written its results to this database." % self.name
+            )
 
     @staticmethod
     def _database_path(conn: sqlite3.Connection) -> Optional[str]:
