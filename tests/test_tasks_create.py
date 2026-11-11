@@ -1,7 +1,8 @@
+import csv
+import json
 import sqlite3
 from pathlib import Path
 
-import json
 import pytest
 from nerd.db import api as db_api
 from nerd.pipeline.tasks.create import CreateTask
@@ -68,6 +69,47 @@ def minimal_create_inputs(rg_label: str = "65_1"):
             }
         ],
     }
+
+
+def test_sample_sheet_with_remote_fq_source_uses_csv_delimiter(tmp_path):
+    sheet_path = tmp_path / "probing_samples.csv"
+    fieldnames = [
+        "sequencing_run_name", "sample_name", "fq_source", "fq_dir", "r1_file",
+        "r2_file", "reaction_group", "temperature", "replicate", "reaction_time",
+        "probe", "probe_concentration", "RT", "treated", "buffer", "construct",
+        "done_by",
+    ]
+    with sheet_path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+        writer.writeheader()
+        for index in range(1, 15):
+            sample_name = f"HIV_A27C_tp{index}_p"
+            writer.writerow({
+                "sequencing_run_name": "260815_VH01990_81_AAHNF3NM5",
+                "sample_name": sample_name,
+                "fq_source": "remote_hpc:quest",
+                "fq_dir": "/projects/b1044/Sequencing/SHAPE-Seq/EKC/260815_VH01990_81_AAHNF3NM5/BCL_output",
+                "r1_file": f"{sample_name}_S184_R1_001.fastq.gz",
+                "r2_file": f"{sample_name}_S184_R2_001.fastq.gz",
+                "reaction_group": "HIV_A27C_1",
+                "temperature": 23,
+                "replicate": 1,
+                "reaction_time": index * 900,
+                "probe": "DMS",
+                "probe_concentration": 0.01564,
+                "RT": "uMRT",
+                "treated": 1,
+                "buffer": "pH6.4_HIV",
+                "construct": "HIV_A27C",
+                "done_by": "EKC",
+            })
+
+    rows = CreateTask()._load_sheet_rows("samples", str(sheet_path), [tmp_path])
+
+    assert len(rows) == 14
+    assert rows[0]["sample_name"] == "HIV_A27C_tp1_p"
+    assert rows[0]["fq_source"] == "remote_hpc:quest"
+    assert rows[0]["rt_protocol"] == "uMRT"
 
 
 def test_create_task_inserts_core_entities(tmp_path):

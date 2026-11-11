@@ -319,12 +319,17 @@ class CreateTask(Task):
 
         rows: List[Dict[str, Any]] = []
         with resolved.open("r", newline="", encoding="utf-8-sig") as fh:
-            sample = fh.read(2048)
+            sample = fh.read(8192)
             fh.seek(0)
             try:
-                dialect = csv.Sniffer().sniff(sample)
+                # Creation sheets support CSV and TSV only. Leaving Sniffer's
+                # candidates unrestricted can make repeated data (for example,
+                # ``remote_hpc:quest`` FASTQ sources) look like an arbitrary
+                # letter is the delimiter.
+                dialect = csv.Sniffer().sniff(sample, delimiters=",\t")
             except csv.Error:
-                dialect = csv.excel_tab if "\t" in sample and "," not in sample else csv.excel
+                header = sample.splitlines()[0] if sample else ""
+                dialect = csv.excel_tab if header.count("\t") > header.count(",") else csv.excel
             reader = csv.DictReader(fh, dialect=dialect)
             for raw_row in reader:
                 normalized = self._normalize_row(section, raw_row)
