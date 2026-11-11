@@ -96,7 +96,7 @@ When you run `nerd run mut_count`, the task registers a `probe_fmod_runs` row, i
 | `probe_tc_fit_runs` | Catalog of free/global/constrained fits. Captures round type, reaction group, valtype, and optional fmod run linkage. |
 | `probe_tc_fit_params` | Tall table storing fit parameters, errors, or QC metrics keyed by `fit_run_id`. |
 
-Each time-course task can spawn multiple rounds; the CLI writes one `probe_tc_fit_runs` row per round or scope. Parameters (e.g., `log_kobs`, `log_kdeg`) are stored as rows in `probe_tc_fit_params`, making it easy to extend with new metrics.
+Each time-course task can spawn multiple rounds; the CLI writes one `probe_tc_fit_runs` row per round or scope. Fitted parameters such as `log_kappa` and `log_kdeg`, plus the derived `log_kobs = log_kappa + log_kdeg`, are stored as rows in `probe_tc_fit_params`, making it easy to extend with new metrics.
 
 ---
 

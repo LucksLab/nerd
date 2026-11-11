@@ -41,6 +41,9 @@ def test_round1_free_fits_each_nucleotide_independently():
     fitted = {fit.nt_id: fit.params["log_kdeg"] for fit in free_round.per_nt}
     for idx, lk in enumerate(log_kdeg_true, start=1):
         assert abs(fitted[idx] - lk) < 0.05
+    for fit in free_round.per_nt:
+        assert math.isclose(fit.params["kappa"], fit.params["kobs"] / fit.params["kdeg"])
+        assert math.isclose(fit.params["log_kobs"], fit.params["log_kappa"] + fit.params["log_kdeg"])
 
 
 def test_task_prepare_accepts_profiled_round():

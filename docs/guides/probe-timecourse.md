@@ -3,7 +3,7 @@
 Time-course probing captures RNA reactivity at multiple reaction times (e.g., 15 s, 30 s, …). Each time point is a quenched sample whose reactivity (`fmod`, `modrate`, or related metrics) is tracked per nucleotide. NERD’s timecourse engine converts those trajectories into kinetic parameters that summarize how quickly each nucleotide reacts.
 
 - **Inputs:** per-nucleotide reactivity values across time points (often `modrate` from mutational counting).
-- **Outputs:** `k_obs` (composite rate), `k_deg`, and baseline offsets (`fmod0`) stored in the SQLite database and JSON artifacts.
+- **Outputs:** the dimensionless ratio `kappa`, the rate constants `k_obs` and `k_deg`, and baseline offsets (`fmod0`) stored in the SQLite database and JSON artifacts.
 
 A separate guide covers how reactivity values are computed; this page focuses on the fitting workflow.
 
@@ -20,9 +20,15 @@ r(t) = 1 - \exp\!\left[-\frac{k_{\text{obs}}}{k_{\text{deg}}} \left(1 - e^{-k_{\
 where:
 
 - \(r(t)\) is the observed reactivity at time \(t\).
-- \(k_{\text{obs}}\) is the composite rate \(\left(\frac{K}{K+1} \cdot \frac{k_{\text{add}} [P]_0}{k_{\text{deg}}}\right)\).
+- \(k_{\text{obs}}\) is the composite rate \(\left(\frac{K}{K+1} \cdot k_{\text{add}} [P]_0\right)\).
 - \(k_{\text{deg}}\) is the degradation rate of the probe (shared across nucleotides within a molecule).
+- \(\kappa = k_{\text{obs}} / k_{\text{deg}}\) is the dimensionless parameter fitted directly by the numerical engines.
 - \(r_0\) (`fmod0` in code) is a baseline offset capturing background signal.
+
+NERD stores `kappa` and `log_kappa` as fitted parameters, then derives
+`kobs = kappa * kdeg` and `log_kobs = log_kappa + log_kdeg`. This distinction
+is important: `kappa` is dimensionless, whereas `kobs` and `kdeg` have units of
+inverse time.
 
 The free round fits all three parameters per nucleotide; subsequent rounds constrain \(k_{\text{deg}}\) to enforce consistency.
 
@@ -32,7 +38,7 @@ The free round fits all three parameters per nucleotide; subsequent rounds const
 
 | Round | Purpose | Key Details |
 |-------|---------|-------------|
-| **Round 1 – Free** | Fit each nucleotide independently. | Provides initial estimates of \(k_{\text{obs}}\), \(k_{\text{deg}}\), \(r_0\); caches results for reuse. |
+| **Round 1 – Free** | Fit each nucleotide independently. | Provides initial estimates of \(\kappa\), \(k_{\text{deg}}\), \(r_0\), and derived \(k_{\text{obs}}\); caches results for reuse. |
 | **Round 2 – Global** | Share \(k_{\text{deg}}\) across the molecule. | Combines the best free fits (default R² cutoff ≈ 0.8) and performs a global nonlinear regression. |
 | **Round 3 – Constrained** | Refit all nucleotides with \(k_{\text{deg}}\) fixed. | Produces the final parameter set used downstream. |
 
@@ -90,7 +96,7 @@ The task reads per-nucleotide time series from the database (loaded by `mut_coun
 Each round generates:
 
 - `nucleotides/<round>/...` entries in the JSON artifact with parameters and diagnostics.
-- Database inserts into `probe_tc_fit_runs` (one row per round + nucleotide set) and `probe_tc_fit_params` (per-parameter rows for `kobs`, `kdeg`, `fmod0`, errors, QC metrics).
+- Database inserts into `probe_tc_fit_runs` (one row per round + nucleotide set) and `probe_tc_fit_params` (per-parameter rows for `kappa`, `kobs`, `kdeg`, `fmod0`, errors, QC metrics).
 
 To inspect results:
 
@@ -99,7 +105,7 @@ To inspect results:
    ```sql
    SELECT rg_id, nt_id, param_name, param_numeric
    FROM probe_tc_fit_params
-   WHERE param_name IN ('kobs', 'kdeg')
+   WHERE param_name IN ('kappa', 'kobs', 'kdeg')
      AND fit_run_id IN (
        SELECT id FROM probe_tc_fit_runs
        WHERE fit_kind = 'round3_constrained'

@@ -53,7 +53,7 @@ For `probe_tc`, grouping happens automatically: reactions are grouped by constru
    Pulls completed fits from `nmr_fit_runs`, using `k_value`/`k_error` to produce log-linear fits.
 
 2. **Probe Arrhenius (`data_source: probe_tc`)**  
-   Aggregates `probe_tc` fits on the fly. You can filter by constructs, buffers, bases, reaction-group IDs, etc. Weighted regression uses `log_kobs_err` when available.
+   Aggregates the derived `kobs = kappa * kdeg` values from `probe_tc` fits on the fly. You can filter by constructs, buffers, bases, reaction-group IDs, etc. Weighted regression uses `log_kobs_err` when available.
 
 3. **Two-state melt (`mode: two_state_melt`)**  
    A placeholder stub exists; hook in your custom engine or supply `series` overrides until implemented.

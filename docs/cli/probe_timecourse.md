@@ -55,7 +55,7 @@ Additional filters: `nt_ids`, `species`, `buffer`, `construct`, `fit_kind`, etc.
 
 ## Workflow Overview
 
-1. **Round 1 (`round1_free`)** – independent per-nucleotide fits (k_obs, k_deg, f_mod0).
+1. **Round 1 (`round1_free`)** – independent per-nucleotide fits of κ, k_deg, and f_mod0; k_obs is derived as κ × k_deg.
 2. **Round 2 (`round2_global`)** – global k_deg using filtered nucleotides (A/C only, R² threshold, etc.).
 3. **Round 3 (`round3_constrained`)** – refit each nucleotide with k_deg fixed from round 2.
 

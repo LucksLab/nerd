@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Iterable, List, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Sequence
 
 
 def _csv_values(value: Any) -> List[str]:
@@ -138,7 +138,7 @@ def kinetic_rates(conn: Any, rg_ids: Sequence[int], valtype: str) -> Dict[str, A
         JOIN meta_nucleotides mn ON mn.id = r.nt_id
         WHERE r.rg_id IN ({placeholders})
           AND (r.valtype = ? OR r.valtype IS NULL)
-          AND p.param_name IN ('kobs', 'log_kobs', 'kdeg', 'log_kdeg', 'diag:r2')
+          AND p.param_name IN ('kappa', 'log_kappa', 'kobs', 'log_kobs', 'kdeg', 'log_kdeg', 'diag:r2')
           AND p.param_numeric IS NOT NULL
         ORDER BY mn.site, mn.id, r.rg_id, r.id DESC
         """,
@@ -168,19 +168,6 @@ def kinetic_rates(conn: Any, rg_ids: Sequence[int], valtype: str) -> Dict[str, A
         key=lambda item: (priority.get(item["fit_kind"], 2), -int(item["fit_run_id"])),
     ):
         params = fit.pop("params")
-        try:
-            log_kobs = float(params["log_kobs"]) if "log_kobs" in params else None
-            kobs = float(params["kobs"]) if "kobs" in params else None
-            if log_kobs is None and kobs is not None and kobs > 0:
-                log_kobs = math.log(kobs)
-            if kobs is None and log_kobs is not None:
-                kobs = math.exp(log_kobs)
-            if not (math.isfinite(float(log_kobs)) and math.isfinite(float(kobs)) and kobs > 0):
-                continue
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-        fit["log_kobs"] = log_kobs
-        fit["kobs"] = kobs
         try:
             log_kdeg = float(params["log_kdeg"]) if "log_kdeg" in params else None
             kdeg = float(params["kdeg"]) if "kdeg" in params else None
@@ -217,6 +204,11 @@ def modification_rates(conn: Any, run_ids: Sequence[int], valtype: str) -> Dict[
     normalized_valtype = str(valtype or "").strip()
     if not normalized_valtype:
         raise ValueError("Choose a data type.")
+        try:
+            normalized = _normalized_rate_params(params)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        fit.update(normalized)
 
     placeholders = ",".join("?" for _ in selected)
     rows = _dict_rows(conn.execute(
@@ -278,17 +270,18 @@ def timecourse_options(conn: Any, rg_id: int) -> Dict[str, Any]:
 
 
 def _fit_curve(params: Dict[str, float], time_max: float, points: int = 200) -> List[Dict[str, float]]:
-    log_kobs = float(params["log_kobs"])
+    normalized = _normalized_rate_params(params)
+    log_kappa = normalized["log_kappa"]
     log_kdeg = float(params["log_kdeg"])
     log_fmod0 = float(params["log_fmod0"])
-    kobs = math.exp(log_kobs)
+    kappa = math.exp(log_kappa)
     kdeg = math.exp(log_kdeg)
     fmod0 = math.exp(log_fmod0)
     upper = max(1.0, float(time_max))
     curve = []
     for index in range(points):
         time = upper * index / (points - 1)
-        value = 1.0 - math.exp(-kobs * (1.0 - math.exp(-kdeg * time))) + fmod0
+        value = 1.0 - math.exp(-kappa * (1.0 - math.exp(-kdeg * time))) + fmod0
         curve.append({"time": time, "fmod_val": value})
     return curve
 
@@ -298,6 +291,37 @@ def _best_fits(conn: Any, rg_id: int, nt_ids: Sequence[int], valtype: str) -> Di
     rows = _dict_rows(conn.execute(
         f"""
         SELECT
+def _normalized_rate_params(params: Mapping[str, Any]) -> Dict[str, float]:
+    if params.get("log_kdeg") not in (None, ""):
+        log_kdeg = float(params["log_kdeg"])
+    else:
+        log_kdeg = math.log(float(params["kdeg"]))
+    kdeg = math.exp(log_kdeg)
+    if params.get("log_kappa") not in (None, ""):
+        log_kappa = float(params["log_kappa"])
+        log_kobs = float(params.get("log_kobs", log_kappa + log_kdeg))
+    elif params.get("kappa") not in (None, ""):
+        log_kappa = math.log(float(params["kappa"]))
+        log_kobs = float(params.get("log_kobs", log_kappa + log_kdeg))
+    else:
+        # Before engine version 0.2, kappa was persisted under the kobs names.
+        if params.get("log_kobs") not in (None, ""):
+            log_kappa = float(params["log_kobs"])
+        else:
+            log_kappa = math.log(float(params["kobs"]))
+        log_kobs = log_kappa + log_kdeg
+    kappa = math.exp(log_kappa)
+    kobs = math.exp(log_kobs)
+    if not all(math.isfinite(value) and value > 0 for value in (kappa, kobs, kdeg)):
+        raise ValueError("Non-finite fitted rate parameters.")
+    return {
+        "log_kappa": log_kappa,
+        "kappa": kappa,
+        "log_kobs": log_kobs,
+        "kobs": kobs,
+    }
+
+
             r.id AS fit_run_id,
             r.nt_id,
             r.fit_kind,

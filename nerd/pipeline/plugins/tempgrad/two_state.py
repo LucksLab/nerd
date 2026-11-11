@@ -225,7 +225,9 @@ def _series_payload(series) -> Dict[str, np.ndarray]:
             for record in src_data:
                 err_val = None
                 if isinstance(record, Mapping):
-                    err_val = record.get("log_kobs2_err")
+                    err_val = record.get("log_kobs_err")
+                    if err_val in (None, ""):
+                        err_val = record.get("log_kobs2_err")  # legacy artifact compatibility
                 if err_val in (None, ""):
                     sigma_values.append(float("nan"))
                 else:

@@ -17,6 +17,8 @@ PROBE_TIMECOURSE_COLUMNS = [
     "temp",
     "rep",
     "buffer",
+    "kappa",
+    "kappa_err",
     "kobs",
     "kobs_err",
     "kdeg",
@@ -273,6 +275,34 @@ def probe_timecourse_rows(
                 params[name] = shared[name]
             if params.get(name) is None and scope_shared.get(name) is not None:
                 params[name] = scope_shared[name]
+
+        kdeg = _numeric(params, "kdeg")
+        if kdeg is None:
+            log_kdeg = _numeric(params, "log_kdeg")
+            kdeg = math.exp(log_kdeg) if log_kdeg is not None else None
+        explicit_kappa = _numeric(params, "kappa")
+        if explicit_kappa is None:
+            log_kappa = _numeric(params, "log_kappa")
+            if log_kappa is not None:
+                explicit_kappa = math.exp(log_kappa)
+
+        if explicit_kappa is None:
+            # Engine versions before 0.2 persisted kappa under the kobs names.
+            kappa = _numeric(params, "kobs")
+            log_kappa_err = _numeric(params, "log_kobs_err")
+            kobs = kappa * kdeg if kappa is not None and kdeg is not None else None
+            if log_kappa_err is not None:
+                params["log_kappa_err"] = log_kappa_err
+            if kobs is not None:
+                params["kobs"] = kobs
+                log_kdeg_err = _numeric(params, "log_kdeg_err")
+                if log_kappa_err is not None:
+                    combined = math.hypot(log_kappa_err, log_kdeg_err or 0.0)
+                    params["log_kobs_err"] = combined
+        else:
+            kappa = explicit_kappa
+
+        params["kappa"] = kappa
         exported.append(
             {
                 "site": row["site"],
@@ -281,6 +311,8 @@ def probe_timecourse_rows(
                 "temp": row["temp"],
                 "rep": row["rep"],
                 "buffer": row["buffer"],
+                "kappa": _numeric(params, "kappa"),
+                "kappa_err": _linear_error(params, "kappa_err", "kappa", "log_kappa_err"),
                 "kobs": _numeric(params, "kobs"),
                 "kobs_err": _linear_error(params, "kobs_err", "kobs", "log_kobs_err"),
                 "kdeg": _numeric(params, "kdeg"),

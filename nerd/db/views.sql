@@ -17,6 +17,8 @@ SELECT
     mb.name           AS buffer_name,
     mn.site           AS nt_site,
     mn.base           AS nt_base,
+    kap.param_numeric AS kappa,
+    lkap.param_numeric AS log_kappa,
     k.param_numeric   AS kobs,
     lk.param_numeric  AS log_kobs,
     kd.param_numeric  AS log_kdeg,
@@ -29,6 +31,10 @@ JOIN probe_tc_fit_params k
      ON k.fit_run_id = r.id AND k.param_name = 'kobs'
 LEFT JOIN probe_tc_fit_params lk
      ON lk.fit_run_id = r.id AND lk.param_name = 'log_kobs'
+LEFT JOIN probe_tc_fit_params kap
+     ON kap.fit_run_id = r.id AND kap.param_name = 'kappa'
+LEFT JOIN probe_tc_fit_params lkap
+     ON lkap.fit_run_id = r.id AND lkap.param_name = 'log_kappa'
 LEFT JOIN probe_tc_fit_params kd
      ON kd.fit_run_id = r.id AND kd.param_name = 'log_kdeg'
 LEFT JOIN probe_tc_fit_params kobs_err

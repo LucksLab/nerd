@@ -575,11 +575,15 @@ class TempgradFitTask(Task):
                 mn.base AS nt_base,
                 k.param_numeric AS kobs,
                 lk.param_numeric AS log_kobs,
+                kap.param_numeric AS kappa,
+                lkap.param_numeric AS log_kappa,
                 le.param_numeric AS log_kobs_err,
                 kd.param_numeric AS log_kdeg
             FROM probe_tc_fit_runs r
             JOIN probe_tc_fit_params k ON k.fit_run_id = r.id AND k.param_name = 'kobs'
             JOIN probe_tc_fit_params lk ON lk.fit_run_id = r.id AND lk.param_name = 'log_kobs'
+            LEFT JOIN probe_tc_fit_params kap ON kap.fit_run_id = r.id AND kap.param_name = 'kappa'
+            LEFT JOIN probe_tc_fit_params lkap ON lkap.fit_run_id = r.id AND lkap.param_name = 'log_kappa'
             LEFT JOIN probe_tc_fit_params le ON le.fit_run_id = r.id AND le.param_name = 'log_kobs_err'
             LEFT JOIN probe_tc_fit_params kd ON kd.fit_run_id = r.id AND kd.param_name = 'log_kdeg'
             JOIN (
@@ -622,11 +626,11 @@ class TempgradFitTask(Task):
             ):
                 continue
 
-            log_kobs = row["log_kobs"]
-            if log_kobs in (None, ""):
+            stored_log_kobs = row["log_kobs"]
+            if stored_log_kobs in (None, ""):
                 continue
             try:
-                log_kobs = float(log_kobs)
+                stored_log_kobs = float(stored_log_kobs)
             except (TypeError, ValueError):
                 continue
 
@@ -691,6 +695,7 @@ class TempgradFitTask(Task):
                     "log_errs": [],
                     "log_kdeg_values": [],
                     "kobs_values": [],
+                    "log_kappa_values": [],
                     "point_rg_ids": [],
                     "point_nt_ids": [],
                     "rg_ids": set(),
@@ -700,8 +705,6 @@ class TempgradFitTask(Task):
             )
 
             entry["temps"].append(temperature)
-            entry["log_kobs"].append(log_kobs)
-            entry["log_errs"].append(log_err)
             log_kdeg = row["log_kdeg"]
             if log_kdeg in (None, ""):
                 log_kdeg_val = None
@@ -710,8 +713,19 @@ class TempgradFitTask(Task):
                     log_kdeg_val = float(log_kdeg)
                 except (TypeError, ValueError):
                     log_kdeg_val = None
+            log_kappa = row["log_kappa"]
+            if log_kappa in (None, ""):
+                log_kappa_val = stored_log_kobs
+                log_kobs = stored_log_kobs + log_kdeg_val if log_kdeg_val is not None else stored_log_kobs
+            else:
+                log_kappa_val = float(log_kappa)
+                log_kobs = stored_log_kobs
+            entry["log_kobs"].append(log_kobs)
+            entry["log_errs"].append(log_err)
             kobs_val = row["kobs"]
-            if kobs_val in (None, ""):
+            if row["log_kappa"] in (None, ""):
+                kobs_numeric = math.exp(log_kobs)
+            elif kobs_val in (None, ""):
                 kobs_numeric = math.exp(log_kobs)
             else:
                 try:
@@ -720,6 +734,7 @@ class TempgradFitTask(Task):
                     kobs_numeric = math.exp(log_kobs)
             entry["log_kdeg_values"].append(log_kdeg_val)
             entry["kobs_values"].append(kobs_numeric)
+            entry.setdefault("log_kappa_values", []).append(log_kappa_val)
             entry["point_rg_ids"].append(rg_id_val if rg_id_val is not None else row["rg_id"])
             entry["point_nt_ids"].append(nt_id_val if nt_id_val is not None else row["nt_id"])
             if rg_id_val is not None:
@@ -742,6 +757,7 @@ class TempgradFitTask(Task):
                     entry["log_errs"],
                     entry["log_kdeg_values"],
                     entry["kobs_values"],
+                    entry["log_kappa_values"],
                     entry["point_rg_ids"],
                     entry["point_nt_ids"],
                 ),
@@ -751,7 +767,7 @@ class TempgradFitTask(Task):
             sorted_temps: List[float] = []
             sorted_log_rates: List[float] = []
             sorted_point_records: List[Dict[str, Any]] = []
-            for temp, log_val, log_err_val, log_kdeg_val, kobs_val, rg_point, nt_point in combined:
+            for temp, log_val, log_err_val, log_kdeg_val, kobs_val, log_kappa_val, rg_point, nt_point in combined:
                 temp_f = float(temp)
                 log_f = float(log_val)
                 sorted_temps.append(temp_f)
@@ -766,21 +782,18 @@ class TempgradFitTask(Task):
                     log_kdeg_out = None
                 else:
                     log_kdeg_out = float(log_kdeg_val)
-                log_kobs2_val = log_f
-                if log_kdeg_out is not None and math.isfinite(log_kdeg_out):
-                    log_kobs2_val = log_f + log_kdeg_out
-                sorted_log_rates.append(float(log_kobs2_val))
+                sorted_log_rates.append(log_f)
                 if kobs_val is None or not math.isfinite(kobs_val) or kobs_val <= 0:
-                    kobs2_val = math.exp(log_kobs2_val)
+                    kobs_value = math.exp(log_f)
                 else:
-                    kobs2_val = float(kobs_val)
+                    kobs_value = float(kobs_val)
                 sorted_point_records.append(
                     {
                         "temperature_c": temp_f,
-                        "kobs2": kobs2_val,
-                        "log_kobs2": float(log_kobs2_val),
-                        "log_kobs2_err": err_val,
-                        "log_kobs_raw": log_f,
+                        "kobs": kobs_value,
+                        "log_kobs": log_f,
+                        "log_kobs_err": err_val,
+                        "log_kappa": float(log_kappa_val),
                         "log_kdeg": log_kdeg_out,
                         "rg_id": rg_point,
                         "nt_id": nt_point,
@@ -1010,11 +1023,15 @@ class TempgradFitTask(Task):
                 k.param_numeric AS kobs,
                 le.param_numeric AS log_kobs_err,
                 lk.param_numeric AS log_kobs,
+                kap.param_numeric AS kappa,
+                lkap.param_numeric AS log_kappa,
                 kd.param_numeric AS log_kdeg
             FROM probe_tc_fit_runs r
             JOIN probe_tc_fit_params k ON k.fit_run_id = r.id AND k.param_name = 'kobs'
             LEFT JOIN probe_tc_fit_params le ON le.fit_run_id = r.id AND le.param_name = 'log_kobs_err'
             LEFT JOIN probe_tc_fit_params lk ON lk.fit_run_id = r.id AND lk.param_name = 'log_kobs'
+            LEFT JOIN probe_tc_fit_params kap ON kap.fit_run_id = r.id AND kap.param_name = 'kappa'
+            LEFT JOIN probe_tc_fit_params lkap ON lkap.fit_run_id = r.id AND lkap.param_name = 'log_kappa'
             LEFT JOIN probe_tc_fit_params kd ON kd.fit_run_id = r.id AND kd.param_name = 'log_kdeg'
             JOIN (
                 SELECT
@@ -1065,20 +1082,21 @@ class TempgradFitTask(Task):
             if threshold_c is not None and temperature <= threshold_c:
                 continue
 
-            kobs = row["kobs"]
-            if kobs in (None, ""):
-                continue
-            kobs = float(kobs)
-            if kobs <= 0:
-                continue
-
-            log_kobs = row["log_kobs"]
+            stored_log_kobs = row["log_kobs"]
             log_kdeg = row["log_kdeg"]
-            if log_kobs in (None, "") or log_kdeg in (None, ""):
+            if stored_log_kobs in (None, "") or log_kdeg in (None, ""):
                 continue
-            log_kobs = float(log_kobs)
+            stored_log_kobs = float(stored_log_kobs)
             log_kdeg = float(log_kdeg)
-            log_kobs_transformed = log_kobs + log_kdeg
+            stored_log_kappa = row["log_kappa"]
+            if stored_log_kappa in (None, ""):
+                # Legacy fits stored kappa under the kobs names.
+                log_kappa = stored_log_kobs
+                log_kobs = stored_log_kobs + log_kdeg
+            else:
+                log_kappa = float(stored_log_kappa)
+                log_kobs = stored_log_kobs
+            kobs = math.exp(log_kobs)
 
             log_err = row["log_kobs_err"]
             if log_err not in (None, ""):
@@ -1125,9 +1143,9 @@ class TempgradFitTask(Task):
                     "construct_names_set": set(),
                     "construct_disps_set": set(),
                     "valtypes": set(),
-                    "log_kobs_raw": [],
+                    "log_kappa": [],
                     "log_kdeg_values": [],
-                    "log_kobs_transformed": [],
+                    "log_kobs": [],
                     "point_metadata": [],
                     "group_values": {},
                     "group_labels": {},
@@ -1136,11 +1154,11 @@ class TempgradFitTask(Task):
             )
 
             entry["temps"].append(float(temperature))
-            entry["rates"].append(float(log_kobs_transformed))
+            entry["rates"].append(float(log_kobs))
             entry["log_errs"].append(log_err)
-            entry["log_kobs_raw"].append(log_kobs)
+            entry["log_kappa"].append(log_kappa)
             entry["log_kdeg_values"].append(log_kdeg)
-            entry["log_kobs_transformed"].append(log_kobs_transformed)
+            entry["log_kobs"].append(log_kobs)
             if rg_id_val is not None:
                 entry["rg_ids"].add(rg_id_val)
             elif row["rg_id"] not in (None, ""):
@@ -1199,9 +1217,9 @@ class TempgradFitTask(Task):
                     temps,
                     rates,
                     entry["log_errs"],
-                    entry["log_kobs_raw"],
+                    entry["log_kappa"],
                     entry["log_kdeg_values"],
-                    entry["log_kobs_transformed"],
+                    entry["log_kobs"],
                     entry["point_metadata"],
                 ),
                 key=lambda x: x[0],
@@ -1210,23 +1228,24 @@ class TempgradFitTask(Task):
             sorted_log_rates: List[float] = []
             sorted_log_errs: List[Optional[float]] = []
             sorted_point_records: List[Dict[str, Any]] = []
-            for temp, log_rate, log_err, log_kobs_raw, log_kdeg_val, log_kobs2_val, meta in combined:
+            for temp, log_rate, log_err, log_kappa_val, log_kdeg_val, log_kobs_val, meta in combined:
                 sorted_temps.append(float(temp))
                 sorted_log_rates.append(float(log_rate))
                 err_val = float(log_err) if log_err is not None else None
                 sorted_log_errs.append(err_val)
                 try:
-                    kobs2_calc = math.exp(log_kobs2_val)
+                    kobs_calc = math.exp(log_kobs_val)
                 except (TypeError, ValueError, OverflowError):
-                    kobs2_value = float("nan")
+                    kobs_value = float("nan")
                 else:
-                    kobs2_value = float(kobs2_calc) if math.isfinite(kobs2_calc) else float("nan")
+                    kobs_value = float(kobs_calc) if math.isfinite(kobs_calc) else float("nan")
                 sorted_point_records.append(
                     {
                         "temperature_c": float(temp),
-                        "kobs2": kobs2_value,
-                        "log_kobs2": float(log_kobs2_val),
-                        "log_kobs2_err": err_val,
+                        "kobs": kobs_value,
+                        "log_kobs": float(log_kobs_val),
+                        "log_kobs_err": err_val,
+                        "log_kappa": float(log_kappa_val),
                         "log_kdeg": float(log_kdeg_val),
                         "rg_id": meta["rg_id"],
                         "nt_id": meta["nt_id"],

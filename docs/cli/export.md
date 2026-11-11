@@ -38,7 +38,9 @@ nerd export probe_timecourse --all --output timecourse-fits.csv
 ```
 
 The output columns are `site`, `base`, `construct`, `temp`, `rep`, `buffer`,
-`kobs`, `kobs_err`, `kdeg`, `kdeg_err`, `r2`, and `chisq`. If a task ran
+`kappa`, `kappa_err`, `kobs`, `kobs_err`, `kdeg`, `kdeg_err`, `r2`, and `chisq`.
+Here `kappa = kobs / kdeg`; `kappa` is dimensionless while both rate constants
+use inverse-time units. If a task ran
 multiple fitting rounds, NERD exports one fit per site and prefers the final
 successful constrained round, followed by the global round and then the free
 round. Failed per-site fits are omitted rather than emitted as blank rows.

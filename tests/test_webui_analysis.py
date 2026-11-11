@@ -80,7 +80,10 @@ def analysis_conn():
         conn.executemany(
             "INSERT INTO probe_tc_fit_params (fit_run_id, param_name, param_numeric) VALUES (?, ?, ?)",
             [
-                (fit_id, "log_kobs", math.log(1.2)),
+                (fit_id, "log_kappa", math.log(1.2)),
+                (fit_id, "kappa", 1.2),
+                (fit_id, "log_kobs", math.log(.012)),
+                (fit_id, "kobs", .012),
                 (fit_id, "log_kdeg", math.log(.01)),
                 (fit_id, "log_fmod0", math.log(.01)),
                 (fit_id, "diag:r2", .94),
@@ -149,8 +152,10 @@ def test_kinetic_rates_return_logged_and_linear_values_for_unlimited_groups(anal
     value = result["values"][0]
     assert value["site_base"] == "1A"
     assert value["rg_label"] == "WT_25C_rep1"
-    assert value["log_kobs"] == pytest.approx(math.log(1.2))
-    assert value["kobs"] == pytest.approx(1.2)
+    assert value["log_kappa"] == pytest.approx(math.log(1.2))
+    assert value["kappa"] == pytest.approx(1.2)
+    assert value["log_kobs"] == pytest.approx(math.log(.012))
+    assert value["kobs"] == pytest.approx(.012)
     assert value["log_kdeg"] == pytest.approx(math.log(.01))
     assert value["kdeg"] == pytest.approx(.01)
     assert value["r2"] == pytest.approx(.94)

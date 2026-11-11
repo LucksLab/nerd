@@ -70,7 +70,7 @@ def test_probe_timecourse_export_has_requested_columns_and_final_round(tmp_path)
     db_api.init_schema(conn)
     _seed_metadata(conn)
     task_id = _task(conn)
-    _fit(conn, task_id, "round1_free", 1, {"kobs": 1.0, "kdeg": 0.1})
+    _fit(conn, task_id, "round1_free", 1, {"kappa": 1.0, "kobs": 0.1, "kdeg": 0.1})
     _fit(
         conn,
         task_id,
@@ -84,7 +84,9 @@ def test_probe_timecourse_export_has_requested_columns_and_final_round(tmp_path)
         "round3_constrained",
         1,
         {
-            "kobs": 2.0,
+            "kappa": 2.0,
+            "log_kappa_err": 0.08,
+            "kobs": 0.4,
             "log_kobs_err": 0.1,
             "kdeg": 0.2,
             "diag:r2": 0.98,
@@ -101,8 +103,10 @@ def test_probe_timecourse_export_has_requested_columns_and_final_round(tmp_path)
     assert rows[0]["temp"] == 37.0
     assert rows[0]["rep"] == 2
     assert rows[0]["buffer"] == "Tris pH 8"
-    assert rows[0]["kobs"] == 2.0
-    assert rows[0]["kobs_err"] == pytest.approx(0.2)
+    assert rows[0]["kappa"] == 2.0
+    assert rows[0]["kappa_err"] == pytest.approx(0.16)
+    assert rows[0]["kobs"] == 0.4
+    assert rows[0]["kobs_err"] == pytest.approx(0.04)
     assert rows[0]["kdeg"] == 0.2
     assert rows[0]["kdeg_err"] == pytest.approx(0.05)
     assert rows[0]["r2"] == 0.98
@@ -115,7 +119,7 @@ def test_probe_timecourse_export_cli_by_task(tmp_path, cli_runner):
     db_api.init_schema(conn)
     _seed_metadata(conn)
     task_id = _task(conn)
-    _fit(conn, task_id, "round1_free", 1, {"kobs": 1.0, "kdeg": 0.1})
+    _fit(conn, task_id, "round1_free", 1, {"kappa": 1.0, "kobs": 0.1, "kdeg": 0.1})
     conn.close()
     output = tmp_path / "fits.csv"
 
@@ -148,7 +152,8 @@ def test_probe_timecourse_export_recovers_unambiguous_legacy_task(tmp_path):
 
     assert len(rows) == 1
     assert rows[0]["site"] == 10
-    assert rows[0]["kobs"] == 1.0
+    assert rows[0]["kappa"] == 1.0
+    assert rows[0]["kobs"] == 0.1
 
 
 def test_mut_count_export_selects_samples_and_latest_run(tmp_path):
