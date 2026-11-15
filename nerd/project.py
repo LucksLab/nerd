@@ -8,10 +8,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
-try:  # Python 3.11+
-    import tomllib
-except ImportError:  # pragma: no cover - exercised on supported Python 3.8-3.10
-    import tomli as tomllib  # type: ignore[no-redef]
+import tomllib
 
 
 PROJECT_FILE = Path(".nerd/project.toml")

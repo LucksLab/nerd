@@ -16,7 +16,7 @@ Check out <https://luckslab.github.io/nerd/> for detailed CLI documentation and 
 
 ## How to install
 
-NERD requires Python 3.10 or newer.
+NERD requires Python 3.12 or newer.
 
 ```bash
 # clone the repository

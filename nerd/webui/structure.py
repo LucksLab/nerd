@@ -29,7 +29,7 @@ def predict_mfe_structure(sequence: str) -> Dict[str, Any]:
         import RNA  # type: ignore[import-not-found]
     except ImportError as exc:
         raise StructurePredictionError(
-            "ViennaRNA is not installed. Reinstall nerd with the webui extra."
+            "ViennaRNA is not installed, so MFE prediction is unavailable. Paste a dot-bracket structure instead, or install ViennaRNA yourself (pip install ViennaRNA)."
         ) from exc
 
     try:

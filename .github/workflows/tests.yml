@@ -19,7 +19,7 @@ jobs:
         # ubuntu-latest runs /bin/sh as dash, which catches bash-only shell
         # commands (for example `set -o pipefail`) that pass on macOS.
         os: [ubuntu-latest, macos-latest]
-        python-version: ["3.10", "3.12"]
+        python-version: ["3.12"]
     steps:
       # Org policy may restrict third-party actions (see the note in
       # shapemapper2-container-poc.yml). deploy_docs.yml already uses actions/*,
