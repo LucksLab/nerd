@@ -674,7 +674,7 @@ prints a deprecation notice on standard error and will be removed:
 | --- | --- |
 | `nerd submit WORKFLOW CONFIG` | `nerd run WORKFLOW CONFIG --detach` |
 | `nerd ls` | `nerd task list` |
-| `nerd status <task-id>` | `nerd task show <task-id>` |
+| `nerd status <task-id>` (removed; `nerd status` now shows the project QC matrix) | `nerd task show <task-id>` |
 | `nerd logs <task-id>` | `nerd task logs <task-id>` |
 | `nerd cancel` / `collect` / `retry` | `nerd task cancel` / `collect` / `retry` |
 | `nerd doctor CONFIG` | `nerd plugin doctor shapemapper CONFIG` |

@@ -307,3 +307,10 @@ def test_batch_rollup_counts_qc_states(conn):
     store.attach_child(conn, extra, parent, "u9", "u9", 9)
     db_api.finish_task(conn, extra, "failed_qc")
     assert store.rollup_parent(conn, parent)["state"] == "partial_success"
+
+
+def test_every_check_is_documented():
+    text = (Path(__file__).resolve().parents[1] / "docs" / "cli" / "qc.md").read_text()
+    for workflow, specs in qc.CHECKS.items():
+        for name in specs:
+            assert "`%s`" % name in text, (workflow, name)

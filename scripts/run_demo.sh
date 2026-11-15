@@ -26,10 +26,30 @@ $nerd_cmd demo "$work/demo" > /dev/null
 cd "$work/demo"
 export PATH="$repo/scripts/demo_stubs:$PATH"
 
+# Each step must finish and write qc.json (and report.html) in its run
+# directory. --json gives the artifact paths; the summary line is echoed.
 run() {
   echo "==> nerd run $*"
+  local out="$work/last-run.json"
   # shellcheck disable=SC2086
-  $nerd_cmd --quiet run "$@"
+  $nerd_cmd --quiet run "$@" --json > "$out"
+  python3 - "$out" <<'PY'
+import json, pathlib, sys
+summary = json.loads(pathlib.Path(sys.argv[1]).read_text())
+paths = {a["kind"]: a["path"] for a in summary["artifacts"]}
+for kind in ("qc_json", "report_html"):
+    if kind not in paths or not pathlib.Path(paths[kind]).is_file():
+        sys.exit("missing %s for %s" % (kind, summary["workflow"]))
+qc = json.loads(pathlib.Path(paths["qc_json"]).read_text())
+if qc["task_id"] != summary["task_id"]:
+    sys.exit("qc.json belongs to task %s, not %s" % (qc["task_id"], summary["task_id"]))
+tally = {}
+for check in qc["checks"]:
+    tally[check["status"]] = tally.get(check["status"], 0) + 1
+print("    %s: %s (task %s); qc.json: %s" % (
+    summary["workflow"], summary["status"], summary["task_id"],
+    ", ".join("%s=%s" % item for item in sorted(tally.items())) or "no checks"))
+PY
 }
 
 run create 01_create_samples/configs/create_meta.yaml
@@ -52,4 +72,6 @@ echo "==> SKIPPED: tempgrad_fit 06_probe_tempgrad_fit/config.yaml needs real Sha
 # Every run wrote to the demo project's database and output directory.
 test -f .nerd/nerd.sqlite
 test -d outputs/01_create_samples/create
+echo "==> nerd status"
+$nerd_cmd --quiet status
 echo "Demo completed in $work/demo"

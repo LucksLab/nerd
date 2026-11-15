@@ -189,7 +189,7 @@ def _format_observed(value: Any) -> str:
     if value is None:
         return "n/a"
     if isinstance(value, float):
-        return "%.4g" % value
+        return "%.10g" % value
     return str(value)
 
 

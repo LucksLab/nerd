@@ -9,6 +9,7 @@ than QC) falls back to its recorded scope and its task state.
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from nerd.qc import load_task_qc
@@ -122,7 +123,7 @@ def _nmr_rows(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
         rows.append({
             "reaction_id": rid, "reaction_type": fit_kind,
             "temperature": reaction["temperature"], "substrate": reaction["substrate"],
-            "label": reaction["kinetic_data_dir"], "status": status,
+            "label": Path(str(reaction["kinetic_data_dir"] or "")).name or None, "status": status,
             "symbol": SYMBOLS[status], "task_id": task_id,
             "k_value": params.get("k_value"), "k_error": params.get("k_error"),
             "r2": params.get("r2"),
