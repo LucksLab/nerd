@@ -1,0 +1,10 @@
+[project]
+name = "nerd-demo"
+default_executor = "local"
+
+[paths]
+database = ".nerd/nerd.sqlite"
+output = "outputs"
+
+[executors.local]
+type = "local"

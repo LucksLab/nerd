@@ -1,6 +1,5 @@
 run:
   label: 05_probe_tc_kinetics_profiled
-  output_dir: demo_folder
   backend: local
   threads: 4
   time: "00:30:00"
@@ -16,11 +15,15 @@ probe_timecourse:
     - round2_global_profiled
     - round3_constrained
 
-  # Reaction groups pulled from examples/nerd.sqlite
+  # Reaction group ids in the demo database: create numbers them in the order
+  # filtered.csv lists them, so 3, 4 and 5 are 70_3, 75_3 and 80_3 (the groups
+  # 04_run_mutcounts counts).
   rg_ids:
     - 3
+    - 4
+    - 5
 
-  # The example database stores probing timecourse amplitudes under "modrate".
+  # mut_count stores ShapeMapper's modification rates under "modrate".
   valtype: modrate
   min_points: 3
   overwrite: true

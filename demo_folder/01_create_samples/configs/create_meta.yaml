@@ -1,5 +1,4 @@
 run:
-  output_dir: demo_folder
   label: 01_create_samples
   backend: local
 

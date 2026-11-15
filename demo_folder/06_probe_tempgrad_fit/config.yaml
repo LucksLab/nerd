@@ -1,6 +1,5 @@
 run:
-  label: probe_tempgrad_arrhenius
-  output_dir: examples
+  label: 06_probe_tempgrad_fit
   backend: local
 
 # Arrhenius fit on probe timecourse kinetics (melted temps only)
@@ -13,7 +12,7 @@ tempgrad_fit:
     construct: 4U_wt
     buffer: pH6.5_A
     probe: dms
-    rt_protocol: SSIII
+    rt_protocol: MRT
     base: A
     fit_kind: round3_constrained
 
@@ -21,8 +20,9 @@ tempgrad_fit:
     temperature_unit: c
     melt_threshold_c: 60
     weighted: true
-    # future aggregations can be enabled via group_by / aggregate keys
 
+  # Fit one Arrhenius series per combination of these reaction conditions.
+  group_by:
     - construct
     - buffer
     - probe

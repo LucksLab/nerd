@@ -1,14 +1,10 @@
 run:
-  output_dir: demo_folder
   label: 02_nmr_kinetics
   backend: local
 
 # Select species or substrates with matching experimental conditions (buffer, temp, etc.).
 nmr_kinetic_fit:
   fit_type: adduction
-  search_roots:
-    - ../demo_data
-
   plugin: ode_lsq_ntp_add
   plugin_options:
     k_add_init: 0.002
