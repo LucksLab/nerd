@@ -7,17 +7,13 @@ from pathlib import Path as _Path
 
 
 def _read_version() -> str:
-    """Return the installed distribution version.
+    """Return nerd's version.
 
-    ``pyproject.toml`` is the only place the version is written. An installed
-    nerd (including an editable install) reports it through package metadata.
-    A source checkout run without installing falls back to reading
-    ``pyproject.toml`` directly.
+    ``pyproject.toml`` is the only place the version is written. A source
+    checkout (pyproject.toml next to the package) reads it directly, so a
+    worktree reports its own version even when another checkout is installed;
+    an installed wheel reports its package metadata.
     """
-    try:
-        return _metadata.version("nerd")
-    except _metadata.PackageNotFoundError:
-        pass
     pyproject = _Path(__file__).resolve().parent.parent / "pyproject.toml"
     try:
         import tomllib
@@ -28,7 +24,10 @@ def _read_version() -> str:
             return str(project["version"])
     except (OSError, ValueError):
         pass
-    return "0+unknown"
+    try:
+        return _metadata.version("nerd")
+    except _metadata.PackageNotFoundError:
+        return "0+unknown"
 
 
 __version__ = _read_version()

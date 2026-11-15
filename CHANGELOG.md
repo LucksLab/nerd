@@ -1,0 +1,110 @@
+# Changelog
+
+## 0.2.0 (2026-11-15)
+
+This release is a hard break. Configs, scripts and databases written for
+0.1.x need the changes below; nerd reports each one with an error that names
+the replacement, rather than silently doing something else.
+
+### Breaking changes
+
+**Paths (wave 2)**
+
+- One path rule: a relative path resolves against the directory of the file
+  it is written in (the YAML config for config values, the CSV sheet for
+  values inside a sheet). There is no other base: not the working directory,
+  not the output directory.
+- `search_roots` is gone and is an error. Write each path relative to the
+  file that contains it. NMR fit configs need no paths: they read the
+  absolute trace paths `nmr_create` stored.
+- `nerd run` refuses a config outside a nerd project unless `--db` is given,
+  and finds the project from the config's location, not the working
+  directory. Analysis YAML may not redefine the project identity.
+
+**Workflow behaviour (waves 1–2)**
+
+- `drop` changes only the listed samples. It used to reset every unlisted
+  sample to `to_drop: 0`; set `replace_selection: true` to get that behaviour.
+  `on_missing: error` now writes nothing.
+- Tempgrad energies are in kcal/mol, for both Arrhenius and two-state melt:
+  `activation_energy_cal_per_mol` → `activation_energy_kcal_per_mol` (and the
+  `_err_` and Bayesian names); two-state `f`/`f_err` were kJ/mol.
+- `reaction_time` is stored as a float instead of being truncated.
+- The `ode_fit` timecourse engine is a placeholder; selecting it is an error.
+- Python 3.12 is required.
+
+**Database (waves 2–3)**
+
+- The schema is versioned with numbered migrations; `nerd db migrate` backs
+  up and upgrades an old database, and `nerd db info` is read-only.
+- The views `probe_tc_fits_view` and `tempgrad_2statefit_params_view` are
+  dropped. Use `v_probe_site_rates`, `v_probe_modrates`, `v_nmr_rates` and
+  `v_tempgrad_fits` (unit-suffixed columns; see `nerd db schema`). The best
+  probe fit per site is stored (`probe_tc_fit_runs.is_best`) and read by
+  exports, the web UI and tempgrad.
+
+**Statuses, exit codes and commands (wave 3, and wave 4's T6)**
+
+- QC checks: a run is `completed`, `completed_with_warnings` (exit 3),
+  `partial_success` (exit 2) or `failed`/`failed_qc` (exit 1). Exit 2 also
+  means a usage error. `completed_with_warnings` counts as done for the
+  cache, `task list`, the rollup and exports.
+- The cache key includes a fingerprint of the input rows, so an identical
+  config reruns when its inputs changed.
+- `nerd status` is a project QC matrix; the hidden alias for `task show` is
+  gone. `nerd doctor` checks the project, database, executors, ShapeMapper,
+  R and FASTQs; the hidden alias for `plugin doctor shapemapper` is gone.
+
+**Config keys (wave 4)**
+
+Every workflow and engine has a spec (`nerd describe WORKFLOW`). Unknown keys
+are errors at any depth, with a did-you-mean suggestion, and `nerd run` and
+`nerd run --detach` validate the whole config before creating anything. CSV
+header aliases in sample sheets (`rt` → `rt_protocol`, `r1` → `r1_file`, ...)
+keep working. Old spellings are errors that name the replacement:
+
+| Workflow | Old key | Use instead |
+|---|---|---|
+| `probe_timecourse`, `mut_count` | `rg_ids`, `reaction_group_ids`, `rg`, `reaction_group`, `rg_id`, `reaction_group_id` | `reaction_groups` |
+| `probe_timecourse` | `RT_protocol` | `rt_protocol` |
+| `probe_timecourse` | `engine_options.kdeg_initial`, `engine_options.log_kdeg_initial` | `engine_options.initial_kdeg`, `engine_options.initial_log_kdeg` |
+| `probe_timecourse` | engine settings under `global_metadata` (`initial_kdeg`, `constrained_kdeg`, `global_profiled_bounds`, ...) | the same key under `engine_options` |
+| `mut_count` | `threads` | `params.n_proc` (now passed to ShapeMapper as `--nproc`) |
+| `mut_count` | top-level `amplicon`, `dms_mode`, `output_N7`, `output_parsed_mutations`, `per_read_histograms`, `unpaired_mode` | the same key under `params` |
+| `mut_count` | `sample_names` | `samples` |
+| `mut_count` | `dry_run` (config key) | `nerd run mut_count CONFIG --dry-run` |
+| `mut_count` | `plugin: shape_mapper` / `shape-map` / `shape` | `plugin: shapemapper` |
+| `mut_count` | `tool.container.reference` | `tool.container.image` |
+| `drop` | `sample_name`, `sample_names` | `samples` |
+| `drop` | `samples_yaml`, `samples_config`, `config`, `config_path`, `yaml` | `samples_file` |
+| `nmr_kinetic_fit` | `reaction_ids`, `reactions`, `select` | `nmr_reactions` |
+| `nmr_kinetic_fit` | `fit_params` (no plugin read it) | `plugin_options` |
+| `create` | `sample`, `construct`, `buffer`, `sequencing_run` | `samples`, `constructs`, `buffers`, `sequencing_runs` |
+| `tempgrad_fit` | `filters.temperature_ge`, `filters.temperature_le` | `filters.temperature_min`, `filters.temperature_max` |
+| `tempgrad_fit` | `filters.probe_conc`, `filters.rg_label`, `filters.buffer_name`, `filters.species` | `filters.probe_concentration`, `filters.reaction_group`, `filters.buffer`, `filters.substrate` |
+| `tempgrad_fit` | `filters.temperature_threshold_c`, `engine_options.melt_threshold_c`, `engine_options.temperature_threshold_c` | `filters.melt_threshold_c` |
+| `tempgrad_fit` | `engine_options.min_points` | `filters.min_points` |
+| `tempgrad_fit` | `engine_options.group_by`, `.outliers`, `.seed_from_fit`, `.model`, and `filters.data_source` | the top-level key |
+| `tempgrad_fit` | `use_probe_tc` | `data_source: probe_tc` (or `nmr`) |
+| `tempgrad_fit` | `group_by` values `probe_conc`, `rg`, `rg_label`, `construct_id`, `buffer_id`, `nt`, `nt_base`, `protocol`, ... | `probe_concentration`, `reaction_group`, `construct`, `buffer`, `nt_id`, `base`, `rt_protocol` |
+| `tempgrad_fit` `series[]` | `label`, `temperatures`, `temp_c`, `k_values`, `errors` | `series_id`, `temperature_c`, `rates`, `rate_errors` / `response_errors` |
+
+Keys that nothing read are now errors: `create.source`,
+`mut_count.reaction_group_id`, `mut_count.rg_id`, `probe_timecourse.filters`,
+`tempgrad_fit.aggregate`, `lmfit_deg` plugin options (it takes none) and
+`arrhenius_python`'s `weighted`. `drop.replace_selection` is accepted.
+
+### Added
+
+- `nerd describe [WORKFLOW | --engine NAME] [--json]`: every key with its
+  type, default, units and meaning; `--json` emits JSON Schema.
+- `nerd config init WORKFLOW` writes a commented template: required keys
+  set, optional keys commented out with their default.
+- `nerd run ... --dry-run [--json]` validates and shows what would be
+  selected (samples, reaction groups, sites and points, reactions, series,
+  and mut_count's ShapeMapper commands) without writing a row or directory.
+- `nerd --version`.
+- User errors (config, path, selection, QC table) print one line and a hint;
+  other failures print one line and "re-run with --verbose for the
+  traceback". Tracebacks appear only under `--verbose` (and in run logs).
+- Generated reference docs (`docs/reference/`) and `AGENTS.md`, from the specs.
