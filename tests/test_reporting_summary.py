@@ -71,7 +71,7 @@ def test_run_json_stdout_contains_no_progress(cli_runner, tmp_path, monkeypatch)
             return TaskSummary(status="completed", workflow="create")
 
     monkeypatch.setitem(TASK_REGISTRY, "create", JsonTask)
-    result = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    result = cli_runner.invoke(app, ["--db", str(tmp_path / "nerd.sqlite"), "run", "create", str(config), "--json"])
     assert result.exit_code == 0
     assert json.loads(result.stdout)["workflow"] == "create"
     assert "Database schema" not in result.stdout
@@ -88,7 +88,7 @@ def test_json_failure_and_partial_success_exit_codes(cli_runner, tmp_path, monke
             return TaskSummary(status="partial_success", workflow="create")
 
     monkeypatch.setitem(TASK_REGISTRY, "create", PartialTask)
-    partial = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    partial = cli_runner.invoke(app, ["--db", str(tmp_path / "nerd.sqlite"), "run", "create", str(config), "--json"])
     assert partial.exit_code == 2
     assert json.loads(partial.stdout)["status"] == "partial_success"
 
@@ -97,7 +97,7 @@ def test_json_failure_and_partial_success_exit_codes(cli_runner, tmp_path, monke
             raise ValueError("invalid scientific configuration")
 
     monkeypatch.setitem(TASK_REGISTRY, "create", FailedTask)
-    failed = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    failed = cli_runner.invoke(app, ["--db", str(tmp_path / "nerd.sqlite"), "run", "create", str(config), "--json"])
     assert failed.exit_code == 1
     payload = json.loads(failed.stdout)
     assert payload["status"] == "failed"

@@ -27,6 +27,7 @@ from nerd.configuration import (
     ConfigValidationError, redact, resolve_config, resolved_view, validate_config,
     write_template,
 )
+from nerd.utils.config import ConfigPathError, output_dir_for
 from nerd.utils.hashing import config_hash
 from nerd.utils.logging import get_logger, setup_logger
 from nerd.reporting.summary import (
@@ -173,11 +174,8 @@ def _scheduler_connection(
     read_only: bool = False,
 ):
     """Open the controller database selected by Phase 1 context resolution."""
-    cfg = None
-    if config_path is not None:
-        cfg, _ = resolve_config(config_path, context=context or ProjectContext())
     db_path = (context or ProjectContext()).resolve_database(
-        config=cfg, config_path=config_path, must_exist=read_only
+        config_path=config_path, must_exist=read_only
     )
     conn = db_api.connect(db_path)
     # Existing task commands reconcile scheduler state and therefore require a
@@ -448,7 +446,8 @@ def _submit_handler(
                 row, no_color=_invocation_context(ctx).get("no_color", False)
             )
     except Exception as exc:
-        get_logger(__name__).exception("Task submission failed: %s", exc)
+        if not isinstance(exc, (ContextResolutionError, ConfigPathError)):
+            get_logger(__name__).exception("Task submission failed: %s", exc)
         if json_output:
             _emit_summary(_failure_summary(workflow.value, exc, started=time.monotonic()), True)
         else:
@@ -469,9 +468,9 @@ def _run_sync(
     selected_log = _invocation_context(ctx).get("log_file")
     try:
         cfg, _ = resolve_config(config_path, context=_command_context(ctx, db, project))
-        output_dir = Path(cfg.get("run", {}).get("output_dir", "."))
+        output_dir = output_dir_for(cfg)
         invocation = _invocation_context(ctx)
-        db_path = _command_context(ctx, db, project).resolve_database(config=cfg, config_path=config_path)
+        db_path = _command_context(ctx, db, project).resolve_database(config_path=config_path)
         if invocation.get("log_file") is None:
             dt_str = datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
             log_dir = output_dir / "run_logs"
@@ -499,6 +498,13 @@ def _run_sync(
                 raise typer.Exit(code=code)
     except typer.Exit:
         raise
+    except (ContextResolutionError, ConfigPathError) as exc:
+        # Context and path problems are user errors: say what to fix, no traceback.
+        if json_output:
+            _emit_summary(_failure_summary(workflow.value, exc, started=started), True)
+        else:
+            typer.echo("Run failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
     except (Exception, SystemExit) as exc:
         log.exception("Failed to execute task '%s': %s", workflow.value, exc)
         if json_output:
@@ -1241,7 +1247,7 @@ def config_show(
             payload = resolved_view(cfg, project_cfg, chosen)
             try:
                 payload["database"] = str(command_context.resolve_database(
-                    config=cfg, config_path=file, must_exist=False
+                    config_path=file, must_exist=False
                 ))
             except ContextResolutionError:
                 pass

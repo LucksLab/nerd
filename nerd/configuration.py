@@ -11,7 +11,9 @@ import yaml
 
 from nerd.project import ProjectConfig, ProjectContext
 from nerd.scheduler.profiles import load_executor_profile
-from nerd.utils.config import LoadedConfig, load_config
+from nerd.utils.config import (
+    LoadedConfig, load_config, missing_path_message, output_dir_for, resolved_paths,
+)
 
 
 WORKFLOWS = {
@@ -35,9 +37,9 @@ WORKFLOW_KEYS = {
         "threads", "dry_run", "amplicon", "dms_mode", "output_N7",
         "output_parsed_mutations", "per_read_histograms", "missing_only", "reaction_groups", "unpaired_mode",
     },
-    "nmr_create": {"search_roots", "reactions", "force_run", "overwrite"},
+    "nmr_create": {"reactions", "force_run", "overwrite"},
     "nmr_kinetic_fit": {
-        "fit_type", "search_roots", "plugin", "plugin_options", "fit_params", "species",
+        "fit_type", "plugin", "plugin_options", "fit_params", "species",
         "reaction_ids", "reactions", "select", "trace_roles", "model", "substrates",
         "force_run", "overwrite",
     },
@@ -95,7 +97,7 @@ def resolve_config(
             "Analysis YAML must not redefine project identity (%s); set the canonical "
             "name only in .nerd/project.toml." % ", ".join(sorted(forbidden))
         )
-    project = (context or ProjectContext()).resolve_project()
+    project = (context or ProjectContext()).resolve_project(config_path=source.source_path)
     merged: Dict[str, Any] = dict(source)
     inherited: Dict[str, Any] = {}
     if project is not None:
@@ -291,17 +293,20 @@ def validate_config(
 
 
 def _validate_input_paths(cfg: Mapping[str, Any], workflow: str) -> None:
+    """Check that every input file a config names exists (outputs are skipped)."""
     block = cfg.get(workflow) or {}
-    direct_keys = {
-        "samples", "samples_yaml", "samples_config", "source", "config_path",
-        "constructs", "buffers", "sequencing_runs",
-    }
-    for key in direct_keys:
-        value = block.get(key)
-        if isinstance(value, str):
-            path = Path(value)
-            if not path.exists():
-                raise ConfigValidationError("Input %s.%s does not exist: %s" % (workflow, key, path))
+    for location, path in resolved_paths(block, workflow).items():
+        key = location.rsplit(".", 1)[-1].split("[", 1)[0]
+        if key in _OUTPUT_PATH_KEYS:
+            continue
+        if not Path(path).exists():
+            raise ConfigValidationError(
+                "Input %s: %s" % (location, missing_path_message(path, "path"))
+            )
+
+
+# Keys that name something nerd creates or a label, not an input to check.
+_OUTPUT_PATH_KEYS = {"output_dir", "cache_dir", "kinetic_data_dir", "mnova_analysis_dir", "raw_fid_dir"}
 
 
 def redact(value: Any, key: str = "") -> Any:
@@ -329,7 +334,7 @@ def resolved_view(
             "root": str(project.root) if project else None,
         },
         "database": str(project.database) if project else None,
-        "output_directory": run.get("output_dir"),
+        "output_directory": str(output_dir_for(cfg)),
         "config_base": str(cfg.base_dir),
         "config_file": str(cfg.source_path),
         "workflow": workflow,
@@ -337,32 +342,43 @@ def resolved_view(
         "executor": {"name": profile.name, "type": profile.executor_type},
         "plugin": plugin,
         "engine": engine,
-        "resolved_input_paths": _collect_paths(block),
+        "resolved_input_paths": _collect_paths(cfg, workflow),
         "configured": redact(getattr(cfg, "authored", cfg.hash_data)),
         "inherited_defaults": redact(getattr(cfg, "inherited", {})),
     }
     return redact(values)
 
 
-def _collect_paths(value: Any, key: str = "", prefix: str = "") -> Dict[str, str]:
-    result: Dict[str, str] = {}
-    if isinstance(value, dict):
-        for child_key, child in value.items():
-            child_prefix = "%s.%s" % (prefix, child_key) if prefix else str(child_key)
-            result.update(_collect_paths(child, str(child_key), child_prefix))
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            result.update(_collect_paths(child, key, "%s[%d]" % (prefix, index)))
-    elif isinstance(value, str) and (
-        key in {
-            "samples", "source", "path", "samples_yaml", "samples_config",
-            "config", "config_path", "fq_dir", "kinetic_data_dir", "nt_info",
-            "search_roots", "cache_dir", "runtime_dir", "container_sif",
+def _collect_paths(cfg: Mapping[str, Any], workflow: str) -> Dict[str, str]:
+    """Every resolved path: YAML keys, NMR trace paths, and sheet path columns.
+
+    Uses the same resolver as the workflows (``nerd.utils.config``), so what
+    this prints is what a run would use.
+    """
+    found: Dict[str, str] = {
+        location: str(path) for location, path in resolved_paths(dict(cfg)).items()
+    }
+    if workflow == "create":
+        from nerd.pipeline.tasks.create import CreateTask
+
+        block = cfg.get("create") or {}
+        sections = {
+            "construct": "construct", "constructs": "construct", "buffer": "buffer",
+            "buffers": "buffer", "sequencing_run": "sequencing_run",
+            "sequencing_runs": "sequencing_run", "samples": "samples", "sample": "samples",
+            "derived_samples": "derived_samples",
         }
-        or key.endswith("_path")
-    ):
-        result[prefix] = value
-    return result
+        for key, section in sections.items():
+            sheet = block.get(key)
+            if not isinstance(sheet, str) or not Path(sheet).is_file():
+                continue
+            rows = CreateTask()._load_sheet_rows(section, sheet, getattr(cfg, "source_path", None))
+            for index, row in enumerate(rows, start=2):
+                for column in ("fq_dir", "nt_info"):
+                    value = row.get(column)
+                    if hasattr(value, "written"):
+                        found["create.%s[%s row %d].%s" % (key, Path(sheet).name, index, column)] = str(value)
+    return found
 
 
 def template_for(workflow: str, *, samples_file: str = "samples.csv") -> Dict[str, Any]:
@@ -373,7 +389,7 @@ def template_for(workflow: str, *, samples_file: str = "samples.csv") -> Dict[st
     blocks: Dict[str, Dict[str, Any]] = {
         "create": {"samples": samples_file},
         "mut_count": {"plugin": "shapemapper", "reaction_group": "1", "params": {}},
-        "nmr_create": {"search_roots": ["data"], "reactions": [{
+        "nmr_create": {"reactions": [{
             "reaction_type": "deg", "temperature": 25.0, "replicate": 1,
             "num_scans": 64, "time_per_read": 5.0, "total_kinetic_reads": 96,
             "total_kinetic_time": 28800.0, "probe": "dms", "probe_conc": 0.01585,
