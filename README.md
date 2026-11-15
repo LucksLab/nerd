@@ -195,7 +195,10 @@ every command from inside the copy; each path below is relative to it.
 
 Outputs are written to `outputs/<label>/<task>/latest/`, and each `create` run
 lists what it inserted in `created_objects.json` in its run directory. Browse
-`.nerd/nerd.sqlite` with `sqlitebrowser`, `datasette`, or `nerd db` commands.
+`.nerd/nerd.sqlite` with `sqlitebrowser`, `datasette`, or the read-only
+`nerd db schema`, `nerd db summary` and `nerd query` commands, for example
+`nerd query "SELECT * FROM v_probe_site_rates"`. See
+[docs/cli/db-and-query.md](docs/cli/db-and-query.md) for the `v_*` views.
 
 `scripts/run_demo.sh` runs these steps on a fresh copy, as CI does. It puts
 a ShapeMapper stub on PATH that writes fixture profiles, so steps 4 and 5 run on

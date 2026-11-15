@@ -101,17 +101,16 @@ Each round generates:
 To inspect results:
 
 1. Open the JSON artifact under `outputs/<label>/probe_timecourse/.../results`.
-2. Query SQLite:
-   ```sql
-   SELECT rg_id, nt_id, param_name, param_numeric
-   FROM probe_tc_fit_params
-   WHERE param_name IN ('kappa', 'kobs', 'kdeg')
-     AND fit_run_id IN (
-       SELECT id FROM probe_tc_fit_runs
-       WHERE fit_kind = 'round3_constrained'
-     );
+2. Query the best fit per site, with the round it stopped at:
+   ```bash
+   nerd query "SELECT rg_label, site, base, kobs_per_s, kdeg_per_s, r2,
+                      best_round, reached_constrained, round_note
+               FROM v_probe_site_rates ORDER BY rg_label, site"
    ```
-3. Join with `meta_nucleotides` or `probe_reactions` to annotate constructs, positions, or conditions.
+   `nerd export probe_timecourse` writes the same rows as CSV. See
+   [Database inspection and queries](../cli/db-and-query.md) for how the best
+   fit is chosen.
+3. For other rounds, join `probe_tc_fit_runs` (filter on `fit_kind`) with `probe_tc_fit_params`; join with `meta_nucleotides` or `probe_reactions` to annotate constructs, positions, or conditions.
 
 Remember: the headline metric is **one \(k_{\text{obs}}\) per nucleotide per reaction group**. These composite rates feed directly into downstream analyses such as temperature-gradient fits or global kinetic comparisons.
 

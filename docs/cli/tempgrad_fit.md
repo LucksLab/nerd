@@ -26,7 +26,7 @@ tempgrad_fit:
     construct: 4U_wt
     base: A
     melt_threshold_c: 60
-    fit_kind: round3_constrained
+    fit_kind: best                # default; or a round such as round3_constrained
 
   engine_options:
     temperature_unit: c
@@ -39,7 +39,7 @@ tempgrad_fit:
 |-------|-------------|
 | `mode` | Selects the engine (`arrhenius`, `two_state_melt`). |
 | `data_source` | `nmr` (uses `nmr_fit_runs`) or `probe_tc` (uses `probe_tc_fit_params`). |
-| `filters` | Constraints on construct, buffer, base, nt, melt threshold, etc. |
+| `filters` | Constraints on construct, buffer, base, nt, melt threshold, etc. For `probe_tc`, `fit_kind` defaults to `best`: the stored best fit per site (`probe_tc_fit_runs.is_best`, see [db-and-query](db-and-query.md#which-probe-fit-is-best)), so repeated timecourse runs do not add duplicate inputs. Name a round (for example `round3_constrained`) to use only that round's fits. |
 | `engine_options` | Passed to the engine; e.g., `weighted`, `temperature_unit`, `melt_threshold_c`. |
 | `overwrite` | Removes existing rows in `tempgrad_fit_runs/tempgrad_fit_params` before inserting new ones. |
 

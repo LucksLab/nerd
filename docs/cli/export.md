@@ -38,12 +38,22 @@ nerd export probe_timecourse --all --output timecourse-fits.csv
 ```
 
 The output columns are `site`, `base`, `construct`, `temp`, `rep`, `buffer`,
-`kappa`, `kappa_err`, `kobs`, `kobs_err`, `kdeg`, `kdeg_err`, `r2`, and `chisq`.
+`kappa`, `kappa_err`, `kobs`, `kobs_err`, `kdeg`, `kdeg_err`, `r2`, `chisq`,
+`best_fit_kind`, `best_round`, `reached_constrained`, and `round_note`.
 Here `kappa = kobs / kdeg`; `kappa` is dimensionless while both rate constants
-use inverse-time units. If a task ran
-multiple fitting rounds, NERD exports one fit per site and prefers the final
-successful constrained round, followed by the global round and then the free
-round. Failed per-site fits are omitted rather than emitted as blank rows.
+are in 1/s.
+
+Each site appears once, with its stored best fit: among the site's fits with
+a finite `kobs`, the newest task wins, then the latest round (constrained,
+then global or profiled global, then free), then the newest run. This is the
+same fit the web UI and `v_probe_site_rates` show; see
+[Database inspection and queries](db-and-query.md#which-probe-fit-is-best).
+`best_round` (`free`, `global`, `global_profiled` or `constrained`) and
+`reached_constrained` say where that fit stopped, and `round_note` holds the
+stored reason later rounds did not produce it. With `--task-id`, the same
+order is applied to that task's own fits, so an older task can still be
+exported after a newer one ran. Failed per-site fits are omitted rather than
+emitted as blank rows.
 
 For fits created before task provenance was added, `--task-id` recovers rows
 from the task's recorded reaction-group scope when that mapping is

@@ -51,6 +51,8 @@ nerd run probe_timecourse demo_folder/05_probe_tc_kinetics/configs/probe_tc.yaml
   - [nmr_kinetic_fit](cli/nmr_kinetic_fit.md)
   - [probe_timecourse](cli/probe_timecourse.md)
   - [tempgrad_fit](cli/tempgrad_fit.md)
+  - [export](cli/export.md)
+  - [Database inspection and queries (`nerd db`, `nerd query`)](cli/db-and-query.md)
 - **Configuration & Workflow Guide**: See guides above plus example YAML in `demo_folder/`
 - **Architecture Overview**: [Sample organization & database layout](guides/sample-organization.md)
 - **Examples**: Explore `demo_folder/` configs, `examples/nerd.sqlite`, and accompanying notebooks
