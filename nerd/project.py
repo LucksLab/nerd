@@ -10,6 +10,8 @@ from typing import Any, Dict, Mapping, Optional
 
 import tomllib
 
+from nerd.errors import ContextError
+
 
 PROJECT_FILE = Path(".nerd/project.toml")
 _CREDENTIAL_KEYS = {
@@ -18,11 +20,11 @@ _CREDENTIAL_KEYS = {
 }
 
 
-class ContextResolutionError(ValueError):
+class ContextResolutionError(ContextError):
     """Raised when a command has no valid, unambiguous project context."""
 
 
-class ProjectConfigError(ValueError):
+class ProjectConfigError(ContextError):
     """Raised when ``.nerd/project.toml`` is malformed or unsafe."""
 
 

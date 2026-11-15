@@ -7,7 +7,9 @@ from __future__ import annotations
 import abc
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Mapping, MutableMapping, Optional
+from typing import Any, ClassVar, Dict, Mapping, MutableMapping, Optional, Type
+
+from nerd.specs.base import NoOptions, StrictModel
 
 
 @dataclass(slots=True)
@@ -35,6 +37,8 @@ class NmrFitPlugin(abc.ABC):
     """Abstract base class for NMR kinetic fit plugins."""
 
     name: str = "abstract"
+    #: The ``nmr_kinetic_fit.plugin_options`` this plugin accepts.
+    OPTIONS: ClassVar[Type[StrictModel]] = NoOptions
 
     def __init__(self, **kwargs: Any) -> None:
         self._options: Dict[str, Any] = dict(kwargs)

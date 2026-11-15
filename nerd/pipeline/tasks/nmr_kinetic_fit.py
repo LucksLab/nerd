@@ -11,7 +11,7 @@ from nerd.reporting.summary import TaskIssue
 from nerd.utils.hashing import Fingerprint
 
 from ._nmr_common import fetch_reactions
-from .base import Task, TaskContext, TaskScope
+from .base import Selection, Task, TaskContext, TaskScope
 from .nmr_add_kinetics import NmrAddKineticsTask
 from .nmr_deg_kinetics import NmrDegKineticsTask
 
@@ -138,6 +138,19 @@ class NmrKineticFitTask(Task):
             "plots": plots,
             "artifacts": [{"kind": "results_directory", "path": str(run_dir / "results")}],
         }
+
+    def plan(self, ctx, inputs, params) -> Selection:
+        """The NMR reactions that would be fitted."""
+        reaction_type = "deg" if inputs.get("fit_type") == "degradation" else "add"
+        reactions = fetch_reactions(ctx.db, reaction_type=reaction_type,
+                                    reaction_ids=inputs.get("reaction_ids"))
+        selection = Selection(workflow=self.name, items={"nmr_reactions": [
+            "%s: %s %s°C rep %s" % (row["id"], row["reaction_type"], row["temperature"], row["replicate"])
+            for row in reactions
+        ]})
+        selection.details.update({"fit_type": inputs.get("fit_type"), "plugin": inputs.get("plugin"),
+                                  "species": inputs.get("species") or inputs.get("species_list")})
+        return selection
 
     def input_fingerprint(self, db, inputs) -> Optional[str]:
         """Selected reaction rows plus the bytes of their trace files."""

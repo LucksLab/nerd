@@ -3,7 +3,7 @@ import shlex
 
 import pytest
 
-from nerd.configuration import ConfigValidationError, _validate_plugin
+from nerd.configuration import ConfigValidationError, validate_block
 from nerd.pipeline.plugins.mutcount.shapemapper import ShapeMapperPlugin
 from nerd.pipeline.tasks.mut_count import MutCountTask
 
@@ -20,6 +20,13 @@ def test_read_selection(mode, flags):
 @pytest.mark.parametrize('mode', ['r1', 'R3', True, ['R1']])
 def test_invalid_mode(mode):
     with pytest.raises(ConfigValidationError, match='unpaired_mode'):
-        _validate_plugin('mut_count', {'plugin': 'shapemapper', 'unpaired_mode': mode})
+        validate_block('mut_count', {'plugin': 'shapemapper', 'reaction_groups': ['1'],
+                                     'params': {'unpaired_mode': mode}})
+
+
+def test_top_level_unpaired_mode_was_renamed():
+    with pytest.raises(ConfigValidationError, match='`unpaired_mode` was renamed `params.unpaired_mode`'):
+        validate_block('mut_count', {'plugin': 'shapemapper', 'reaction_groups': ['1'],
+                                     'unpaired_mode': 'R1'})
 
 

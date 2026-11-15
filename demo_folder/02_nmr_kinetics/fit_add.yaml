@@ -9,7 +9,6 @@ nmr_kinetic_fit:
   plugin_options:
     k_add_init: 0.002
     k_deg_init: 0.001
-  fit_params:
     S_factor: 1.0
   species:
     - ATP_C8

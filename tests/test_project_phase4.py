@@ -165,7 +165,7 @@ def test_unknown_keys_suggest_correction_and_bad_executor_fails(cli_runner, tmp_
     bad = tmp_path / "bad.yaml"
     bad.write_text(
         "run:\n  label: x\n  executor: missing\n"
-        "drop:\n  sample_names: [EKC.07.00.000_sample_001]\n"
+        "drop:\n  samples: [EKC.07.00.000_sample_001]\n"
     )
     result = cli_runner.invoke(app, ["config", "validate", str(bad)])
     assert result.exit_code == 1
@@ -207,7 +207,7 @@ def test_sync_and_detached_runs_share_discovered_project_database(cli_runner, tm
     initialized = cli_runner.invoke(app, ["init", str(root), "--name", "EKC.07.00.000"])
     assert initialized.exit_code == 0, initialized.output
     config = root / "run.yaml"
-    config.write_text("run:\n  label: analysis-01\ncreate: {}\n")
+    config.write_text("run:\n  label: analysis-01\ncreate:\n  buffers: [{name: b}]\n")
     nested = root / "nested"
     nested.mkdir()
     monkeypatch.chdir(nested)

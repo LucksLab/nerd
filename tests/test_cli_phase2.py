@@ -53,7 +53,11 @@ def test_run_detach_uses_durable_submission_and_phase1_context(
 
     selected_db = tmp_path / "state" / "controller.sqlite"
     config_path = tmp_path / "config.yaml"
-    config_path.write_text("run:\n  output_dir: ignored\n")
+    config_path.write_text(
+        "run:\n  label: submit-test\n  output_dir: ignored\n"
+        "executors:\n  quest:\n    type: local\n  laptop:\n    type: local\n"
+        "create:\n  buffers: [{name: b}]\n"
+    )
     observed = {}
 
     def fake_submit(conn, step, received_config, profile):

@@ -20,7 +20,7 @@ from nerd.pipeline.plugins.tempgrad import (
     TempgradSeries,
     load_tempgrad_engine,
 )
-from .base import Task, TaskContext, TaskScope
+from .base import Selection, Task, TaskContext, TaskScope
 from nerd.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -64,23 +64,9 @@ class TempgradFitTask(Task):
         else:
             block["force_run"] = bool(block.get("force_run", False))
 
-        # Allow a simple boolean toggle to select probe timecourse vs. NMR sources.
-        use_probe_tc = block.get("use_probe_tc")
-        if use_probe_tc is not None:
-            if isinstance(use_probe_tc, str):
-                norm_flag = use_probe_tc.strip().lower()
-                flag_value = norm_flag in {"1", "true", "yes", "on"}
-            else:
-                flag_value = bool(use_probe_tc)
-            block["data_source"] = "probe_tc" if flag_value else "nmr"
-        else:
-            block["data_source"] = str(
-                block.get("data_source") or block["filters"].get("data_source") or "manual"
-            )
+        block["data_source"] = str(block.get("data_source") or "manual")
 
         model_value = block.get("model")
-        if model_value is None:
-            model_value = block["engine_options"].get("model")
         model_str = str(model_value or "").strip().lower()
         block["model"] = model_str or None
         if block["model"]:
@@ -96,10 +82,7 @@ class TempgradFitTask(Task):
         if block["fit_name"]:
             block["metadata"].setdefault("fit_name", block["fit_name"])
 
-        group_by_cfg = block.get("group_by")
-        if not group_by_cfg and "group_by" in block["engine_options"]:
-            group_by_cfg = block["engine_options"].pop("group_by")
-        block["group_by"] = self._normalize_group_by(group_by_cfg)
+        block["group_by"] = self._normalize_group_by(block.get("group_by"))
 
         outliers_cfg = block.get("outliers")
         if outliers_cfg is None:
@@ -142,8 +125,8 @@ class TempgradFitTask(Task):
 
         overwrite = bool(inputs.get("overwrite", False))
         for series, series_result in zip(series_list, result.series_results):
-            scope_kind = str(series.metadata.get("scope_kind") or inputs.get("scope_kind") or self.scope_kind or "global")
-            scope_id = self._safe_int(series.metadata.get("scope_id") or inputs.get("scope_id"))
+            scope_kind = str(series.metadata.get("scope_kind") or self.scope_kind or "global")
+            scope_id = self._safe_int(series.metadata.get("scope_id"))
             tg_id = self._safe_int(series.metadata.get("tg_id"))
             nt_id = self._safe_int(series.metadata.get("nt_id"))
 
@@ -236,6 +219,28 @@ class TempgradFitTask(Task):
     # ------------------------------------------------------------------
 
     _MAX_SERIES_PLOTS = 12
+
+    def plan(self, ctx, inputs, params) -> Selection:
+        """The series that would be fitted, with their temperatures."""
+        saved = getattr(self, "_dropped_series", None)
+        self._dropped_series = []
+        try:
+            series_list = self._build_series(ctx, dict(inputs))
+            dropped = list(self._dropped_series)
+        finally:
+            self._dropped_series = saved
+        items = []
+        for series in series_list:
+            temps = sorted({round(float(t), 2) for t in series.x_values})
+            items.append("%s: %d points at %s" % (
+                series.series_id, len(series.x_values), ", ".join("%g" % t for t in temps)))
+        selection = Selection(workflow=self.name, items={
+            "series": items,
+            "series_dropped": ["%s (%s)" % (d["series"], d["reason"]) for d in dropped],
+        })
+        selection.details.update({"mode": inputs.get("mode"), "engine": inputs.get("engine"),
+                                  "data_source": inputs.get("data_source")})
+        return selection
 
     def input_fingerprint(self, db, inputs) -> Optional[str]:
         """The series exactly as they would be fitted, including source fit ids.
@@ -387,9 +392,9 @@ class TempgradFitTask(Task):
         for idx, entry in enumerate(series_cfg):
             if not isinstance(entry, Mapping):
                 continue
-            series_id = str(entry.get("series_id") or entry.get("label") or f"series_{idx}")
-            temperatures = entry.get("temperatures") or entry.get("temperature_c") or entry.get("temp_c")
-            responses = entry.get("rates") or entry.get("k_values") or entry.get("responses")
+            series_id = str(entry.get("series_id") or f"series_{idx}")
+            temperatures = entry.get("temperature_c")
+            responses = entry.get("rates") if mode == "arrhenius" else entry.get("responses")
             if temperatures is None or responses is None:
                 log.warning("Series config '%s' is missing temperatures or responses; skipping.", series_id)
                 self._drop(series_id, "missing temperatures or responses")
@@ -402,7 +407,7 @@ class TempgradFitTask(Task):
                 continue
             weights = None
             errors_key = "rate_errors" if mode == "arrhenius" else "response_errors"
-            errors = entry.get(errors_key) or entry.get("errors")
+            errors = entry.get(errors_key)
             if errors:
                 try:
                     errs = np.asarray(errors, dtype=float)
@@ -436,14 +441,14 @@ class TempgradFitTask(Task):
 
     def _series_from_db_arrhenius(self, ctx: TaskContext, inputs: Dict[str, Any]) -> List[TempgradSeries]:
         filters = dict(inputs.get("filters") or {})
-        data_source = str(inputs.get("data_source") or filters.get("data_source") or "nmr").lower()
+        data_source = str(inputs.get("data_source") or "nmr").lower()
         if data_source != "nmr":
             log.info("Arrhenius data_source '%s' not supported yet; falling back to manual series.", data_source)
             return []
 
         reaction_type = filters.get("reaction_type")
-        substrate = filters.get("substrate") or filters.get("species")
-        buffer_name = filters.get("buffer") or filters.get("buffer_name")
+        substrate = filters.get("substrate")
+        buffer_name = filters.get("buffer")
         plugin = filters.get("plugin")
         model = filters.get("model")
 
@@ -579,17 +584,15 @@ class TempgradFitTask(Task):
         filters = dict(inputs.get("filters") or {})
         options = dict(inputs.get("engine_options") or {})
         group_fields = tuple(self._normalize_group_by(inputs.get("group_by")))
-        if not group_fields:
-            group_fields = tuple(self._normalize_group_by(options.get("group_by")))
 
-        model = str(inputs.get("model") or options.get("model") or "free_kadd").strip().lower()
+        model = str(inputs.get("model") or "free_kadd").strip().lower()
 
         outlier_rg_ids, outlier_nt_ids, outlier_pairs = self._parse_outliers(
-            inputs.get("outliers") or options.get("outliers")
+            inputs.get("outliers")
         )
         outlier_summary = self._summarize_outliers(outlier_rg_ids, outlier_nt_ids, outlier_pairs)
         fit_name = str(inputs.get("fit_name") or "").strip() or None
-        seed_fit_name_raw = options.get("seed_from_fit") or inputs.get("seed_from_fit")
+        seed_fit_name_raw = inputs.get("seed_from_fit")
         seed_fit_name = None
         if seed_fit_name_raw not in (None, ""):
             seed_fit_name = str(seed_fit_name_raw).strip()
@@ -598,7 +601,7 @@ class TempgradFitTask(Task):
 
         fit_kind = str(filters.get("fit_kind") or "best").strip()
 
-        min_points = int(filters.get("min_points") or options.get("min_points") or 3)
+        min_points = int(filters.get("min_points") or 3)
 
         construct_ids = None
         if "construct_id" in filters:
@@ -622,13 +625,13 @@ class TempgradFitTask(Task):
                 bases = [str(value).upper()]
 
         probe_filter = filters.get("probe")
-        probe_conc_filter = filters.get("probe_conc") or filters.get("probe_concentration")
+        probe_conc_filter = filters.get("probe_concentration")
         rt_protocol_filter = filters.get("rt_protocol")
-        rg_label_filter = filters.get("rg_label") or filters.get("reaction_group")
+        rg_label_filter = filters.get("reaction_group")
         valtype_filter = filters.get("valtype")
 
-        temperature_min = filters.get("temperature_min") or filters.get("temperature_ge")
-        temperature_max = filters.get("temperature_max") or filters.get("temperature_le")
+        temperature_min = filters.get("temperature_min")
+        temperature_max = filters.get("temperature_max")
 
         # "best" reads the stored best fit per site (probe_tc_fit_runs.is_best);
         # any other value selects that fit round explicitly.
@@ -1019,10 +1022,8 @@ class TempgradFitTask(Task):
         filters = dict(inputs.get("filters") or {})
         options = dict(inputs.get("engine_options") or {})
         group_fields = tuple(self._normalize_group_by(inputs.get("group_by")))
-        if not group_fields:
-            group_fields = tuple(self._normalize_group_by(options.get("group_by")))
         outlier_rg_ids, outlier_nt_ids, outlier_pairs = self._parse_outliers(
-            inputs.get("outliers") or options.get("outliers")
+            inputs.get("outliers")
         )
         outlier_summary = self._summarize_outliers(outlier_rg_ids, outlier_nt_ids, outlier_pairs)
         fit_name = str(inputs.get("fit_name") or "").strip() or None
@@ -1030,11 +1031,7 @@ class TempgradFitTask(Task):
         fit_kind = str(filters.get("fit_kind") or "best").strip()
         weighted = bool(options.get("weighted", False))
 
-        threshold = (
-            filters.get("melt_threshold_c")
-            or options.get("melt_threshold_c")
-            or options.get("temperature_threshold_c")
-        )
+        threshold = filters.get("melt_threshold_c")
         threshold_c: Optional[float] = None
         if threshold not in (None, ""):
             try:
@@ -1042,7 +1039,7 @@ class TempgradFitTask(Task):
             except (TypeError, ValueError):
                 log.warning("Invalid melt_threshold_c value '%s'; ignoring.", threshold)
 
-        min_points = int(filters.get("min_points") or options.get("min_points") or 2)
+        min_points = int(filters.get("min_points") or 2)
 
         construct_ids = None
         if "construct_id" in filters:
@@ -1066,9 +1063,9 @@ class TempgradFitTask(Task):
                 bases = [str(value).upper()]
 
         probe_filter = filters.get("probe")
-        probe_conc_filter = filters.get("probe_conc") or filters.get("probe_concentration")
+        probe_conc_filter = filters.get("probe_concentration")
         rt_protocol_filter = filters.get("rt_protocol")
-        rg_label_filter = filters.get("rg_label") or filters.get("reaction_group")
+        rg_label_filter = filters.get("reaction_group")
         valtype_filter = filters.get("valtype")
         if valtype_filter in (None, ""):
             valtype_values = ["modrate"]
@@ -1080,8 +1077,8 @@ class TempgradFitTask(Task):
             if not valtype_values:
                 valtype_values = ["modrate"]
 
-        temperature_min = filters.get("temperature_min") or filters.get("temperature_ge")
-        temperature_max = filters.get("temperature_max") or filters.get("temperature_le")
+        temperature_min = filters.get("temperature_min")
+        temperature_max = filters.get("temperature_max")
 
         # "best" reads the stored best fit per site (probe_tc_fit_runs.is_best);
         # any other value selects that fit round explicitly.
@@ -1818,7 +1815,7 @@ class TempgradFitTask(Task):
             return self._row_get(row, "valtype")
         if name in {"nt", "nt_id"}:
             return self._row_get(row, "nt_id")
-        if name in {"rg", "rg_label"}:
+        if name in {"rg", "rg_label", "reaction_group"}:
             return self._row_get(row, "rg_label")
         return self._row_get(row, field)
 
@@ -1847,7 +1844,7 @@ class TempgradFitTask(Task):
             return str(self._row_get(row, "valtype") or value)
         if name in {"nt", "nt_id"}:
             return f"nt{value}"
-        if name in {"rg", "rg_label"}:
+        if name in {"rg", "rg_label", "reaction_group"}:
             return str(self._row_get(row, "rg_label") or value)
         return str(value)
 

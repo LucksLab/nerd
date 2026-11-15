@@ -22,13 +22,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from difflib import get_close_matches
 import json
 import math
 from pathlib import Path
 import sqlite3
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from nerd.errors import QCError
+from nerd.specs.base import suggest as _suggest
 from nerd.reporting.summary import QCCheck, _json_value
 
 QC_SCHEMA_VERSION = "1.0"
@@ -129,7 +130,7 @@ CHECKS: Dict[str, Dict[str, CheckSpec]] = {
 }
 
 
-class QCConfigError(ValueError):
+class QCConfigError(QCError):
     """A malformed QC threshold table."""
 
 
@@ -155,11 +156,6 @@ def observe(name: str, observed: Any, *, item: Optional[str] = None,
     if comparator:
         payload["comparator"] = comparator
     return payload
-
-
-def _suggest(value: str, choices: Iterable[str]) -> str:
-    match = get_close_matches(value, sorted(choices), n=1, cutoff=0.6)
-    return " Did you mean %r?" % match[0] if match else ""
 
 
 def validate_block(workflow: str, block: Any, where: str) -> Dict[str, Dict[str, float]]:

@@ -17,6 +17,7 @@ dependencies = [
     "scipy>=1.9",         # Optimization backend for lmfit
     "lmfit>=1.2",         # Fitting models
     "pyyaml>=6.0",        # YAML config parsing
+    "pydantic>=2,<3",     # Workflow and engine specs (nerd.specs)
 ]
 
 [project.scripts]

@@ -16,7 +16,7 @@ TOP_LEVEL_COMMANDS = {
     "image",
     "db",
     "submit",
-    "status",
+    "status", "describe",
     "logs",
     "cancel",
     "collect",
@@ -28,11 +28,12 @@ TOP_LEVEL_COMMANDS = {
     "export",
     "query",
     "samples",
+    "describe",
 }
 
 PUBLIC_COMMANDS = {
     "run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export", "query",
-    "status", "samples", "doctor",
+    "status", "samples", "doctor", "describe",
 }
 
 
@@ -97,7 +98,11 @@ def test_scheduler_row_output_exposes_durable_identifiers(cli_runner, tmp_path, 
     from nerd.scheduler import service
 
     config_path = tmp_path / "config.yaml"
-    config_path.write_text("{}\n")
+    config_path.write_text(
+        "run:\n  label: submit-test\n"
+        "executors:\n  quest:\n    type: local\n  laptop:\n    type: local\n"
+        "create:\n  buffers: [{name: b}]\n"
+    )
 
     def fake_submit_task(conn, step, received_config_path, profile):
         return {

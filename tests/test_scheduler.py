@@ -425,8 +425,8 @@ def test_mut_count_plans_one_unit_per_reaction_group_without_duplicate_samples(
     prepared, params = task.prepare(cfg)
     units = task.plan_work_units(ctx, cfg, prepared, params)
     assert [unit.key for unit in units] == ["rg-11", "rg-12", "ungrouped"]
-    assert units[0].config["mut_count"]["reaction_group"] == 11
-    assert units[1].config["mut_count"]["reaction_group"] == 12
+    assert units[0].config["mut_count"]["reaction_groups"] == [11]
+    assert units[1].config["mut_count"]["reaction_groups"] == [12]
     assert units[2].config["mut_count"]["samples"] == ["standalone"]
     assert "reaction_groups" not in units[2].config["mut_count"]
 
@@ -435,7 +435,7 @@ def test_mut_count_consume_outputs_resolves_reaction_group_samples(tmp_path, mon
     from nerd.pipeline.tasks.mut_count import MutCountTask
 
     task = MutCountTask()
-    inputs = {"plugin": "shapemapper", "samples": [], "reaction_group": 11}
+    inputs = {"plugin": "shapemapper", "samples": [], "reaction_groups": [11]}
     ctx = TaskContext(
         db=object(), backend="ssh_slurm", workdir=tmp_path, threads=1,
         mem_gb=1, time="00:10:00", label="fanout", output_dir=str(tmp_path),
@@ -460,7 +460,7 @@ def test_mut_count_consume_outputs_rejects_empty_sample_resolution(tmp_path, mon
     from nerd.pipeline.tasks.mut_count import MutCountTask
 
     task = MutCountTask()
-    inputs = {"plugin": "shapemapper", "samples": [], "reaction_group": 11}
+    inputs = {"plugin": "shapemapper", "samples": [], "reaction_groups": [11]}
     ctx = TaskContext(
         db=object(), backend="ssh_slurm", workdir=tmp_path, threads=1,
         mem_gb=1, time="00:10:00", label="fanout", output_dir=str(tmp_path),

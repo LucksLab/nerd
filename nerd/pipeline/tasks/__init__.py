@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Dict, Type
 
+from nerd.specs import WORKFLOW_SPECS
+
 from .base import Task
 from .create import CreateTask
 from .drop import DropTask
@@ -29,12 +31,7 @@ __all__ = [
     "TASK_REGISTRY",
 ]
 
+# Derived from the workflow specs (nerd.specs), the one place a workflow is registered.
 TASK_REGISTRY: Dict[str, Type[Task]] = {
-    "create": CreateTask,
-    "drop": DropTask,
-    "mut_count": MutCountTask,
-    "nmr_create": NmrCreateTask,
-    "nmr_kinetic_fit": NmrKineticFitTask,
-    "probe_timecourse": ProbeTimecourseTask,
-    "tempgrad_fit": TempgradFitTask,
+    name: spec.load_task() for name, spec in WORKFLOW_SPECS.items()
 }

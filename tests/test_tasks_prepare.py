@@ -6,7 +6,7 @@ def test_probe_timecourse_prepare_defaults():
     task = ProbeTimecourseTask()
     cfg = {
         "probe_timecourse": {
-            "rg_ids": [11, 12],
+            "reaction_groups": [11, 12],
             "outliers": ["11:sample_a:15_A:modrate"],
         }
     }
@@ -27,7 +27,7 @@ def test_tempgrad_fit_prepare_selects_defaults():
         "tempgrad_fit": {
             "mode": "arrhenius",
             "filters": {"construct": "test"},
-            "use_probe_tc": True,
+            "data_source": "probe_tc",
             "group_by": ["construct", "buffer"],
         }
     }

@@ -16,7 +16,9 @@ from .base import (
     TempgradRequest,
     TempgradResult,
     register_tempgrad_engine,
+    TempgradOptions,
 )
+from nerd.specs.base import opt
 
 # f (the two-state ΔH) enters the model only as f / R, so f is in kcal/mol.
 R_GAS_CONSTANT = 1.987204e-3  # kcal mol^-1 K^-1
@@ -329,11 +331,20 @@ def _result_payload(
     return diagnostics
 
 
+class TwoStateMeltOptions(TempgradOptions):
+    """Options for the two_state_melt engine. Choose the model with tempgrad_fit.model
+    (free_kadd, the default, or global_kadd)."""
+
+    weighted: bool = opt(False, "Weight each point by 1/error of its rate.")
+    shared_label: str = opt("global", "Name of the shared baseline parameters in global_kadd mode.")
+
+
 @register_tempgrad_engine
 class TwoStateMeltEngine(TempgradEngine):
     """Two-state melt fitting with free and global Kobs modes."""
 
     name = "two_state_melt"
+    OPTIONS = TwoStateMeltOptions
     version = "0.1.0"
 
     def run(self, request: TempgradRequest) -> TempgradResult:

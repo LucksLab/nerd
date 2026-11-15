@@ -36,7 +36,7 @@ def test_status_matrix_shows_qc_and_round(cli_runner, tmp_path, monkeypatch):
                  "(1, 'warm'), (2, 'cold'), (3, 'unfit')")
     conn.commit()
     cfg = {"run": {"label": "s", "output_dir": str(tmp_path / "out"), "backend": "local"},
-           "probe_timecourse": {"engine": _Engine.name, "rg_ids": [1, 2],
+           "probe_timecourse": {"engine": _Engine.name, "reaction_groups": [1, 2],
                                 "rounds": ["round1_free", "round3_constrained"],
                                 "qc": {"r2_median": {"warn": 0.9}}}}
     summary = ProbeTimecourseTask().exec(conn, cfg)

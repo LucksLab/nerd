@@ -13,7 +13,7 @@ tempgrad_fit:
   filters:
     reaction_type: deg
     buffer: Schwalbe_bistris
-    species: dms
+    substrate: dms
 
   engine_options:
     temperature_unit: c

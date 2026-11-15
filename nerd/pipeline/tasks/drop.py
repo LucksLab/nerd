@@ -13,7 +13,7 @@ import yaml
 from nerd.utils.config import require_file, resolve_relative
 from nerd.utils.logging import get_logger
 
-from .base import Task, TaskContext, TaskScope
+from .base import Selection, Task, TaskContext, TaskScope
 
 log = get_logger(__name__)
 
@@ -40,28 +40,16 @@ class DropTask(Task):
             raise ValueError("drop.on_missing must be one of: warn, error, ignore.")
 
         sample_names: List[str] = []
-        inline_sources = [
-            block.get("sample_name"),
-            block.get("sample_names"),
-            block.get("samples"),
-        ]
-        for src in inline_sources:
-            sample_names.extend(self._normalize_samples(src))
+        sample_names.extend(self._normalize_samples(block.get("samples")))
 
-        yaml_sources = (
-            block.get("samples_yaml")
-            or block.get("samples_config")
-            or block.get("config")
-            or block.get("config_path")
-            or block.get("yaml")
-        )
+        yaml_sources = block.get("samples_file")
         if yaml_sources:
             if isinstance(yaml_sources, (str, Path)):
                 sources_iter = [yaml_sources]
             elif isinstance(yaml_sources, (list, tuple, set)):
                 sources_iter = list(yaml_sources)
             else:
-                raise TypeError("drop.samples_yaml must be a path or list of paths.")
+                raise TypeError("drop.samples_file must be a path or list of paths.")
 
             for raw_path in sources_iter:
                 path = require_file(
@@ -224,6 +212,26 @@ class DropTask(Task):
                 {"kind": "missing_samples", "path": str(missing_path)},
             ],
         }
+
+    def plan(self, ctx, inputs, params) -> Selection:
+        names = list(inputs.get("sample_names") or [])
+        found = set()
+        for name in names:
+            if ctx.db.execute("SELECT 1 FROM sequencing_samples WHERE sample_name = ?",
+                              (name,)).fetchone() is not None:
+                found.add(name)
+        selection = Selection(workflow=self.name, items={
+            "samples": [name for name in names if name in found],
+            "samples_not_found": [name for name in names if name not in found],
+        })
+        selection.details["to_drop"] = inputs.get("to_drop")
+        selection.details["on_missing"] = inputs.get("missing_policy")
+        if inputs.get("replace_selection"):
+            others = [row[0] for row in ctx.db.execute(
+                "SELECT sample_name FROM sequencing_samples WHERE to_drop != 0").fetchall()
+                if row[0] not in set(names)]
+            selection.items["samples_restored"] = others
+        return selection
 
     def input_fingerprint(self, db, inputs) -> Optional[str]:
         """The sample names as loaded (a referenced samples file may change)."""

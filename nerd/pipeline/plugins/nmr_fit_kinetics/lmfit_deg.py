@@ -21,6 +21,8 @@ def _load_trace(path: str | bytes) -> pd.DataFrame:
 
 @register_nmr_fit_plugin
 class LmfitDegPlugin(NmrFitPlugin):
+    """Single-exponential decay fit of the decay_trace (kdeg = 1/tau)."""
+
     name = "lmfit_deg"
 
     def fit(self, request: FitRequest) -> FitResult:

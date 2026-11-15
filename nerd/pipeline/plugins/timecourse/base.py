@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import abc
 from dataclasses import dataclass, field
-from typing import Any, Dict, Mapping, MutableMapping, Optional, Sequence
+from typing import Any, ClassVar, Dict, List, Literal, Mapping, MutableMapping, Optional, Sequence, Type
+
+from nerd.specs.base import NoOptions, StrictModel, opt
 
 
 @dataclass(slots=True)
@@ -73,12 +75,45 @@ class TimecourseResult:
     artifacts: MutableMapping[str, Any] = field(default_factory=dict)
 
 
+class GlobalFilters(StrictModel):
+    """Which sites the global (shared kdeg) round uses."""
+
+    bases: Optional[List[str]] = opt(None, "Bases to include (overrides global_selection), e.g. [A, C].")
+    r2_threshold: Optional[float] = opt(None, "Minimum per-site R^2 from round 1 for a site to enter the global fit.")
+
+
+class TimecourseOptions(StrictModel):
+    """Options every timecourse engine accepts (``probe_timecourse.engine_options``)."""
+
+    RENAMED: ClassVar[Dict[str, str]] = {
+        "kdeg_initial": "initial_kdeg",
+        "log_kdeg_initial": "initial_log_kdeg",
+    }
+
+    initial_kdeg: Optional[float] = opt(
+        None, "Starting kdeg for the fits (translated to log space internally).", units="1/s")
+    initial_log_kdeg: Optional[float] = opt(
+        None, "Starting ln(kdeg); wins over initial_kdeg.", units="ln(1/s)")
+    initialize_kdeg_arrhenius: Optional[str] = opt(
+        None, "target_label of a tempgrad_fit Arrhenius fit; its kdeg at each reaction group's "
+        "temperature becomes initial_kdeg.")
+    constrained_kdeg: Optional[float] = opt(
+        None, "kdeg to hold fixed in the constrained round when no global fit is available.", units="1/s")
+    constrained_log_kdeg: Optional[float] = opt(
+        None, "ln(kdeg) to hold fixed in the constrained round; wins over constrained_kdeg.", units="ln(1/s)")
+    global_selection: Optional[Literal["ac_only", "acg_only", "all"]] = opt(
+        None, "Bases used by the global round: ac_only, acg_only or all.")
+    global_filters: Optional[GlobalFilters] = opt(None, "Site filters for the global round.")
+
+
 class TimecourseEngine(abc.ABC):
     """Abstract base class for probe timecourse engines."""
 
     name: str = "abstract"
     #: False for registered placeholders that cannot fit data yet; tasks refuse them.
     available: bool = True
+    #: The ``probe_timecourse.engine_options`` this engine accepts.
+    OPTIONS: ClassVar[Type[StrictModel]] = NoOptions
 
     def __init__(self, **kwargs: Any) -> None:
         self._options: Dict[str, Any] = dict(kwargs)

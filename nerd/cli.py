@@ -18,6 +18,7 @@ from rich.table import Table
 from rich.text import Text
 
 from nerd.db import api as db_api
+from nerd.specs import WORKFLOW_SPECS
 from nerd.pipeline.tasks import TASK_REGISTRY
 from nerd.project import (
     ContextResolutionError, ProjectConfigError, ProjectContext,
@@ -27,6 +28,7 @@ from nerd.configuration import (
     ConfigValidationError, redact, resolve_config, resolved_view, validate_config,
     write_template,
 )
+from nerd.errors import NerdUserError
 from nerd.utils.config import ConfigPathError, output_dir_for
 from nerd.utils.hashing import config_hash
 from nerd.utils.logging import get_logger, setup_logger
@@ -41,6 +43,10 @@ from nerd.exporting import (
     probe_timecourse_rows,
     write_csv,
 )
+
+
+#: Errors shown as one line plus a hint, never with a traceback.
+_USER_ERRORS = (NerdUserError, FileNotFoundError, yaml.YAMLError, SystemExit)
 
 
 app = typer.Typer(
@@ -65,31 +71,16 @@ WEBUI_DEFAULT_PORTS = {
 }
 
 
-class RunStep(str, enum.Enum):
-    """Public scientific workflows."""
-
-    create = "create"
-    mut_count = "mut_count"
-    nmr_create = "nmr_create"
-    nmr_kinetic_fit = "nmr_kinetic_fit"
-    drop = "drop"
-    probe_timecourse = "probe_timecourse"
-    tempgrad_fit = "tempgrad_fit"
+#: Public scientific workflows, derived from the workflow specs.
+RunStep = enum.Enum("RunStep", {name: name for name in WORKFLOW_SPECS}, type=str)
+RunStep.__doc__ = "Public scientific workflows."
 
 
 class ContainerPlugin(str, enum.Enum):
     shapemapper = "shapemapper"
 
 
-WORKFLOW_SUMMARIES: dict[str, str] = {
-    "create": "Ingest sequencing samples and reactions from a YAML config.",
-    "mut_count": "Count mutations with an external tool and import the profiles.",
-    "nmr_create": "Ingest NMR reactions from a YAML config.",
-    "nmr_kinetic_fit": "Fit NMR degradation or adduction kinetics.",
-    "drop": "Flag sequencing samples so later workflows skip them.",
-    "probe_timecourse": "Fit chemical probing timecourses for reaction groups.",
-    "tempgrad_fit": "Fit Arrhenius or two-state melt models to temperature gradients.",
-}
+WORKFLOW_SUMMARIES: dict[str, str] = {name: spec.summary for name, spec in WORKFLOW_SPECS.items()}
 
 
 def _workflow_epilog() -> str:
@@ -109,9 +100,21 @@ def _workflow_epilog() -> str:
     return "\n\n".join(lines)
 
 
+def _print_version(value: bool) -> None:
+    if value:
+        from nerd import __version__
+
+        typer.echo("nerd %s" % __version__)
+        raise typer.Exit()
+
+
 @app.callback()
 def main_callback(
     ctx: typer.Context,
+    version: bool = typer.Option(
+        False, "--version", callback=_print_version, is_eager=True,
+        help="Show the nerd version and exit.",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Enable DEBUG logging."),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress informational progress."),
     no_color: bool = typer.Option(False, "--no-color", help="Disable colored logging output."),
@@ -471,6 +474,51 @@ def _show_scheduler_row(row, *, detailed: bool = False, no_color: bool = False,
     _render_next_actions(console, row)
 
 
+def _failure_lines(prefix: str, exc: BaseException) -> List[str]:
+    """One line for the error plus its hint (user errors) or the --verbose pointer."""
+    if isinstance(exc, _USER_ERRORS):
+        lines = ["%s: %s" % (prefix, exc)]
+        hint = getattr(exc, "hint", None)
+        if hint:
+            lines.append("hint: %s" % hint)
+        return lines
+    return ["%s: %s: %s" % (prefix, type(exc).__name__, exc),
+            "Re-run with --verbose for the traceback."]
+
+
+def _report_failure(ctx: typer.Context, prefix: str, exc: BaseException, *,
+                    json_output: bool = False) -> None:
+    """Print a failure without a traceback unless --verbose was given.
+
+    The traceback still goes to the run log file, when there is one.
+    """
+    import logging
+
+    log = logging.getLogger("nerd")
+    record = log.makeRecord(log.name, logging.ERROR, __file__, 0, "%s: %s", (prefix, exc), (
+        type(exc), exc, exc.__traceback__))
+    verbose = _invocation_context(ctx).get("verbose", False)
+    for handler in log.handlers:
+        if isinstance(handler, logging.FileHandler):
+            handler.handle(record)
+        elif verbose and not json_output:
+            handler.handle(record)
+    if not json_output and not verbose:
+        for line in _failure_lines(prefix, exc):
+            typer.echo(line, err=True)
+    elif not json_output and isinstance(exc, _USER_ERRORS) and getattr(exc, "hint", None):
+        typer.echo("hint: %s" % exc.hint, err=True)
+
+
+def _validated_config(ctx: typer.Context, workflow: RunStep, config_path, db, project,
+                      executor: Optional[str] = None):
+    """Resolve and fully validate a config before anything is created."""
+    cfg, project_cfg = resolve_config(
+        config_path, context=_command_context(ctx, db, project), executor=executor)
+    validate_config(cfg, workflow=workflow.value)
+    return cfg, project_cfg
+
+
 def _submit_handler(
     ctx: typer.Context, workflow: RunStep, config_path: Path,
     profile: Optional[str], db: Optional[Path], project: Optional[Path],
@@ -483,7 +531,7 @@ def _submit_handler(
         if json_output:
             _set_json_logging(ctx)
         command_context = _command_context(ctx, db, project)
-        cfg, project_cfg = resolve_config(config_path, context=command_context, executor=profile)
+        cfg, project_cfg = _validated_config(ctx, workflow, config_path, db, project, executor=profile)
         conn = _scheduler_connection(config_path, context=command_context)
         if project_cfg is not None:
             row = submit_task(
@@ -500,31 +548,48 @@ def _submit_handler(
                 row, no_color=_invocation_context(ctx).get("no_color", False)
             )
     except Exception as exc:
-        if not isinstance(exc, (ContextResolutionError, ConfigPathError)):
-            get_logger(__name__).exception("Task submission failed: %s", exc)
+        _report_failure(ctx, "Submission failed", exc, json_output=json_output)
         if json_output:
             _emit_summary(_failure_summary(workflow.value, exc, started=time.monotonic()), True)
-        else:
-            typer.echo("Submission failed: %s" % exc, err=True)
         raise typer.Exit(code=1)
     finally:
         if conn is not None:
             conn.close()
 
 
+def _dry_run_connection(db_path: Path):
+    """The project database opened read-only, or an empty in-memory one."""
+    if Path(db_path).exists():
+        return db_api.connect(db_path, read_only=True)
+    conn = db_api.connect(":memory:")
+    db_api.init_schema(conn)
+    return conn
+
+
 def _run_sync(
     ctx: typer.Context, workflow: RunStep, config_path: Path,
     db: Optional[Path], project: Optional[Path], json_output: bool = False,
+    dry_run: bool = False,
 ) -> None:
-    log = get_logger(__name__)
     started = time.monotonic()
     conn = None
     selected_log = _invocation_context(ctx).get("log_file")
     try:
-        cfg, _ = resolve_config(config_path, context=_command_context(ctx, db, project))
+        cfg, _ = _validated_config(ctx, workflow, config_path, db, project)
         output_dir = output_dir_for(cfg)
         invocation = _invocation_context(ctx)
         db_path = _command_context(ctx, db, project).resolve_database(config_path=config_path)
+        task_class = TASK_REGISTRY.get(workflow.value)
+        if task_class is None:
+            raise ValueError("Task '%s' is not available in this build." % workflow.value)
+        if dry_run:
+            conn = _dry_run_connection(db_path)
+            selection = task_class().exec(conn, cfg, verbose=invocation["verbose"], dry_run=True)
+            if json_output:
+                typer.echo(json.dumps(selection.to_dict(), indent=2, ensure_ascii=False, default=str))
+            else:
+                typer.echo(selection.render_human(), nl=False)
+            return
         if invocation.get("log_file") is None:
             dt_str = datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
             log_dir = output_dir / "run_logs"
@@ -538,9 +603,6 @@ def _run_sync(
             )
         conn = db_api.connect(db_path)
         db_api.init_schema(conn)
-        task_class = TASK_REGISTRY.get(workflow.value)
-        if task_class is None:
-            raise ValueError("Task '%s' is not available in this build." % workflow.value)
         summary = task_class().exec(conn, cfg, verbose=invocation["verbose"])
         # Third-party/legacy Task implementations may still return None.
         if summary is not None:
@@ -552,15 +614,8 @@ def _run_sync(
                 raise typer.Exit(code=code)
     except typer.Exit:
         raise
-    except (ContextResolutionError, ConfigPathError) as exc:
-        # Context and path problems are user errors: say what to fix, no traceback.
-        if json_output:
-            _emit_summary(_failure_summary(workflow.value, exc, started=started), True)
-        else:
-            typer.echo("Run failed: %s" % exc, err=True)
-        raise typer.Exit(code=1)
     except (Exception, SystemExit) as exc:
-        log.exception("Failed to execute task '%s': %s", workflow.value, exc)
+        _report_failure(ctx, "Run failed", exc, json_output=json_output)
         if json_output:
             db_path_value = None
             if conn is not None:
@@ -617,6 +672,10 @@ def run(
     json_output: bool = typer.Option(False, "--json", help="Write only the JSON result to stdout."),
     label: Optional[str] = typer.Option(
         None, "--label", help="run.label for 'nerd run create SHEET.csv' (default: the sheet's file stem)."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run",
+        help="Validate the config and show what would be selected; write nothing.",
+    ),
 ):
     """Run a scientific workflow synchronously or submit it with --detach."""
     if workflow is None or config_path is None:
@@ -628,10 +687,13 @@ def run(
     if profile and not detach:
         typer.echo("--profile is only supported with --detach.", err=True)
         raise typer.Exit(code=2)
+    if dry_run and detach:
+        typer.echo("--dry-run cannot be combined with --detach.", err=True)
+        raise typer.Exit(code=2)
     if detach:
         _submit_handler(ctx, workflow, config_path, profile, db, project, json_output)
     else:
-        _run_sync(ctx, workflow, config_path, db, project, json_output)
+        _run_sync(ctx, workflow, config_path, db, project, json_output, dry_run=dry_run)
 
 
 def _open_existing(ctx, db: Optional[Path], project: Optional[Path], failure: str):
@@ -1446,6 +1508,62 @@ def project_init(
 
 def _config_context(ctx: typer.Context, project: Optional[Path]) -> ProjectContext:
     return _command_context(ctx, None, project)
+
+
+@app.command("describe")
+def describe(
+    workflow: Optional[RunStep] = typer.Argument(
+        None, metavar="[WORKFLOW]", show_default=False,
+        help="Workflow to describe; omit to list workflows and engines.",
+    ),
+    engine: Optional[str] = typer.Option(None, "--engine", help="Describe one engine or plugin's options."),
+    json_output: bool = typer.Option(False, "--json", help="Write JSON Schema to stdout."),
+):
+    """Describe a workflow's config keys or an engine's options (JSON Schema with --json)."""
+    from nerd import specs
+
+    try:
+        if workflow is not None and engine is not None:
+            raise ConfigValidationError("Pass a WORKFLOW or --engine, not both.")
+        if engine is not None:
+            known = specs.engine_specs()
+            if engine not in known:
+                raise ConfigValidationError("Unknown engine %r.%s Available: %s." % (
+                    engine, specs.suggest(engine, known), ", ".join(sorted(known))))
+            schema = specs.engine_schema(engine)
+        elif workflow is not None:
+            schema = specs.workflow_schema(workflow.value)
+        else:
+            schema = None
+    except ConfigValidationError as exc:
+        typer.echo("Describe failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    if json_output:
+        if schema is None:
+            payload = {
+                "schema_version": "1.0",
+                "workflows": {name: spec.summary for name, spec in specs.WORKFLOW_SPECS.items()},
+                "engines": {name: family for name, (family, _) in specs.engine_specs().items()},
+            }
+        else:
+            payload = schema
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+        return
+    from nerd.specs import render
+
+    if schema is None:
+        typer.echo("Workflows:")
+        for name, spec in specs.WORKFLOW_SPECS.items():
+            typer.echo("  %s - %s" % (name, spec.summary))
+        typer.echo("Engines and plugins:")
+        for name, (family, cls) in specs.engine_specs().items():
+            typer.echo("  %s (%s) - %s" % (name, family, specs.engine_summary(cls)))
+        typer.echo("Run 'nerd describe WORKFLOW' or 'nerd describe --engine NAME'; add --json for JSON Schema.")
+    elif engine is not None:
+        family, cls = specs.engine_specs()[engine]
+        typer.echo("\n".join(render._options_section(engine, cls, "#")).rstrip())
+    else:
+        typer.echo(render.render_workflow_doc(workflow.value).split("\n", 2)[2].rstrip())
 
 
 @config_app.command("validate")

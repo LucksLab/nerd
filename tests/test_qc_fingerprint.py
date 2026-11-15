@@ -41,7 +41,7 @@ def test_cache_key_without_fingerprint_is_the_config_hash():
 
 def test_timecourse_fingerprint_follows_fmod_values(conn):
     task = ProbeTimecourseTask()
-    inputs, _ = task.prepare({"probe_timecourse": {"rg_ids": ["g1"]}})
+    inputs, _ = task.prepare({"probe_timecourse": {"reaction_groups": ["g1"]}})
     before = task.input_fingerprint(conn, inputs)
     assert before == task.input_fingerprint(conn, dict(inputs))
     # Outlier flags are rewritten by every run from its config; they are not inputs.
@@ -69,7 +69,7 @@ def test_changed_input_rows_are_not_a_cache_hit(conn, tmp_path, monkeypatch):
     monkeypatch.setattr(ProbeTimecourseTask, "_load_rg_dataset", lambda self, *a, **k: (series, {}))
     monkeypatch.setattr(ProbeTimecourseTask, "_persist_result", lambda self, *a, **k: None)
     cfg = {"run": {"label": "fp", "output_dir": str(tmp_path / "out"), "backend": "local"},
-           "probe_timecourse": {"engine": _OneRoundEngine.name, "rg_ids": [1],
+           "probe_timecourse": {"engine": _OneRoundEngine.name, "reaction_groups": [1],
                                 "rounds": ["round1_free"]}}
 
     first = ProbeTimecourseTask().exec(conn, cfg)

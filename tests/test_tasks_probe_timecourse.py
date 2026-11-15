@@ -52,7 +52,7 @@ def test_task_prepare_accepts_profiled_round():
         "probe_timecourse": {
             "engine": "python_baseline",
             "rounds": ["round1_free", "round2_global_profiled", "round3_constrained"],
-            "rg_ids": [26],
+            "reaction_groups": [26],
             "valtype": "modrate",
         }
     }

@@ -15,18 +15,17 @@ tempgrad_fit:
     rt_protocol: MRT
     base: A
     fit_kind: round3_constrained
+    temperature_min: 60   # melted temperatures only (°C)
 
   engine_options:
     temperature_unit: c
-    melt_threshold_c: 60
-    weighted: true
 
   # Fit one Arrhenius series per combination of these reaction conditions.
   group_by:
     - construct
     - buffer
     - probe
-    - probe_conc
+    - probe_concentration
     - rt_protocol
 
   metadata:

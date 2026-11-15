@@ -64,7 +64,7 @@ def test_run_json_stdout_contains_no_progress(cli_runner, tmp_path, monkeypatch)
     from nerd.pipeline.tasks import TASK_REGISTRY
 
     config = tmp_path / "config.yaml"
-    config.write_text("run:\n  label: json-test\n  output_dir: out\n")
+    config.write_text("run:\n  label: json-test\n  output_dir: out\ncreate:\n  buffers: [{name: b}]\n")
 
     class JsonTask:
         def exec(self, conn, cfg, verbose=False):
@@ -81,7 +81,7 @@ def test_json_failure_and_partial_success_exit_codes(cli_runner, tmp_path, monke
     from nerd.pipeline.tasks import TASK_REGISTRY
 
     config = tmp_path / "config.yaml"
-    config.write_text("run:\n  label: exit-test\n  output_dir: out\n")
+    config.write_text("run:\n  label: exit-test\n  output_dir: out\ncreate:\n  buffers: [{name: b}]\n")
 
     class PartialTask:
         def exec(self, conn, cfg, verbose=False):

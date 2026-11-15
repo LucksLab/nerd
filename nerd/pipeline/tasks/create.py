@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from .base import Task, TaskContext
+from .base import Selection, Task, TaskContext
 from nerd.utils.logging import get_logger
 from nerd.db import api as db_api
 from nerd.utils.config import describe_path, require_dir, require_file, resolve_relative
@@ -433,6 +433,24 @@ class CreateTask(Task):
         except Exception as exc:
             log.warning("Failed to write text creation log at %s: %s", text_path, exc)
 
+
+    def plan(self, ctx, inputs, params) -> Selection:
+        def _names(section: str, *keys: str) -> List[str]:
+            value = inputs.get(section) or []
+            rows = [value] if isinstance(value, dict) else list(value)
+            names = []
+            for row in rows:
+                if isinstance(row, dict):
+                    names.append(str(next((row[key] for key in keys if row.get(key)), "?")))
+            return names
+
+        return Selection(workflow=self.name, items={
+            "constructs": _names("construct", "disp_name", "name"),
+            "buffers": _names("buffer", "disp_name", "name"),
+            "sequencing_runs": _names("sequencing_run", "run_name"),
+            "samples": _names("samples", "sample_name"),
+            "derived_samples": _names("derived_samples", "child_name"),
+        })
 
     def input_fingerprint(self, db, inputs) -> Optional[str]:
         """Sheet contents as loaded, nt_info file bytes and local FASTQ sizes."""

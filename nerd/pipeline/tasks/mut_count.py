@@ -13,7 +13,9 @@ import shutil
 import sqlite3
 from typing import Any, Dict, Tuple, Optional, List, Set
 
-from .base import Task, TaskContext, TaskScope, TaskScopeMember, WorkUnit
+from nerd.errors import ConfigError, SelectionError
+
+from .base import Selection, Task, TaskContext, TaskScope, TaskScopeMember, WorkUnit
 from nerd.utils.logging import get_logger
 from nerd.pipeline.runners.local import LocalRunner
 from nerd.pipeline.tasks.derived import (
@@ -51,7 +53,7 @@ class MutCountTask(Task):
         params: Dict[str, Any],
     ) -> List[WorkUnit]:
         """Fan a multi-reaction-group request into one scheduler job per group."""
-        configured = inputs.get("reaction_group")
+        configured = inputs.get("reaction_groups")
         automatic = bool(inputs.get("missing_only") and not configured
                          and not inputs.get("samples") and not inputs.get("derived_samples"))
         ungrouped: List[str] = []
@@ -96,8 +98,7 @@ class MutCountTask(Task):
             # Explicit samples are scheduled once in a separate residual unit below.
             block.pop("samples", None)
             block.pop("derived_samples", None)
-            block.pop("reaction_groups", None)
-            block["reaction_group"] = rg_id
+            block["reaction_groups"] = [rg_id]
             unit_cfg[self.name] = block
             if hasattr(unit_cfg, "hash_data"):
                 unit_cfg.hash_data = copy.deepcopy(dict(unit_cfg))
@@ -119,7 +120,6 @@ class MutCountTask(Task):
         if explicit_samples or explicit_derived:
             residual_cfg = _clone_config()
             residual = dict(residual_cfg.get(self.name) or {})
-            residual.pop("reaction_group", None)
             residual.pop("reaction_groups", None)
             residual["samples"] = explicit_samples
             residual["derived_samples"] = explicit_derived
@@ -301,7 +301,7 @@ class MutCountTask(Task):
 
         reaction_samples: List[Tuple[int, str]] = []
         rg_map: Dict[int, Optional[str]] = {}
-        reaction_groups_cfg = inputs.get("reaction_group")
+        reaction_groups_cfg = inputs.get("reaction_groups")
         if reaction_groups_cfg:
             if isinstance(reaction_groups_cfg, (list, tuple, set)):
                 rg_values = list(reaction_groups_cfg)
@@ -455,6 +455,23 @@ class MutCountTask(Task):
             raise ValueError(f"Sample name '{name}' is ambiguous across sequencing runs.")
         return rows[0]
 
+    def plan(self, ctx, inputs, params) -> Selection:
+        """Samples, reaction groups and the ShapeMapper command for each sample."""
+        sample_names, rg_map = self._resolve_sample_names(ctx, inputs)
+        selection = Selection(workflow=self.name, items={
+            "reaction_groups": ["%s (rg_id %s)" % (label or rg_id, rg_id) for rg_id, label in rg_map.items()],
+            "samples": list(sample_names),
+        })
+        selection.details["plugin"] = inputs.get("plugin")
+        try:
+            self.command(ctx, inputs, params)
+        except Exception as exc:  # noqa: BLE001 - report, do not run
+            selection.notes.append("command not built: %s" % exc)
+        commands = list(getattr(self, "_planned_commands", []) or [])
+        if commands:
+            selection.details["commands (run in the run directory)"] = commands
+        return selection
+
     def input_fingerprint(self, db, inputs) -> Optional[str]:
         """Selected samples: their rows, FASTQ paths and sizes, and construct sequence.
 
@@ -468,7 +485,7 @@ class MutCountTask(Task):
         probe = {key: value for key, value in inputs.items() if not str(key).startswith("_")}
         probe["missing_only"] = False
         ctx = SimpleNamespace(db=db)
-        if probe.get("samples") or probe.get("reaction_group"):
+        if probe.get("samples") or probe.get("reaction_groups"):
             names, _ = self._resolve_sample_names(ctx, probe)
             rows = [self._sample_row_for_name(ctx, probe, name) for name in names]
             rows_by_name = list(zip(names, rows))
@@ -513,7 +530,7 @@ class MutCountTask(Task):
         # Accept either parent sample names under 'samples' or derived child_names under 'derived_samples'
         samples = list(mc.get("samples", []) or [])
         derived = list(mc.get("derived_samples", []) or [])
-        rg_cfg = mc.get("reaction_group", mc.get("reaction_groups"))
+        rg_cfg = mc.get("reaction_groups")
         if isinstance(rg_cfg, (list, tuple, set)):
             reaction_groups = [str(item).strip() for item in rg_cfg if str(item).strip()]
         elif rg_cfg not in (None, ""):
@@ -521,12 +538,13 @@ class MutCountTask(Task):
         else:
             reaction_groups = []
         if not samples and not derived and not reaction_groups and not mc.get("missing_only"):
-            raise ValueError("mut_count requires samples, derived_samples, reaction_group, or missing_only: true.")
+            raise ConfigError("mut_count requires samples, derived_samples, reaction_groups, or missing_only: true.")
         merged = samples + derived
         mc = {**mc, "samples": merged}
         if reaction_groups:
-            mc["reaction_group"] = reaction_groups if len(reaction_groups) > 1 else reaction_groups[0]
-        mc.pop("reaction_groups", None)
+            mc["reaction_groups"] = reaction_groups
+        else:
+            mc.pop("reaction_groups", None)
 
         # Resolve parent samples from DB now so command() can run everything; no derived support yet
         from nerd.db import api as db_api  # local import
@@ -543,7 +561,6 @@ class MutCountTask(Task):
 
         plugin_name = str(inputs.get("plugin")).strip().lower()
         tool_cfg = inputs.get("tool", {}) or {}
-        threads = inputs.get("params", {}).get("n_proc") or inputs.get("threads") or 1
 
         # Plugin and options
         plugin = load_mutcount_plugin(
@@ -557,9 +574,7 @@ class MutCountTask(Task):
             param_opts = {}
 
         def _opt_bool(key: str, default: bool) -> bool:
-            if key in param_opts:
-                return bool(param_opts.get(key))
-            return bool(inputs.get(key, default))
+            return bool(param_opts.get(key, default))
 
         options = {
             "amplicon": _opt_bool("amplicon", True),
@@ -568,13 +583,15 @@ class MutCountTask(Task):
             "output_parsed_mutations": _opt_bool("output_parsed_mutations", False),
             "per_read_histograms": _opt_bool("per_read_histograms", False),
         }
-        mode = param_opts.get("unpaired_mode", inputs.get("unpaired_mode"))
+        mode = param_opts.get("unpaired_mode")
         if mode not in (None, "R1", "R2"):
             raise ValueError("mut_count.unpaired_mode must be R1 or R2 (or null for paired reads).")
         if mode is not None and plugin_name != "shapemapper":
             raise ValueError("mut_count.unpaired_mode requires the shapemapper plugin.")
         options["unpaired_mode"] = mode
-        dry_run = bool(param_opts.get("dry_run", inputs.get("dry_run", False)))
+        if param_opts.get("n_proc"):
+            options["n_proc"] = int(param_opts["n_proc"])
+        self._planned_commands: List[str] = []
 
         sample_names, _ = self._resolve_sample_names(ctx, inputs)
         if not sample_names:
@@ -728,9 +745,9 @@ class MutCountTask(Task):
 
                     # Minimal plugin opts propagated
                     plugin_opts = {
-                        "amplicon": bool(inputs.get("amplicon", True)),
-                        "dms_mode": bool(inputs.get("dms_mode", False)),
-                        "output_N7": bool(inputs.get("output_N7", False)),
+                        "amplicon": options["amplicon"],
+                        "dms_mode": options["dms_mode"],
+                        "output_N7": options["output_N7"],
                     }
                     out_r1, out_r2, prep_cmds, patterns = materializer.prepare(
                         sample_name=name,
@@ -782,23 +799,8 @@ class MutCountTask(Task):
                 cmds.append(f"echo '{sep}'")
                 cmds.append("echo '# 6 - Run shapemapper'")
                 cmds.append(f"echo '{sep}'")
-                if dry_run:
-                    dry_label = "staged FASTQs" if needs_stage else "FASTQ inputs"
-                    cmds.append("echo %s" % _q("[Step 1] Verifying %s for %s" % (dry_label, name)))
-                    cmds.append(verify_reads)
-                    cmds.append("echo %s" % _q("[Step 2] FASTA created for %s at %s" % (name, target_fa)))
-                    cmds.append("head -n 2 %s || true" % _q(target_fa))
-                    run_script = sample_dir / "run_shapemapper.sh"
-                    cmds.append("echo %s" % _q("[Step 3] Creating shapemapper script for %s: %s" % (name, run_script)))
-                    mk_script = (
-                        "cat > %s << 'EOSH'\n#!/usr/bin/env bash\nset -euo pipefail\n%s\nEOSH\n"
-                        % (_q(run_script), shapecmd)
-                    )
-                    cmds.append(mk_script)
-                    cmds.append("chmod +x %s" % _q(run_script))
-                    cmds.append("echo %s" % _q("[Step 4] Would run shapemapper via %s (skipped in dry_run)" % run_script))
-                else:
-                    cmds.append(wrapped_shapecmd)
+                self._planned_commands.append(shapecmd)
+                cmds.append(wrapped_shapecmd)
             except Exception as exc:
                 cmds[:] = cmds[:start_cmd_idx]
                 self._stage_in[:] = self._stage_in[:start_stage_in_idx]
@@ -954,7 +956,7 @@ class MutCountTask(Task):
         param_opts = inputs.get("params") or {}
         if not isinstance(param_opts, dict):
             param_opts = {}
-        per_read_hist_enabled = bool(param_opts.get("per_read_histograms", inputs.get("per_read_histograms", False)))
+        per_read_hist_enabled = bool(param_opts.get("per_read_histograms", False))
 
         # Collection rebuilds ``inputs`` from the submitted config snapshot.
         # Reaction-group work units intentionally persist only the group id, so

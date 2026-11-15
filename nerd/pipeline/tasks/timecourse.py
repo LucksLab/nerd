@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from nerd import qc
+from nerd.errors import ConfigError, SelectionError
 from nerd.db import api as db_api
 from nerd.pipeline.plugins.timecourse import (
     NucleotideSeries,
@@ -25,7 +26,7 @@ from nerd.pipeline.plugins.timecourse import (
     ROUND_GLOBAL,
     ROUND_GLOBAL_PROFILED,
 )
-from nerd.pipeline.tasks.base import NoWorkPerformedError, Task, TaskContext, TaskScope, TaskScopeMember, WorkUnit
+from nerd.pipeline.tasks.base import Selection, NoWorkPerformedError, Task, TaskContext, TaskScope, TaskScopeMember, WorkUnit
 from nerd.reporting.summary import TaskIssue
 from nerd.utils.logging import get_logger
 
@@ -74,10 +75,9 @@ class ProbeTimecourseTask(Task):
         global_metadata = block.get("global_metadata")
         block["global_metadata"] = dict(global_metadata or {})
 
-        rg_inputs = (block.get("rg_ids") or block.get("reaction_group_ids")
-                     or block.get("reaction_groups") or block.get("rg"))
+        rg_inputs = block.get("reaction_groups")
         if not rg_inputs and not block.get("missing_only"):
-            raise ValueError("probe_timecourse requires reaction_groups/rg_ids or missing_only: true.")
+            raise ConfigError("probe_timecourse requires reaction_groups or missing_only: true.")
         sources = rg_inputs if isinstance(rg_inputs, (list, tuple, set)) else [rg_inputs]
         block["rg_ids"] = list(dict.fromkeys(
             raw for raw in sources if raw not in (None, "")
@@ -140,7 +140,7 @@ class ProbeTimecourseTask(Task):
             done_by_val = str(done_by_cfg).strip()
             block["done_by"] = [done_by_val] if done_by_val else []
 
-        rt_cfg = block.get("rt_protocol") or block.get("RT_protocol")
+        rt_cfg = block.get("rt_protocol")
         if rt_cfg in (None, "", False):
             block["rt_protocol"] = []
         elif isinstance(rt_cfg, (list, tuple, set)):
@@ -217,7 +217,7 @@ class ProbeTimecourseTask(Task):
                 except (ValueError, TypeError):
                     pass
             if row is None:
-                raise ValueError("Reaction group %r not found in database." % value)
+                raise SelectionError("Reaction group %r not found in database." % value)
             ids.append(int(row["rg_id"]))
         if inputs.get("missing_only"):
             pending = {int(row["rg_id"]) for row in ctx.db.execute("""
@@ -235,11 +235,39 @@ class ProbeTimecourseTask(Task):
             ids = [rg for rg in ids if rg in pending] if requested else sorted(pending)
         ids = list(dict.fromkeys(ids))
         if not ids:
-            raise ValueError("No eligible reaction groups without existing probe_timecourse fits."
-                             if inputs.get("missing_only") else "No reaction groups selected.")
+            raise SelectionError("No eligible reaction groups without existing probe_timecourse fits."
+                                 if inputs.get("missing_only") else "No reaction groups selected.")
         inputs["rg_ids"] = ids
         inputs["_groups_resolved"] = True
         return ids
+
+    def plan(self, ctx, inputs, params) -> Selection:
+        """Reaction groups, and the sites and points each would fit."""
+        probe = dict(inputs)
+        probe["_groups_resolved"] = False
+        groups = self._resolve_groups(ctx, probe)
+        rows = []
+        sites = 0
+        points = 0
+        for rg_id in groups:
+            n_sites = n_points = 0
+            for valtype in probe.get("valtypes") or ["modrate"]:
+                series, _ = self._load_rg_dataset(
+                    ctx.db, rg_id, valtype=valtype, min_points=int(probe.get("min_points") or 3),
+                    nt_filter=probe.get("nt_ids") or [], preferred_fmod_run=probe.get("fmod_run_id"),
+                    done_by=probe.get("done_by") or [], rt_protocols=probe.get("rt_protocol") or [],
+                    include_dropped=bool(probe.get("include_dropped_samples")),
+                )
+                n_sites += len(series)
+                n_points += sum(len(item.timepoints) for item in series)
+            sites += n_sites
+            points += n_points
+            rows.append("%s (rg_id %s): %d sites, %d points" % (
+                self._rg_label(ctx.db, rg_id), rg_id, n_sites, n_points))
+        selection = Selection(workflow=self.name, items={"reaction_groups": rows})
+        selection.details.update({"engine": probe.get("engine"), "rounds": ", ".join(probe["rounds"]),
+                                  "sites": sites, "points": points})
+        return selection
 
     def input_fingerprint(self, db, inputs) -> Optional[str]:
         """fmod values (with run ids, times and drop flags) of the selected groups.
@@ -291,9 +319,7 @@ class ProbeTimecourseTask(Task):
             source = getattr(cfg, "source_path", None)
             unit_cfg = LoadedConfig(data, Path(source)) if source is not None else data
             block = dict(unit_cfg[self.name])
-            for alias in ("reaction_groups", "reaction_group_ids", "rg"):
-                block.pop(alias, None)
-            block["rg_ids"] = [rg_id]
+            block["reaction_groups"] = [rg_id]
             unit_cfg[self.name] = block
             if hasattr(unit_cfg, "hash_data"):
                 unit_cfg.hash_data = copy.deepcopy(dict(unit_cfg))

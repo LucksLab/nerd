@@ -19,11 +19,38 @@ from typing import Dict, Optional
 import glob
 import shlex
 
+from typing import ClassVar, Literal, Type
+
+from nerd.specs.base import StrictModel, opt
+
 from .base import MutCountPlugin
+
+
+class ShapeMapperOptions(StrictModel):
+    """ShapeMapper flags (``mut_count.params``)."""
+
+    REMOVED = {
+        "dry_run": "use 'nerd run mut_count CONFIG --dry-run' to see the ShapeMapper "
+                   "commands without running them.",
+    }
+
+    amplicon: bool = opt(True, "Pass --amplicon (reads come from amplicon PCR).")
+    dms_mode: bool = opt(False, "Pass --dms (DMS mutation counting).")
+    output_N7: bool = opt(False, "Pass --N7 --bypass_filters (count N7-G adducts).")
+    output_parsed_mutations: bool = opt(False, "Pass --output-parsed-mutations.")
+    per_read_histograms: bool = opt(
+        False, "Pass --per-read-histograms and import per_read_histogram.txt.")
+    unpaired_mode: Optional[Literal["R1", "R2"]] = opt(
+        None, "Run on one read only (--U with R1 or R2); null runs paired reads.")
+    n_proc: Optional[int] = opt(None, "Pass --nproc N (processes ShapeMapper may use).", ge=1)
 from nerd.containers import render_container_exec, shapemapper_container_spec, RuntimeInfo
 
 
 class ShapeMapperPlugin(MutCountPlugin):
+    """ShapeMapper 2 mutation counting (native binary or the pinned container)."""
+
+    OPTIONS: ClassVar[Type[StrictModel]] = ShapeMapperOptions
+
     def __init__(self, bin_path: Optional[str] = None, version: Optional[str] = None,
                  container_execution: Optional[Dict] = None):
         super().__init__(bin_path=bin_path, version=version)
@@ -81,6 +108,8 @@ class ShapeMapperPlugin(MutCountPlugin):
             parts.append("--per-read-histograms")
         if opts.get("output_parsed_mutations", False):
             parts.append("--output-parsed-mutations")
+        if opts.get("n_proc"):
+            parts += ["--nproc", str(int(opts["n_proc"]))]
 
         if self.container_execution:
             info = self.container_execution

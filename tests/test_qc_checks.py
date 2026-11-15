@@ -125,7 +125,7 @@ def test_one_failing_reaction_group_gives_partial_success(conn, tmp_path, monkey
                         lambda self, *a, **k: ([_series(1)], {}))
     monkeypatch.setattr(ProbeTimecourseTask, "_persist_result", lambda self, *a, **k: None)
     cfg = {"run": {"label": "tc", "output_dir": str(tmp_path / "out"), "backend": "local"},
-           "probe_timecourse": {"engine": _FlakyEngine.name, "rg_ids": [1, 2],
+           "probe_timecourse": {"engine": _FlakyEngine.name, "reaction_groups": [1, 2],
                                 "rounds": ["round1_free"]}}
 
     summary = ProbeTimecourseTask().exec(conn, cfg)

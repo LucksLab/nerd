@@ -18,7 +18,7 @@ probe_timecourse:
   # Reaction group ids in the demo database: create numbers them in the order
   # filtered.csv lists them, so 3, 4 and 5 are 70_3, 75_3 and 80_3 (the groups
   # 04_run_mutcounts counts).
-  rg_ids:
+  reaction_groups:
     - 3
     - 4
     - 5

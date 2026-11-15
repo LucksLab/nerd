@@ -9,10 +9,8 @@ tempgrad_fit:
   data_source: nmr
   filters:
     reaction_type: add
-    substrate: ATP
-    species: ATP_C8
+    substrate: ATP   # matches the ATP_C8 fits from 02_nmr_kinetics/fit_add.yaml
   engine_options:
     temperature_unit: c
-    weighted: false
   metadata:
     description: "Arrhenius fit for NMR adduction ATP_C8"

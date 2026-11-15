@@ -32,7 +32,7 @@ def test_automatic_missing_groups_fan_out(ctx):
     inputs, params = task.prepare(cfg)
     units = task.plan_work_units(ctx, cfg, inputs, params)
     assert [u.key for u in units] == ['rg-2', 'rg-5']
-    assert units[0].config['probe_timecourse']['rg_ids'] == [2]
+    assert units[0].config['probe_timecourse']['reaction_groups'] == [2]
     assert units[0].scope_id == 2
 
 

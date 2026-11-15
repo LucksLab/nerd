@@ -123,7 +123,7 @@ from nerd.pipeline.tasks.timecourse import ProbeTimecourseTask  # noqa: E402
 
 def test_ode_fit_engine_is_refused_before_any_work():
     with pytest.raises(ValueError) as excinfo:
-        ProbeTimecourseTask().prepare({"probe_timecourse": {"engine": "ode_fit", "rg_ids": [1]}})
+        ProbeTimecourseTask().prepare({"probe_timecourse": {"engine": "ode_fit", "reaction_groups": [1]}})
     message = str(excinfo.value)
     assert message.startswith("engine 'ode_fit' is not implemented yet; available: ")
     assert "python_baseline" in message and "r_integration" in message
@@ -151,7 +151,7 @@ def test_timecourse_with_every_round_skipped_fails(conn, tmp_path, monkeypatch):
                         lambda self, *a, **k: (series, {}))
     monkeypatch.setattr(ProbeTimecourseTask, "_persist_result", lambda self, *a, **k: None)
     cfg = _cfg(tmp_path)
-    cfg["probe_timecourse"] = {"engine": _AllSkippedEngine.name, "rg_ids": [1],
+    cfg["probe_timecourse"] = {"engine": _AllSkippedEngine.name, "reaction_groups": [1],
                                "valtype": "modrate"}
 
     with pytest.raises(NoWorkPerformedError, match="none succeeded"):

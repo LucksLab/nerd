@@ -98,6 +98,57 @@ class WorkUnit:
     scope_id: Optional[int] = None
 
 
+@dataclass
+class Selection:
+    """What a run would select, reported by ``nerd run ... --dry-run``.
+
+    ``items`` maps a kind (samples, reaction_groups, reactions, series, ...)
+    to the selected names; ``details`` holds anything else worth showing,
+    such as the engine or the external commands a run would execute.
+    """
+
+    workflow: str
+    label: Optional[str] = None
+    items: Dict[str, List[Any]] = field(default_factory=dict)
+    details: Dict[str, Any] = field(default_factory=dict)
+    notes: List[str] = field(default_factory=list)
+    cached_task_id: Optional[int] = None
+    output_dir: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "schema_version": "1.0", "status": "dry_run", "workflow": self.workflow,
+            "label": self.label, "output_dir": self.output_dir,
+            "counts": {kind: len(values) for kind, values in self.items.items()},
+            "selection": {kind: list(values) for kind, values in self.items.items()},
+            "details": dict(self.details), "notes": list(self.notes),
+            "cached_task_id": self.cached_task_id,
+        }
+
+    def render_human(self, limit: int = 20) -> str:
+        lines = ["Dry run: %s (label %s). Nothing was written." % (self.workflow, self.label or "-")]
+        if self.output_dir:
+            lines.append("output_dir: %s" % self.output_dir)
+        for kind, values in self.items.items():
+            lines.append("%s: %d" % (kind, len(values)))
+            for value in list(values)[:limit]:
+                lines.append("  - %s" % (value,))
+            if len(values) > limit:
+                lines.append("  ... and %d more (use --json for all)" % (len(values) - limit))
+        for key, value in self.details.items():
+            if isinstance(value, (list, tuple)):
+                lines.append("%s:" % key)
+                lines.extend("  %s" % (item,) for item in value)
+            else:
+                lines.append("%s: %s" % (key, value))
+        if self.cached_task_id is not None:
+            lines.append("cache: an identical config already completed as task %s; "
+                         "a real run would be skipped (set force_run: true to rerun)."
+                         % self.cached_task_id)
+        lines.extend("note: %s" % note for note in self.notes)
+        return "\n".join(lines) + "\n"
+
+
 def status_message(summary: TaskSummary) -> Optional[str]:
     """Short task-row message describing why a run is not plainly completed."""
     if summary.status == "completed":
@@ -136,10 +187,36 @@ class Task(abc.ABC):
         """Return independently schedulable units; workflows are single-unit by default."""
         return [WorkUnit("main", self.name, cfg)]
 
-    def exec(self, db_conn: sqlite3.Connection, cfg: Dict[str, Any], verbose: bool = False):
+    def validate_block(self, cfg: Dict[str, Any]) -> None:
+        """Check this workflow's block against its spec (public workflows only)."""
+        from nerd.specs import WORKFLOW_SPECS, block_errors
+        from nerd.errors import ConfigError
+
+        if self.name not in WORKFLOW_SPECS:
+            return
+        problems = block_errors(self.name, cfg.get(self.name))
+        if problems:
+            raise ConfigError(problems[0] if len(problems) == 1 else
+                              "%d problems:\n- %s" % (len(problems), "\n- ".join(problems)))
+
+    def plan(self, ctx: TaskContext, inputs: Any, params: Any) -> Selection:
+        """What this run would select; must not write to the database or disk.
+
+        Called by ``exec(dry_run=True)`` after prepare() and input_fingerprint(),
+        before any task row or run directory exists. Workflows override this
+        with their read-only selectors.
+        """
+        return Selection(workflow=self.name)
+
+    def exec(self, db_conn: sqlite3.Connection, cfg: Dict[str, Any], verbose: bool = False,
+             dry_run: bool = False):
         """
         Orchestrates the full lifecycle of a task execution.
+
+        With ``dry_run`` it stops after preparing inputs and returns a
+        :class:`Selection` (see :meth:`plan`) without writing anything.
         """
+        self.validate_block(cfg)
         log = get_logger(__name__)
         total_started = time.monotonic()
         started_at = datetime.now().isoformat()
@@ -167,6 +244,14 @@ class Task(abc.ABC):
         # 0.5. Check for an existing completed task with same signature and skip if found
         # Robustly detect prior completion even if a newer 'cached' entry exists
         existing = db_api.find_completed_task_by_signature(db_conn, label, output_dir, cache_key_full)
+        if dry_run:
+            selection = self.plan(self._plan_context(db_conn, cfg, label, output_dir), inputs, params)
+            selection.workflow = self.name
+            selection.label = label
+            selection.output_dir = str(label_path)
+            if existing is not None and not force_rerun:
+                selection.cached_task_id = int(existing["id"])
+            return selection
         cached_scope = self.resolve_scope(ctx=None, inputs=None)
         if existing is not None and not force_rerun:
             # Record a cached task to make the skip visible in DB, then return
@@ -432,6 +517,18 @@ class Task(abc.ABC):
         if summary.status != "failed":
             update_latest_symlink(label_path, self.name, run_dir)
         return summary
+
+    @staticmethod
+    def _plan_context(db_conn: sqlite3.Connection, cfg: Dict[str, Any], label: str,
+                      output_dir: str) -> TaskContext:
+        """A TaskContext for plan(): no run directory exists, so workdir is a placeholder."""
+        run_cfg = cfg.get("run", {}) or {}
+        return TaskContext(
+            db=db_conn, backend=run_cfg.get("backend", "local"),
+            workdir=Path("<run-dir>"), threads=int(run_cfg.get("threads") or 1),
+            mem_gb=0, time=str(run_cfg.get("time") or ""), label=label, output_dir=output_dir,
+            executor_profile=run_cfg.get("executor"),
+        )
 
     def input_fingerprint(self, db: sqlite3.Connection, inputs: Any) -> Optional[str]:
         """Hash of the input rows this run will read, or None when it reads none.

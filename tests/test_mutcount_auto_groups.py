@@ -41,7 +41,7 @@ def test_missing_only_fans_out_pending_groups(monkeypatch):
 def test_single_pending_group_still_uses_group_scope(monkeypatch):
     units = plan([(1, 10), (2, 20), (3, 20), (4, 40), (5, 20)], monkeypatch)
     assert [u.key for u in units] == ['rg-20']
-    assert units[0].config['mut_count']['reaction_group'] == 20
+    assert units[0].config['mut_count']['reaction_groups'] == [20]
 
 
 def test_no_pending_samples_does_not_plan_empty_job():

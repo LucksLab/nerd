@@ -33,7 +33,7 @@ mut_count:
     # On Quest you can use the shared install instead:
     # bin: /projects/b1044/Software/shapemapper2-2.3/shapemapper
     version: "2.3"
-  reaction_group: "1"
+  reaction_groups: ["1"]
 
   params:
     dms_mode: True

@@ -13,7 +13,7 @@ from nerd.utils.logging import get_logger
 from nerd.utils.config import resolve_relative
 
 from ._nmr_common import resolve_trace_path
-from .base import Task, TaskContext, TaskScope, TaskScopeMember
+from .base import Selection, Task, TaskContext, TaskScope, TaskScopeMember
 
 log = get_logger(__name__)
 
@@ -179,6 +179,18 @@ class NmrCreateTask(Task):
             "traces_expected": expected, "traces_registered": traces_registered,
             "traces_missing": expected - traces_registered,
         }}
+
+    def plan(self, ctx, inputs, params) -> Selection:
+        reactions = []
+        traces = []
+        for reaction in inputs.get("reactions") or []:
+            reactions.append("%s %s°C rep %s (%s, %s)" % (
+                reaction.get("reaction_type"), reaction.get("temperature"),
+                reaction.get("replicate"), reaction.get("probe"), reaction.get("substrate")))
+            for role, value in (reaction.get("trace_files") or {}).items():
+                path = value.get("path") if isinstance(value, dict) else value
+                traces.append("%s: %s" % (role, path))
+        return Selection(workflow=self.name, items={"reactions": reactions, "trace_files": traces})
 
     def input_fingerprint(self, db, inputs) -> Optional[str]:
         """The reactions as configured plus the bytes of every trace file."""

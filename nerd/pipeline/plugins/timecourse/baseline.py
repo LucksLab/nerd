@@ -20,7 +20,23 @@ from .base import (
     TimecourseRequest,
     TimecourseResult,
     register_timecourse_engine,
+    TimecourseOptions,
 )
+from nerd.specs.base import opt
+
+
+class BaselineOptions(TimecourseOptions):
+    """Options for the python_baseline engine."""
+
+    global_profiled_bounds: Optional[List[float]] = opt(
+        None, "[low, high] search bounds on ln(kdeg) for the profiled global round "
+        "(clamped to [-30, 10]).", units="ln(1/s)")
+    global_profiled_bounds_lo: Optional[float] = opt(
+        None, "Low ln(kdeg) bound for the profiled round (instead of global_profiled_bounds).", units="ln(1/s)")
+    global_profiled_bounds_hi: Optional[float] = opt(
+        None, "High ln(kdeg) bound for the profiled round (instead of global_profiled_bounds).", units="ln(1/s)")
+    global_profiled_bounds_pad: float = opt(
+        3.0, "Decades of padding around the round-1 ln(kdeg) range when no bounds are set.")
 
 ROUND_FREE = "round1_free"
 ROUND_GLOBAL = "round2_global"
@@ -252,6 +268,7 @@ class BaselinePythonEngine(TimecourseEngine):
     """
 
     name = "python_baseline"
+    OPTIONS = BaselineOptions
     version = "0.2.1"
 
     def run(self, request: TimecourseRequest) -> TimecourseResult:
@@ -406,18 +423,11 @@ class BaselinePythonEngine(TimecourseEngine):
         return tokens
 
     def _initial_log_kdeg(self, request: TimecourseRequest) -> Optional[float]:
-        meta = request.global_metadata or {}
         options = request.options or {}
-        for key in ("log_kdeg_initial", "initial_log_kdeg"):
-            if key in meta:
-                return _ensure_float(meta[key])
-            if key in options:
-                return _ensure_float(options[key])
-        for key in ("kdeg_initial", "initial_kdeg"):
-            if key in meta:
-                return _safe_log(_ensure_float(meta[key], default=1e-3))
-            if key in options:
-                return _safe_log(_ensure_float(options[key], default=1e-3))
+        if options.get("initial_log_kdeg") is not None:
+            return _ensure_float(options["initial_log_kdeg"])
+        if options.get("initial_kdeg") is not None:
+            return _safe_log(_ensure_float(options["initial_kdeg"], default=1e-3))
         return None
 
     def _compute_single_fit(
@@ -634,7 +644,6 @@ class BaselinePythonEngine(TimecourseEngine):
         selected_series: Sequence[NucleotideSeries],
     ) -> Tuple[float, float]:
         options = request.options or {}
-        meta = request.global_metadata or {}
 
         def _clamp(lo: float, hi: float) -> Tuple[float, float]:
             if lo > hi:
@@ -645,24 +654,22 @@ class BaselinePythonEngine(TimecourseEngine):
                 return self._GLOBAL_PROFILED_HARD_LO, self._GLOBAL_PROFILED_HARD_HI
             return lo, hi
 
-        for src in (options, meta):
-            bounds_val = src.get("global_profiled_bounds")
-            if bounds_val is not None:
-                try:
-                    lo, hi = float(bounds_val[0]), float(bounds_val[1])
-                except (TypeError, ValueError, IndexError):
-                    continue
-                if math.isfinite(lo) and math.isfinite(hi):
-                    return _clamp(lo, hi)
+        bounds_val = options.get("global_profiled_bounds")
+        if bounds_val is not None:
+            try:
+                lo, hi = float(bounds_val[0]), float(bounds_val[1])
+            except (TypeError, ValueError, IndexError):
+                lo = hi = math.nan
+            if math.isfinite(lo) and math.isfinite(hi):
+                return _clamp(lo, hi)
 
-        for src in (options, meta):
-            lo_raw = src.get("global_profiled_bounds_lo")
-            hi_raw = src.get("global_profiled_bounds_hi")
-            if lo_raw is not None or hi_raw is not None:
-                lo = _ensure_float(lo_raw) if lo_raw is not None else self._GLOBAL_PROFILED_HARD_LO
-                hi = _ensure_float(hi_raw) if hi_raw is not None else self._GLOBAL_PROFILED_HARD_HI
-                if math.isfinite(lo) and math.isfinite(hi):
-                    return _clamp(lo, hi)
+        lo_raw = options.get("global_profiled_bounds_lo")
+        hi_raw = options.get("global_profiled_bounds_hi")
+        if lo_raw is not None or hi_raw is not None:
+            lo = _ensure_float(lo_raw) if lo_raw is not None else self._GLOBAL_PROFILED_HARD_LO
+            hi = _ensure_float(hi_raw) if hi_raw is not None else self._GLOBAL_PROFILED_HARD_HI
+            if math.isfinite(lo) and math.isfinite(hi):
+                return _clamp(lo, hi)
 
         log_kdegs: List[float] = []
         for series in selected_series:
@@ -952,10 +959,8 @@ class BaselinePythonEngine(TimecourseEngine):
             return global_log_kdeg
 
         options = request.options or {}
-        meta = request.global_metadata or {}
-        for src in (options, meta):
-            if "constrained_log_kdeg" in src:
-                return _ensure_float(src["constrained_log_kdeg"])
-            if "constrained_kdeg" in src:
-                return _safe_log(_ensure_float(src["constrained_kdeg"], default=1e-3))
+        if options.get("constrained_log_kdeg") is not None:
+            return _ensure_float(options["constrained_log_kdeg"])
+        if options.get("constrained_kdeg") is not None:
+            return _safe_log(_ensure_float(options["constrained_kdeg"], default=1e-3))
         return None

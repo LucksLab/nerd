@@ -16,7 +16,7 @@ def test_load_config_resolves_paths_relative_to_source(tmp_path):
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
         "run:\n  label: relative\n  output_dir: relative-output\n"
-        "create:\n  source: data/samples.csv\n"
+        "create:\n  samples: data/samples.csv\n"
     )
 
     loaded = load_config(config_path)
@@ -24,11 +24,11 @@ def test_load_config_resolves_paths_relative_to_source(tmp_path):
     assert loaded.source_path == config_path.resolve()
     assert loaded.base_dir == tmp_path.resolve()
     assert loaded["run"]["output_dir"] == str((tmp_path / "relative-output").resolve())
-    assert loaded["create"]["source"] == str((tmp_path / "data/samples.csv").resolve())
+    assert loaded["create"]["samples"] == str((tmp_path / "data/samples.csv").resolve())
     assert config_hash(loaded) == config_hash(
         {
             "run": {"label": "relative", "output_dir": "relative-output"},
-            "create": {"source": "data/samples.csv"},
+            "create": {"samples": "data/samples.csv"},
         }
     )
 
@@ -37,7 +37,9 @@ def test_run_outside_a_project_is_refused_without_db(cli_runner, tmp_path, monke
     config_dir = tmp_path / "configs"
     config_dir.mkdir()
     config_path = config_dir / "config.yaml"
-    config_path.write_text("run:\n  label: relative\n  output_dir: relative-output\n")
+    config_path.write_text(
+        "run:\n  label: relative\n  output_dir: relative-output\ncreate:\n  buffers: [{name: b}]\n"
+    )
     monkeypatch.chdir(tmp_path)
 
     for extra in ([], ["--detach"]):
@@ -60,6 +62,7 @@ def test_run_with_db_outside_a_project_resolves_output_from_config(
     config_path = config_dir / "config.yaml"
     config_path.write_text(
         "run:\n  label: relative\n  output_dir: relative-output\n"
+        "create:\n  buffers: [{name: b}]\n"
     )
     observed = {}
 

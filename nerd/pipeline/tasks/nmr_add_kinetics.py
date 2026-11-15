@@ -33,7 +33,7 @@ class NmrAddKineticsTask(Task):
         block.setdefault("plugin", "ode_lsq_ntp_add")
 
         reaction_ids: List[int] = []
-        ids_raw = block.get("reaction_ids") or block.get("reactions") or block.get("select")
+        ids_raw = block.get("nmr_reactions")
         if ids_raw:
             if not isinstance(ids_raw, (list, tuple, set)):
                 ids_raw = [ids_raw]
@@ -52,7 +52,7 @@ class NmrAddKineticsTask(Task):
                 trace_roles[str(key)] = str(value)
         block["trace_roles"] = trace_roles
 
-        block["fit_params"] = dict(block.get("fit_params") or {})
+        block["fit_params"] = {}  # recorded with each fit run; no plugin reads it
         block["plugin_options"] = dict(block.get("plugin_options") or {})
 
         species_cfg = block.get("species")

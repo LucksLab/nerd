@@ -19,7 +19,7 @@ mut_count:
     version: "2.3"
   # The three melted (70, 75 and 80 C) reaction groups from filtered.csv;
   # 05_probe_tc_kinetics fits these and 06_probe_tempgrad_fit uses the fits.
-  reaction_group: ["70_3", "75_3", "80_3"]
+  reaction_groups: ["70_3", "75_3", "80_3"]
 
   # Optional plugin-specific args (passed through)
   params:

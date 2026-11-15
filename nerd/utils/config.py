@@ -12,8 +12,10 @@ import yaml
 from pathlib import Path
 from typing import Dict, Any, Optional, Union
 
+from nerd.errors import PathError
 
-class ConfigPathError(ValueError):
+
+class ConfigPathError(PathError):
     """A path in a config or sheet that nerd cannot use."""
 
 
@@ -111,16 +113,14 @@ class LoadedConfig(dict):
 # String values under these keys are paths, anywhere in the config.
 _PATH_KEYS = {
     "output_dir", "fq_dir", "nt_info", "path", "script_path",
-    "shapemapper_path", "sif_path", "cache_dir", "samples_yaml",
-    "samples_config", "config_path", "yaml", "source", "constructs",
-    "buffers", "sequencing_runs", "samples", "kinetic_data_dir", "config",
+    "shapemapper_path", "sif_path", "cache_dir", "samples_file", "kinetic_data_dir",
 }
-# List items under these keys are paths (drop accepts several sample configs).
-_PATH_LIST_KEYS = {"samples_yaml", "samples_config", "config_path", "yaml"}
+# List items under these keys are paths (drop accepts several sample files).
+_PATH_LIST_KEYS = {"samples_file"}
 # Keys that are paths only inside one workflow section; elsewhere (filters,
-# NMR reactions) the same names hold plain identifiers such as a buffer name.
+# NMR reactions, drop's sample names) the same names hold plain identifiers.
 _SECTION_PATH_KEYS = {
-    "create": {"construct", "buffer", "sequencing_run", "derived_samples", "sample"},
+    "create": {"samples", "constructs", "buffers", "sequencing_runs", "derived_samples"},
 }
 # Mappings whose string values are paths: nmr_create's ``trace_files`` maps a
 # role to a path (string form) or to ``{path: ..., species: ...}``.

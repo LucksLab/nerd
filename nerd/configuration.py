@@ -9,6 +9,8 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 import yaml
 
+from nerd import specs as _specs
+from nerd.errors import ConfigError
 from nerd.project import ProjectConfig, ProjectContext
 from nerd.scheduler.profiles import load_executor_profile
 from nerd.utils.config import (
@@ -16,67 +18,20 @@ from nerd.utils.config import (
 )
 
 
-WORKFLOWS = {
-    "create", "mut_count", "nmr_create", "nmr_kinetic_fit", "drop",
-    "probe_timecourse", "tempgrad_fit",
-}
-# ``qc`` at the root holds project-wide thresholds inherited from
-# .nerd/project.toml; in YAML, thresholds go in the workflow block's ``qc:``.
-ROOT_SECTIONS = WORKFLOWS | {"run", "executors", "containers", "qc"}
-RUN_KEYS = {
-    "label", "output_dir", "executor", "executor_profile", "backend",
-    "threads", "mem_gb", "time", "remote", "slurm", "ssh", "slurm_config",
-    "executors", "partition", "account", "qos", "constraint",
-}
-WORKFLOW_KEYS = {
-    "create": {
-        "samples", "sample", "construct", "constructs", "buffer", "buffers",
-        "sequencing_run", "sequencing_runs", "derived_samples", "source", "force_run",
-    },
-    "mut_count": {
-        "plugin", "tool", "reaction_group", "reaction_group_id", "rg_id", "params",
-        "force_run", "overwrite", "samples", "sample_names", "derived_samples",
-        "threads", "dry_run", "amplicon", "dms_mode", "output_N7",
-        "output_parsed_mutations", "per_read_histograms", "missing_only", "reaction_groups", "unpaired_mode",
-    },
-    "nmr_create": {"reactions", "force_run", "overwrite"},
-    "nmr_kinetic_fit": {
-        "fit_type", "plugin", "plugin_options", "fit_params", "species",
-        "reaction_ids", "reactions", "select", "trace_roles", "model", "substrates",
-        "force_run", "overwrite",
-    },
-    "drop": {
-        "sample_name", "sample_names", "samples", "samples_yaml", "samples_config",
-        "config", "config_path", "yaml", "to_drop", "on_missing", "force_run",
-    },
-    "probe_timecourse": {
-        "engine", "rounds", "rg_ids", "reaction_group_ids", "reaction_groups", "rg",
-        "nt_ids", "valtype", "fmod_run_id", "include_dropped_samples", "outliers",
-        "rt_protocol", "RT_protocol", "done_by",
-        "min_points", "overwrite", "force_run", "engine_options", "global_metadata",
-        "filters", "missing_only",
-    },
-    "tempgrad_fit": {
-        "mode", "engine", "data_source", "filters", "engine_options", "metadata",
-        "group_by", "aggregate", "overwrite", "force_run", "series", "use_probe_tc",
-        "model", "fit_name", "outliers", "seed_from_fit", "temperature_unit",
-    },
-}
-for _keys in WORKFLOW_KEYS.values():
-    _keys.add("qc")  # per-workflow QC thresholds; see nerd.qc
+WORKFLOWS = set(_specs.WORKFLOWS)
+ROOT_SECTIONS = set(_specs.ROOT_SECTIONS)
+RUN_KEYS = set(_specs.RunOptions.model_fields)
 SECRET_MARKERS = (
     "password", "passphrase", "private_key", "secret", "token", "api_key",
     "access_key", "identity_file", "key_file",
 )
 
 
-class ConfigValidationError(ValueError):
+class ConfigValidationError(ConfigError):
     """An actionable analysis configuration error."""
 
 
-def _suggest(value: str, choices: Iterable[str]) -> str:
-    match = get_close_matches(value, sorted(choices), n=1, cutoff=0.6)
-    return " Did you mean %r?" % match[0] if match else ""
+_suggest = _specs.suggest
 
 
 def _deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> Dict[str, Any]:
@@ -183,90 +138,29 @@ def _check_known_sections(cfg: Mapping[str, Any]) -> None:
     run = cfg.get("run") or {}
     if not isinstance(run, dict):
         raise ConfigValidationError("run must be a mapping.")
-    for key in run:
-        if key not in RUN_KEYS:
-            raise ConfigValidationError(
-                "Unknown run key %r.%s" % (key, _suggest(str(key), RUN_KEYS))
-            )
+    problems = [
+        line for line in _specs.model_errors(_specs.RunOptions, run, "run")
+        if not line.startswith("run.label")
+    ]
+    if problems:
+        raise ConfigValidationError(_join(problems))
     executors = cfg.get("executors") or {}
     if not isinstance(executors, dict):
         raise ConfigValidationError("executors must be a mapping of named profiles.")
 
 
-def _validate_plugin(workflow: str, block: Mapping[str, Any]) -> None:
-    try:
-        if workflow == "mut_count":
-            plugin = block.get("plugin")
-            if not plugin:
-                raise ConfigValidationError("mut_count.plugin is required (for example, shapemapper).")
-            params = block.get("params") or {}
-            mode = params.get("unpaired_mode", block.get("unpaired_mode"))
-            if mode not in (None, "R1", "R2"):
-                raise ConfigValidationError("mut_count.unpaired_mode must be R1 or R2 (or null for paired reads).")
-            if mode is not None and str(plugin).lower() != "shapemapper":
-                raise ConfigValidationError("mut_count.unpaired_mode requires the shapemapper plugin.")
-            from nerd.pipeline.plugins.mutcount import load_mutcount_plugin
-            load_mutcount_plugin(str(plugin))
-        elif workflow == "nmr_kinetic_fit" and block.get("plugin"):
-            from nerd.pipeline.plugins.nmr_fit_kinetics import load_nmr_fit_plugin
-            load_nmr_fit_plugin(str(block["plugin"]))
-        elif workflow == "probe_timecourse" and block.get("engine"):
-            from nerd.pipeline.plugins.timecourse import load_timecourse_engine
-            load_timecourse_engine(str(block["engine"]))
-        elif workflow == "tempgrad_fit" and block.get("engine"):
-            from nerd.pipeline.plugins.tempgrad import load_tempgrad_engine
-            load_tempgrad_engine(str(block["engine"]))
-    except ConfigValidationError:
-        raise
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ConfigValidationError(str(exc)) from exc
+def _join(problems: Iterable[str]) -> str:
+    problems = list(problems)
+    if len(problems) == 1:
+        return problems[0]
+    return "%d problems:\n- %s" % (len(problems), "\n- ".join(problems))
 
 
-def _validate_required(workflow: str, block: Mapping[str, Any]) -> None:
-    if workflow == "create" and not any(
-        block.get(key) for key in (
-            "samples", "sample", "construct", "constructs", "buffer", "buffers",
-            "sequencing_run", "sequencing_runs", "derived_samples", "source",
-        )
-    ):
-        raise ConfigValidationError(
-            "create requires at least one sample or metadata record/sheet."
-        )
-    if workflow == "mut_count" and not any(
-        block.get(key) for key in (
-            "samples", "sample_names", "derived_samples", "reaction_group", "reaction_groups", "missing_only"
-        )
-    ):
-        raise ConfigValidationError(
-            "mut_count requires samples, derived_samples, reaction_group, or missing_only: true."
-        )
-    if workflow == "nmr_create":
-        reactions = block.get("reactions")
-        if not isinstance(reactions, list) or not reactions:
-            raise ConfigValidationError("nmr_create.reactions must be a non-empty list.")
-    if workflow == "nmr_kinetic_fit" and block.get("fit_type") not in {
-        "degradation", "adduction",
-    }:
-        raise ConfigValidationError(
-            "nmr_kinetic_fit.fit_type must be 'degradation' or 'adduction'."
-        )
-    if workflow == "drop" and not any(
-        block.get(key) for key in (
-            "sample_name", "sample_names", "samples", "samples_yaml", "samples_config",
-            "config", "config_path", "yaml",
-        )
-    ):
-        raise ConfigValidationError("drop requires sample names or a referenced samples config.")
-    if workflow == "probe_timecourse" and not any(
-        block.get(key) for key in ("rg_ids", "reaction_group_ids", "reaction_groups", "rg", "missing_only")
-    ):
-        raise ConfigValidationError("probe_timecourse requires reaction-group IDs (rg_ids).")
-    if workflow == "tempgrad_fit" and block.get("mode") not in {
-        "arrhenius", "two_state_melt",
-    }:
-        raise ConfigValidationError(
-            "tempgrad_fit.mode must be 'arrhenius' or 'two_state_melt'."
-        )
+def validate_block(workflow: str, block: Any) -> None:
+    """Raise ConfigValidationError listing every problem in one workflow block."""
+    problems = _specs.block_errors(workflow, block)
+    if problems:
+        raise ConfigValidationError(_join(problems))
 
 
 def validate_config(
@@ -287,13 +181,7 @@ def validate_config(
     block = cfg.get(chosen)
     if not isinstance(block, dict):
         raise ConfigValidationError("%s must be a mapping." % chosen)
-    known_keys = WORKFLOW_KEYS[chosen]
-    for key in block:
-        if key not in known_keys:
-            raise ConfigValidationError(
-                "Unknown %s key %r.%s" % (chosen, key, _suggest(str(key), known_keys))
-            )
-    _validate_required(chosen, block)
+    validate_block(chosen, block)
     try:
         from nerd.qc import thresholds_for
         thresholds_for(cfg, chosen)
@@ -309,7 +197,6 @@ def validate_config(
         load_executor_profile(dict(cfg))
     except ValueError as exc:
         raise ConfigValidationError(str(exc)) from exc
-    _validate_plugin(chosen, block)
     if check_inputs:
         _validate_input_paths(cfg, chosen)
     return chosen
@@ -390,9 +277,8 @@ def _collect_paths(cfg: Mapping[str, Any], workflow: str) -> Dict[str, str]:
 
         block = cfg.get("create") or {}
         sections = {
-            "construct": "construct", "constructs": "construct", "buffer": "buffer",
-            "buffers": "buffer", "sequencing_run": "sequencing_run",
-            "sequencing_runs": "sequencing_run", "samples": "samples", "sample": "samples",
+            "constructs": "construct", "buffers": "buffer",
+            "sequencing_runs": "sequencing_run", "samples": "samples",
             "derived_samples": "derived_samples",
         }
         for key, section in sections.items():
@@ -408,29 +294,18 @@ def _collect_paths(cfg: Mapping[str, Any], workflow: str) -> Dict[str, str]:
     return found
 
 
-def template_for(workflow: str, *, samples_file: str = "samples.csv") -> Dict[str, Any]:
-    """Return a minimal, parseable starter for an approved workflow."""
+def template_text(workflow: str, *, samples_file: str = "samples.csv") -> str:
+    """The commented starter YAML for a workflow, rendered from its spec."""
     if workflow not in WORKFLOWS:
         raise ConfigValidationError("Unknown workflow %r.%s" % (workflow, _suggest(workflow, WORKFLOWS)))
-    base: Dict[str, Any] = {"run": {"label": "%s-run" % workflow}}
-    blocks: Dict[str, Dict[str, Any]] = {
-        "create": {"samples": samples_file},
-        "mut_count": {"plugin": "shapemapper", "reaction_group": "1", "params": {}},
-        "nmr_create": {"reactions": [{
-            "reaction_type": "deg", "temperature": 25.0, "replicate": 1,
-            "num_scans": 64, "time_per_read": 5.0, "total_kinetic_reads": 96,
-            "total_kinetic_time": 28800.0, "probe": "dms", "probe_conc": 0.01585,
-            "probe_solvent": "etoh", "substrate": "none", "substrate_conc": 0.0,
-            "buffer": "buffer-name", "nmr_machine": "instrument-name",
-            "kinetic_data_dir": "data/reaction-01",
-        }]},
-        "nmr_kinetic_fit": {"fit_type": "degradation", "plugin": "lmfit_deg", "species": "dms"},
-        "drop": {"sample_names": ["EKC.07.00.000_sample_001"], "on_missing": "warn"},
-        "probe_timecourse": {"engine": "python_baseline", "rg_ids": [1], "valtype": "modrate", "min_points": 3},
-        "tempgrad_fit": {"mode": "arrhenius", "engine": "arrhenius_python", "data_source": "nmr", "filters": {}},
-    }
-    base[workflow] = blocks[workflow]
-    return base
+    from nerd.specs.render import render_template
+
+    return render_template(workflow, samples_file=samples_file)
+
+
+def template_for(workflow: str, *, samples_file: str = "samples.csv") -> Dict[str, Any]:
+    """The starter config as a mapping (the parsed :func:`template_text`)."""
+    return yaml.safe_load(template_text(workflow, samples_file=samples_file))
 
 
 def write_template(workflow: str, output: Path) -> Tuple[Path, Optional[Path]]:
@@ -440,8 +315,7 @@ def write_template(workflow: str, output: Path) -> Tuple[Path, Optional[Path]]:
     output.parent.mkdir(parents=True, exist_ok=True)
     companion: Optional[Path] = None
     samples_name = "%s-samples.csv" % output.stem
-    cfg = template_for(workflow, samples_file=samples_name)
-    output.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    output.write_text(template_text(workflow, samples_file=samples_name), encoding="utf-8")
     if workflow == "create":
         companion = output.with_name(samples_name)
         if companion.exists():

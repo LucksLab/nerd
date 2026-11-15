@@ -24,7 +24,11 @@ def test_submit_uses_explicit_controller_database_and_executor_profile(
 
     selected_db = tmp_path / "controller.sqlite"
     config_path = tmp_path / "config.yaml"
-    config_path.write_text("{}\n")
+    config_path.write_text(
+        "run:\n  label: submit-test\n"
+        "executors:\n  quest:\n    type: local\n  laptop:\n    type: local\n"
+        "create:\n  buffers: [{name: b}]\n"
+    )
     observed = {}
 
     def fake_submit_task(conn, step, received_config_path, profile):

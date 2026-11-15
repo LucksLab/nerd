@@ -17,7 +17,10 @@ from .base import (
     TempgradRequest,
     TempgradResult,
     register_tempgrad_engine,
+    TemperatureUnit,
+    TempgradOptions,
 )
+from nerd.specs.base import opt
 
 R_GAS_CONSTANT = 1.987204e-3  # kcal mol^-1 K^-1; energies are reported in kcal/mol
 
@@ -33,12 +36,20 @@ class _FitPayload:
     artifacts: Dict[str, Any] = field(default_factory=dict)
 
 
+class ArrheniusPythonOptions(TempgradOptions):
+    """Options for the arrhenius_python engine."""
+
+    temperature_unit: Optional[TemperatureUnit] = opt(
+        None, "Unit of the series temperatures (default: each series' own unit, else c).")
+
+
 @register_tempgrad_engine
 class ArrheniusPythonEngine(TempgradEngine):
     """Log-linear Arrhenius regression."""
 
     name = "arrhenius_python"
     version = "0.1.0"
+    OPTIONS = ArrheniusPythonOptions
 
     def run(self, request: TempgradRequest) -> TempgradResult:
         results: List[SeriesFitResult] = []

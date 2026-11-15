@@ -27,20 +27,20 @@ def _write_create_config(base_dir: Path) -> Path:
             "backend": "local",
         },
         "create": {
-            "construct": {
+            "constructs": {
                 "family": "TestFamily",
                 "name": "TestConstruct",
                 "version": 1,
                 "sequence": "ACGT",
                 "disp_name": "test_construct",
             },
-            "buffer": {
+            "buffers": {
                 "name": "TestBuffer",
                 "pH": 7.0,
                 "composition": "Mock buffer",
                 "disp_name": "test_buffer",
             },
-            "sequencing_run": {
+            "sequencing_runs": {
                 "run_name": "RUN001",
                 "date": "20240101",
                 "sequencer": "Illumina_MiSeq",

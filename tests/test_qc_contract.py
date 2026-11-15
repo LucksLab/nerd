@@ -118,7 +118,7 @@ def test_project_toml_qc_table_reaches_the_resolved_config(tmp_path):
         '[project]\nname = "qc-test"\n\n[qc.probe_timecourse.r2_median]\nwarn = 0.9\n'
     )
     config = tmp_path / "fit.yaml"
-    config.write_text("run:\n  label: fit\nprobe_timecourse:\n  rg_ids: [1]\n")
+    config.write_text("run:\n  label: fit\nprobe_timecourse:\n  reaction_groups: [1]\n")
     cfg, project = resolve_config(config, context=ProjectContext(project=tmp_path))
     assert project.qc == {"probe_timecourse": {"r2_median": {"warn": 0.9}}}
     assert qc.thresholds_for(cfg, "probe_timecourse") == {"r2_median": {"warn": 0.9}}
@@ -127,7 +127,7 @@ def test_project_toml_qc_table_reaches_the_resolved_config(tmp_path):
     # Thresholds judge results; they are not part of the cache identity.
     with_block = tmp_path / "fit_qc.yaml"
     with_block.write_text(
-        "run:\n  label: fit\nprobe_timecourse:\n  rg_ids: [1]\n  qc:\n    kdeg_max:\n      fail: 5\n"
+        "run:\n  label: fit\nprobe_timecourse:\n  reaction_groups: [1]\n  qc:\n    kdeg_max:\n      fail: 5\n"
     )
     cfg_qc, _ = resolve_config(with_block, context=ProjectContext(project=tmp_path))
     assert config_hash(cfg_qc, length=64) == config_hash(cfg, length=64)
@@ -231,7 +231,9 @@ def test_cli_exit_codes_for_qc_statuses(cli_runner, tmp_path, monkeypatch):
 
     def run(levels, label):
         config = tmp_path / ("%s.yaml" % label)
-        block = "" if levels is None else "create:\n  qc:\n    group_time_points: %s\n" % json.dumps(levels)
+        block = "create:\n  buffers: [{name: b}]\n"
+        if levels is not None:
+            block += "  qc:\n    group_time_points: %s\n" % json.dumps(levels)
         config.write_text("run:\n  label: %s\n  output_dir: out\n%s" % (label, block))
         return cli_runner.invoke(app, ["--db", db, "run", "create", str(config), "--json"])
 

@@ -63,11 +63,22 @@ run tempgrad_fit 03_nmr_arrhenius/tempgrad_atp_c8.yaml
 
 echo "==> STUB: mut_count uses scripts/demo_stubs/shapemapper (fixture profiles, not real counts)"
 test "$(command -v shapemapper)" = "$repo/scripts/demo_stubs/shapemapper"
+echo "==> nerd run mut_count --dry-run (selection and ShapeMapper commands; writes nothing)"
+before="$(python3 -c 'import sqlite3; print(sqlite3.connect(".nerd/nerd.sqlite").execute("SELECT COUNT(*) FROM core_tasks").fetchone()[0])')"
+$nerd_cmd --quiet run mut_count 04_run_mutcounts/mutcount_1.yaml --dry-run > "$work/dry-run.txt"
+{ head -n 8 "$work/dry-run.txt"; echo "..."; grep -m 1 -A 1 '^commands' "$work/dry-run.txt"; } | sed 's/^/    /'
+grep -q -- "--target artifacts/" "$work/dry-run.txt"
+after="$(python3 -c 'import sqlite3; print(sqlite3.connect(".nerd/nerd.sqlite").execute("SELECT COUNT(*) FROM core_tasks").fetchone()[0])')"
+test "$before" = "$after"
 run mut_count 04_run_mutcounts/mutcount_1.yaml
 echo "==> STUB DATA: the timecourse fits below are fitted to fixture profiles"
 run probe_timecourse 05_probe_tc_kinetics/config.yaml
 run probe_timecourse 05_probe_tc_kinetics/config_profiled.yaml
+echo "==> nerd run probe_timecourse --dry-run"
+$nerd_cmd --quiet run probe_timecourse 05_probe_tc_kinetics/config.yaml --dry-run | sed 's/^/    /'
 echo "==> SKIPPED: tempgrad_fit 06_probe_tempgrad_fit/config.yaml needs real ShapeMapper output"
+echo "    (its --dry-run still shows the series it would fit:)"
+$nerd_cmd --quiet run tempgrad_fit 06_probe_tempgrad_fit/config.yaml --dry-run | sed 's/^/    /'
 
 # Every run wrote to the demo project's database and output directory.
 test -f .nerd/nerd.sqlite

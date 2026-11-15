@@ -136,7 +136,7 @@ def test_remote_fastqs_are_used_in_place_without_stage_in(tmp_path):
     ctx = _remote_mut_count_context(tmp_path)
     task = MutCountTask()
     command = task.command(ctx, {
-        "samples": ["sample"], "plugin": "shapemapper", "dry_run": True,
+        "samples": ["sample"], "plugin": "shapemapper",
         "tool": {},
     }, {})
 
@@ -161,8 +161,8 @@ def test_reaction_group_uses_sample_id_when_name_exists_in_multiple_runs(tmp_pat
 
     task = MutCountTask()
     inputs = {
-        "samples": [], "reaction_group": 1, "plugin": "shapemapper",
-        "dry_run": True, "tool": {},
+        "samples": [], "reaction_groups": [1], "plugin": "shapemapper",
+        "tool": {},
     }
     scope = task.resolve_scope(ctx, inputs)
     command = task.command(ctx, inputs, {})
@@ -179,21 +179,17 @@ def test_remote_fastqs_require_matching_executor_alias(tmp_path):
     ctx.executor_profile = "other"
     with pytest.raises(RuntimeError, match="run mut_count with executor 'quest'"):
         MutCountTask().command(ctx, {
-            "samples": ["sample"], "plugin": "shapemapper", "dry_run": True,
+            "samples": ["sample"], "plugin": "shapemapper",
             "tool": {},
         }, {})
 
 
 @pytest.mark.parametrize('mode', ['R1', 'R2'])
-@pytest.mark.parametrize('nested', [False, True])
-def test_task_uses_selected_read_only(tmp_path, mode, nested):
+def test_task_uses_selected_read_only(tmp_path, mode):
     ctx = _remote_mut_count_context(tmp_path)
     task = MutCountTask()
-    inputs = {'samples': ['sample'], 'plugin': 'shapemapper', 'dry_run': True, 'tool': {}}
-    if nested:
-        inputs.update(unpaired_mode='R2' if mode == 'R1' else 'R1', params={'unpaired_mode': mode})
-    else:
-        inputs['unpaired_mode'] = mode
+    inputs = {'samples': ['sample'], 'plugin': 'shapemapper', 'tool': {},
+              'params': {'unpaired_mode': mode}}
     command = task.command(ctx, inputs, {})
     assert '--U /projects/run/sample_%s.fastq.gz' % mode in command
     other = 'R2' if mode == 'R1' else 'R1'
