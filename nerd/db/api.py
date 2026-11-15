@@ -19,7 +19,7 @@ from nerd.db.migrations import (
     pending_migrations,
     schema_version,
 )
-from nerd.db.schema import VIEW_DEFINITIONS
+from nerd.db import metadata as db_metadata
 
 from nerd.utils.hashing import config_hash
 from nerd.utils.logging import get_logger
@@ -131,21 +131,22 @@ def connect(db_path: Path, *, read_only: bool = False) -> sqlite3.Connection:
         raise
 
 
-def _refresh_views(conn: sqlite3.Connection) -> None:
-    """Rebuild every view from its definition in code."""
-    for view_name, view_sql in VIEW_DEFINITIONS:
-        conn.execute(f"DROP VIEW IF EXISTS {view_name}")
-        conn.execute(view_sql)
-
-
-def init_schema(conn: sqlite3.Connection) -> List[int]:
+def init_schema(conn: sqlite3.Connection, *, project: Any = None) -> List[int]:
     """
     Bring the database up to the latest schema version.
 
     Pending migrations run in order inside a single write transaction, and
-    ``PRAGMA user_version`` records the version reached. Views are rebuilt from
-    code in the same transaction. A database newer than this installation is
-    refused with :class:`SchemaVersionError`.
+    ``PRAGMA user_version`` records the version reached. In the same
+    transaction the derived objects (views, ``meta_dictionary``,
+    ``meta_param_dictionary``) are rebuilt from code and ``nerd_meta`` is
+    updated. A database that is current and unchanged is not written to.
+    A database newer than this installation is refused with
+    :class:`SchemaVersionError`.
+
+    Args:
+        conn: A read-write connection.
+        project: The ProjectConfig to record in ``nerd_meta``. When omitted,
+            the project whose ``paths.database`` is this file is discovered.
 
     Returns:
         The versions that were applied (empty when already current).
@@ -153,13 +154,17 @@ def init_schema(conn: sqlite3.Connection) -> List[int]:
     if conn.in_transaction:
         conn.commit()
     try:
-        pending_migrations(schema_version(conn))  # refuse newer databases early
+        pending = pending_migrations(schema_version(conn))  # refuses newer databases
+        if project is None:
+            project = db_metadata.project_for_database(conn)
+        if not pending and not db_metadata.needs_refresh(conn, project, LATEST_VERSION):
+            return []
         conn.execute("BEGIN IMMEDIATE")
         try:
             # Re-read inside the write lock: another process may have migrated.
             pending = pending_migrations(schema_version(conn))
             apply_migrations(conn, pending)
-            _refresh_views(conn)
+            db_metadata.refresh(conn, project, LATEST_VERSION)
             conn.commit()
         except BaseException:
             conn.rollback()

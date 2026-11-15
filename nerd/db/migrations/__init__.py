@@ -9,8 +9,9 @@ Rules for adding a migration:
 * Append a new module ``vNNNN_<name>.py`` and add it to ``MIGRATIONS``.
 * Never edit an applied migration or the version-1 table DDL in
   ``nerd/db/schema.py``; express every table or column change as a new step.
-* Views are derived objects. ``nerd.db.api.init_schema`` rebuilds them from
-  code, so changing a view needs no migration.
+* Views and the dictionary tables are derived objects.
+  ``nerd.db.api.init_schema`` rebuilds them from code when the code changes,
+  so editing a view or ``nerd/db/dictionary.py`` needs no migration.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Callable, List, Tuple
 
-from . import v0001_baseline
+from . import v0001_baseline, v0002_metadata
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class Migration:
 
 MIGRATIONS: Tuple[Migration, ...] = (
     Migration(1, v0001_baseline.DESCRIPTION, v0001_baseline.apply),
+    Migration(2, v0002_metadata.DESCRIPTION, v0002_metadata.apply),
 )
 
 LATEST_VERSION: int = MIGRATIONS[-1].version
