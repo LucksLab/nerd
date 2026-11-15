@@ -73,20 +73,37 @@ def _write_create_config(base_dir: Path) -> Path:
     return cfg_path
 
 
+def _listed_commands(help_text: str) -> set[str]:
+    """Return the first word of each help line, ignoring Rich box characters.
+
+    This keeps the assertions independent of whether Typer renders help with
+    Rich panels or as plain Click text.
+    """
+    names = set()
+    for line in help_text.splitlines():
+        stripped = line.strip().strip("\u2502\u256d\u256e\u2570\u256f\u2500").strip()
+        if stripped:
+            names.add(stripped.split()[0])
+    return names
+
+
 def test_cli_help_lists_commands(cli_runner):
     result = cli_runner.invoke(app, ["--help"])
+    # Click 8.2+ exits 2 for a no_args_is_help group; older Click exits 0.
     no_args = cli_runner.invoke(app, [])
     assert result.exit_code == 0
-    assert no_args.exit_code == 0
-    assert "run" in no_args.stdout
-    assert "task" in no_args.stdout
+    assert no_args.exit_code in (0, 2)
+    assert "Usage" in no_args.output
+    no_args_commands = _listed_commands(no_args.output)
+    assert {"run", "task"} <= no_args_commands
     assert "Usage" in result.stdout
-    assert "run" in result.stdout
     assert "scientific workflow" in result.stdout
-    assert "task" in result.stdout
     assert "durable tasks" in result.stdout
-    assert "│ submit " not in result.stdout
-    assert "│ status " not in result.stdout
+    commands = _listed_commands(result.stdout)
+    assert {"run", "task"} <= commands
+    # submit/status live under `nerd task`, not at the top level.
+    assert "submit" not in commands
+    assert "status" not in commands
 
 
 def test_cli_run_create_populates_database(cli_runner, tmp_path):

@@ -8,6 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
+
+pytest.importorskip("fastapi")
+
 from fastapi import BackgroundTasks, HTTPException
 
 from nerd.cli import WEBUI_DEFAULT_PORTS, app
