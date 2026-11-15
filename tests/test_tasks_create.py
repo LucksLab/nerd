@@ -337,3 +337,12 @@ def test_missing_sheet_file_names_config_and_absolute_path(tmp_path):
     message = str(excinfo.value)
     assert "'to_import/absent.csv' in %s" % config.resolve() in message
     assert str((tmp_path / "to_import" / "absent.csv").resolve()) in message
+
+
+def test_fractional_reaction_time_is_stored_as_real(tmp_path):
+    ctx, run_dir = make_ctx(tmp_path, tmp_path / "test.sqlite")
+    inputs = minimal_create_inputs()
+    inputs["samples"][0]["reaction_time"] = "2.5"
+    CreateTask().consume_outputs(ctx, inputs, {}, run_dir)
+    stored = ctx.db.execute("SELECT reaction_time FROM probe_reactions").fetchone()[0]
+    assert stored == 2.5

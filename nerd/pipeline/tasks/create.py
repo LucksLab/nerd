@@ -780,7 +780,7 @@ class CreateTask(Task):
                         reaction = {
                             "temperature": int(s.get("temperature")),
                             "replicate": int(s.get("replicate")),
-                            "reaction_time": int(s.get("reaction_time")),
+                            "reaction_time": float(s.get("reaction_time")),
                             "probe_concentration": float(s.get("probe_concentration")),
                             "probe": str(s.get("probe")),
                             "rt_protocol": str(s.get("rt_protocol")),
