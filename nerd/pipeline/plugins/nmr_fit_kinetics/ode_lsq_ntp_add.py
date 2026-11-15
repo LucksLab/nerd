@@ -85,9 +85,12 @@ class OdeLsqNtpAddPlugin(NmrFitPlugin):
             raise ValueError("Adduction fit missing k_add parameter.")
 
         k_value = float(k_add_param.value)
+        # The optimizer fits k_add itself (not 1/k or log k), so its standard
+        # error is already the error of k_value. lmfit reports stderr in the
+        # user's parameter space, after undoing the internal min=0 transform.
         k_err = None
-        if k_add_param.stderr is not None and k_add_param.value:
-            k_err = float(k_add_param.stderr) / (k_add_param.value ** 2)
+        if k_add_param.stderr is not None and np.isfinite(k_add_param.stderr):
+            k_err = float(k_add_param.stderr)
 
         ss_res = float(np.sum(out.residual ** 2))
         ss_tot = float(np.sum((y_obs - np.mean(y_obs)) ** 2))
