@@ -20,6 +20,7 @@ from nerd.db.migrations import (
     schema_version,
 )
 from nerd.db import metadata as db_metadata
+from nerd.db.dictionary import param_units
 
 from nerd.utils.hashing import config_hash
 from nerd.utils.logging import get_logger
@@ -636,6 +637,31 @@ def finish_nmr_fit_run(
         log.exception("Failed to finish NMR fit run %s: %s", fit_run_id, e)
 
 
+def _fit_param_domain(conn: sqlite3.Connection, table: str, fit_run_id: int) -> Optional[str]:
+    """Return the meta_param_dictionary domain of a fit run, or None."""
+    if table == "probe_tc_fit_runs":
+        return "probe_tc"
+    column, prefix = {
+        "tempgrad_fit_runs": ("fit_kind", "tempgrad."),
+        "nmr_fit_runs": ("plugin", "nmr."),
+    }[table]
+    try:
+        row = conn.execute(
+            "SELECT %s FROM %s WHERE id = ?" % (column, table), (fit_run_id,)
+        ).fetchone()
+    except sqlite3.Error:
+        return None
+    return prefix + str(row[0]) if row and row[0] is not None else None
+
+
+def _entry_units(entry: Dict[str, Any], domain: Optional[str]) -> Optional[str]:
+    """Caller-supplied units win; otherwise use the parameter dictionary."""
+    units = entry.get("units")
+    if units is not None:
+        return units
+    return param_units(domain, str(entry.get("param_name")))
+
+
 def record_nmr_fit_params(
     conn: sqlite3.Connection,
     *,
@@ -647,6 +673,7 @@ def record_nmr_fit_params(
     Each entry should contain: param_name (required), optional param_numeric,
     param_text, and units.
     """
+    domain = _fit_param_domain(conn, "nmr_fit_runs", fit_run_id)
     rows: List[tuple] = []
     for entry in entries:
         name = entry.get("param_name")
@@ -658,7 +685,7 @@ def record_nmr_fit_params(
                 str(name),
                 entry.get("param_numeric"),
                 entry.get("param_text"),
-                entry.get("units"),
+                _entry_units(entry, domain),
             )
         )
     if not rows:
@@ -936,6 +963,7 @@ def record_probe_tc_fit_params(
             units = excluded.units
     """
 
+    domain = _fit_param_domain(conn, "probe_tc_fit_runs", fit_run_id)
     rows: List[Dict[str, Any]] = []
     for entry in entries:
         name = entry.get("param_name")
@@ -946,7 +974,7 @@ def record_probe_tc_fit_params(
             "param_name": str(name),
             "param_numeric": entry.get("param_numeric"),
             "param_text": entry.get("param_text"),
-            "units": entry.get("units"),
+            "units": _entry_units(entry, domain),
         }
         rows.append(row)
     if not rows:
@@ -1089,6 +1117,7 @@ def record_tempgrad_fit_params(
             units = excluded.units
     """
 
+    domain = _fit_param_domain(conn, "tempgrad_fit_runs", fit_run_id)
     rows: List[Dict[str, Any]] = []
     for entry in entries:
         name = entry.get("param_name")
@@ -1100,7 +1129,7 @@ def record_tempgrad_fit_params(
                 "param_name": str(name),
                 "param_numeric": entry.get("param_numeric"),
                 "param_text": entry.get("param_text"),
-                "units": entry.get("units"),
+                "units": _entry_units(entry, domain),
             }
         )
     if not rows:
