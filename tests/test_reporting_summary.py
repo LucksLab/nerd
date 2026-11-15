@@ -16,7 +16,7 @@ EXPECTED_KEYS = [
     "schema_version", "status", "workflow", "task_id", "source_task_id",
     "label", "plugin", "engine", "version", "started_at", "ended_at",
     "duration_seconds", "timings", "counts", "metrics", "warnings",
-    "failures", "artifacts", "log_path", "database_path", "next_actions",
+    "failures", "checks", "artifacts", "log_path", "database_path", "next_actions",
 ]
 
 
@@ -30,7 +30,7 @@ def test_summary_schema_is_json_native_and_stable(tmp_path):
     )
     payload = summary.to_dict()
     assert list(payload) == EXPECTED_KEYS
-    assert payload["schema_version"] == "1.0"
+    assert payload["schema_version"] == "1.1"
     assert list(payload["counts"]) == ["attempted", "succeeded"]
     assert json.loads(render_json(summary)) == payload
 

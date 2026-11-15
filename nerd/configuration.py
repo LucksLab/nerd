@@ -20,7 +20,9 @@ WORKFLOWS = {
     "create", "mut_count", "nmr_create", "nmr_kinetic_fit", "drop",
     "probe_timecourse", "tempgrad_fit",
 }
-ROOT_SECTIONS = WORKFLOWS | {"run", "executors", "containers"}
+# ``qc`` at the root holds project-wide thresholds inherited from
+# .nerd/project.toml; in YAML, thresholds go in the workflow block's ``qc:``.
+ROOT_SECTIONS = WORKFLOWS | {"run", "executors", "containers", "qc"}
 RUN_KEYS = {
     "label", "output_dir", "executor", "executor_profile", "backend",
     "threads", "mem_gb", "time", "remote", "slurm", "ssh", "slurm_config",
@@ -60,6 +62,8 @@ WORKFLOW_KEYS = {
         "model", "fit_name", "outliers", "seed_from_fit", "temperature_unit",
     },
 }
+for _keys in WORKFLOW_KEYS.values():
+    _keys.add("qc")  # per-workflow QC thresholds; see nerd.qc
 SECRET_MARKERS = (
     "password", "passphrase", "private_key", "secret", "token", "api_key",
     "access_key", "identity_file", "key_file",
@@ -133,9 +137,22 @@ def resolve_config(
         hash_run = resolved.hash_data.setdefault("run", {})
         if isinstance(hash_run, dict):
             hash_run["executor"] = executor
+    _strip_qc(resolved.hash_data)
     resolved.project = project
     resolved.inherited = inherited
     return resolved, project
+
+
+def _strip_qc(hash_data: Any) -> None:
+    """QC thresholds judge results; they do not change them, so they are not
+    part of the scientific cache identity."""
+    if not isinstance(hash_data, dict):
+        return
+    hash_data.pop("qc", None)
+    for workflow in WORKFLOWS:
+        block = hash_data.get(workflow)
+        if isinstance(block, dict):
+            block.pop("qc", None)
 
 
 def selected_workflow(cfg: Mapping[str, Any], requested: Optional[str] = None) -> str:
@@ -276,6 +293,11 @@ def validate_config(
                 "Unknown %s key %r.%s" % (chosen, key, _suggest(str(key), known_keys))
             )
     _validate_required(chosen, block)
+    try:
+        from nerd.qc import thresholds_for
+        thresholds_for(cfg, chosen)
+    except ValueError as exc:
+        raise ConfigValidationError(str(exc)) from exc
     profiles = cfg.get("executors") or run.get("executors") or {}
     for name in profiles:
         try:

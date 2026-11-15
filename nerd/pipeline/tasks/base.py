@@ -14,7 +14,8 @@ from typing import Tuple, Dict, Any, Optional, List
 from nerd.utils.config import output_dir_for
 from nerd.utils.logging import get_logger
 from nerd.utils.paths import make_run_dir, update_latest_symlink, get_command_log_path
-from nerd.utils.hashing import config_hash
+from nerd.utils.hashing import cache_key, config_hash
+from nerd import qc
 from nerd.utils.io import tail_lines
 from nerd.db import api as db_api
 from nerd.pipeline.runners.local import LocalRunner
@@ -97,12 +98,33 @@ class WorkUnit:
     scope_id: Optional[int] = None
 
 
+def status_message(summary: TaskSummary) -> Optional[str]:
+    """Short task-row message describing why a run is not plainly completed."""
+    if summary.status == "completed":
+        return None
+    flagged = [check for check in summary.checks if check.status in {"warn", "fail"}]
+    parts = []
+    if summary.counts.get("failed"):
+        parts.append("%s of %s items failed" % (summary.counts.get("failed"), summary.counts.get("attempted")))
+    if flagged:
+        parts.append("QC flagged %d check(s): %s" % (
+            len(flagged), ", ".join(sorted({check.name for check in flagged}))))
+    return "; ".join(parts) or None
+
+
 class Task(abc.ABC):
     """
     An abstract base class for a runnable task in the pipeline.
     """
     name: str = "base_task"
     scope_kind: str = "sample"  # Default scope; tasks may override resolve_scope()
+    #: Thresholds for this run, set from the config before outputs are consumed.
+    qc_thresholds: Dict[str, Dict[str, float]] = {}
+
+    def qc_param(self, check: str, key: str) -> Optional[float]:
+        """A check parameter such as ``floor`` from the configured thresholds."""
+        value = (getattr(self, "qc_thresholds", {}) or {}).get(check, {}).get(key)
+        return float(value) if value is not None else None
 
     def plan_work_units(
         self,
@@ -128,21 +150,27 @@ class Task(abc.ABC):
         
         label_path = Path(output_dir) / label  # Updated to use output_dir from config
 
-        # 0. Compute hashes used for caching and paths
+        # 0. Validate QC thresholds and prepare inputs. Preparation runs before
+        # the cache lookup because the cache key includes a fingerprint of the
+        # input rows that prepare() selects.
         cfg_hash_short = config_hash(cfg, length=7)
-        cache_key_full = config_hash(cfg, length=64)
-
-        # 0.5. Check for an existing completed task with same signature and skip if found
-        # Robustly detect prior completion even if a newer 'cached' entry exists
+        self.qc_thresholds = qc.thresholds_for(cfg, self.name)
         task_block = cfg.get(self.name)
         force_rerun = False
         if isinstance(task_block, dict):
             force_rerun = bool(task_block.get("force_run")) or bool(task_block.get("overwrite"))
+        prepare_started = time.monotonic()
+        inputs, params = self.prepare(cfg)
+        fingerprint = self.input_fingerprint(db_conn, inputs)
+        cache_key_full = cache_key(cfg, fingerprint, length=64)
+
+        # 0.5. Check for an existing completed task with same signature and skip if found
+        # Robustly detect prior completion even if a newer 'cached' entry exists
         existing = db_api.find_completed_task_by_signature(db_conn, label, output_dir, cache_key_full)
         cached_scope = self.resolve_scope(ctx=None, inputs=None)
         if existing is not None and not force_rerun:
             # Record a cached task to make the skip visible in DB, then return
-            msg = f"Identical config (cfg={cfg_hash_short}) previously completed as task_id={existing['id']} — skipping."
+            msg = f"Identical config (cfg={cfg_hash_short}) and inputs previously completed as task_id={existing['id']} — skipping."
             cached_task_id = db_api.record_cached_task(
                 db_conn, self.name, cached_scope.kind, cached_scope.scope_id, cfg.get("run", {}).get("backend", "local"),
                 output_dir, label, cache_key_full, msg,
@@ -159,12 +187,13 @@ class Task(abc.ABC):
                 timings={"preparation_seconds": 0.0, "execution_seconds": 0.0,
                          "collection_seconds": 0.0},
                 counts={"attempted": 0, "succeeded": 0, "failed": 0, "skipped": 1},
+                metrics={"source_status": existing["state"]},
                 warnings=[TaskIssue(
                     "cached",
-                    "Nothing was run: an identical config already completed as task %s, "
-                    "and its results reflect the database as it was then. Set "
-                    "force_run: true in the %s block to run again."
-                    % (existing["id"], self.name),
+                    "Nothing was run: an identical config already completed as task %s "
+                    "(status %s) with the same inputs, and its results and QC reflect the "
+                    "database as it was then. Set force_run: true in the %s block to run again."
+                    % (existing["id"], existing["state"], self.name),
                 )],
                 database_path=self._database_path(db_conn),
                 next_actions=["nerd task show %s" % existing["id"]],
@@ -210,9 +239,7 @@ class Task(abc.ABC):
             output_dir=output_dir  # Added output_dir to context
         )
 
-        # 3. Prepare inputs and parameters.
-        prepare_started = time.monotonic()
-        inputs, params = self.prepare(cfg)
+        # 3. Prepare execution (inputs were prepared before the cache lookup).
         execution_provenance = None
         if hasattr(self, "prepare_execution"):
             from nerd.scheduler.profiles import load_executor_profile
@@ -386,16 +413,11 @@ class Task(abc.ABC):
             log.exception("Output validation failed for task_id=%s: %s", task_id, exc)
             raise
 
-        # 9. Mark the task as completed.
-        db_api.finish_task(ctx.db, task_id, "completed")
-        log.info("Task '%s' (ID: %d) completed successfully.", self.name, task_id)
-
-        # 10. Update the 'latest' symlink to point to this run.
-        update_latest_symlink(label_path, self.name, run_dir)
+        # 9. Evaluate counts and QC, write qc.json/report.html, record the status.
         ended_at = datetime.now().isoformat()
-        return self.build_summary(
+        summary = self.finalize_run(
             ctx, inputs, params, result, task_id=task_id, run_dir=run_dir,
-            status="completed", started_at=started_at, ended_at=ended_at,
+            started_at=started_at, ended_at=ended_at,
             timings={
                 "preparation_seconds": round(preparation_seconds, 6),
                 "execution_seconds": round(execution_seconds, 6),
@@ -403,6 +425,57 @@ class Task(abc.ABC):
             },
             duration_seconds=round(time.monotonic() - total_started, 6),
         )
+        db_api.finish_task(ctx.db, task_id, summary.status, status_message(summary))
+        log.info("Task '%s' (ID: %d) finished with status %s.", self.name, task_id, summary.status)
+
+        # 10. Update the 'latest' symlink to point to this run.
+        if summary.status != "failed":
+            update_latest_symlink(label_path, self.name, run_dir)
+        return summary
+
+    def input_fingerprint(self, db: sqlite3.Connection, inputs: Any) -> Optional[str]:
+        """Hash of the input rows this run will read, or None when it reads none.
+
+        The cache key is hash(config + fingerprint), so an identical config is
+        rerun when the rows it selects have changed. Called after prepare()
+        and before the cache lookup; it must not write to the database.
+        """
+        return None
+
+    def finalize_run(
+        self, ctx: TaskContext, inputs: Any, params: Any, result: Any, *,
+        task_id: int, run_dir: Path, started_at: Optional[str] = None,
+        ended_at: Optional[str] = None,
+        timings: Optional[Dict[str, Optional[float]]] = None,
+        duration_seconds: Optional[float] = None,
+    ) -> TaskSummary:
+        """Build the summary with QC applied and write the per-run QC files.
+
+        Shared by the synchronous path and scheduler collection so both
+        report the same status for the same outputs.
+        """
+        details = dict(result) if isinstance(result, dict) else {}
+        observations = list(details.get("checks") or [])
+        summary = self.build_summary(
+            ctx, inputs, params, result, task_id=task_id, run_dir=run_dir,
+            status="completed", started_at=started_at, ended_at=ended_at,
+            timings=timings, duration_seconds=duration_seconds,
+        )
+        try:
+            qc_path, report_path = qc.write_run_files(
+                ctx.db, summary, run_dir,
+                thresholds=getattr(self, "qc_thresholds", {}) or {},
+                observations=observations,
+                distributions=details.get("distributions"),
+                entities=details.get("entities"),
+                plots=details.get("plots"),
+            )
+        except OSError as exc:
+            get_logger(__name__).warning("Could not write QC files to %s: %s", run_dir, exc)
+        else:
+            summary.artifacts.append(ArtifactReference("qc_json", str(qc_path), exists=True))
+            summary.artifacts.append(ArtifactReference("report_html", str(report_path), exists=True))
+        return summary
 
     def ensure_work_performed(self, result: Any) -> None:
         """Fail a run whose own counts report that nothing was attempted.
@@ -439,6 +512,12 @@ class Task(abc.ABC):
     ) -> TaskSummary:
         """Build an evidence-backed summary from a task's optional result mapping."""
         details = dict(result) if isinstance(result, dict) else {}
+        for key in ("distributions", "entities", "plots"):
+            details.pop(key, None)
+        checks = qc.evaluate(
+            self.name, list(details.pop("checks", []) or []),
+            getattr(self, "qc_thresholds", {}) or {},
+        )
         counts = dict(details.pop("counts", {}) or {})
         counts.setdefault("attempted", 1)
         counts.setdefault("succeeded", 1 if status == "completed" else 0)
@@ -456,6 +535,7 @@ class Task(abc.ABC):
         plugin = details.pop("plugin", None) or self.task_tool(inputs)
         engine = details.pop("engine", None)
         version = details.pop("version", None) or self.task_tool_version(inputs)
+        status = qc.combine_status(status, checks)
         return TaskSummary(
             status=status, workflow=self.name, task_id=task_id, label=ctx.label,
             plugin=plugin, engine=engine, version=version,
@@ -463,7 +543,8 @@ class Task(abc.ABC):
             duration_seconds=duration_seconds, timings=timings or {}, counts=counts,
             metrics=dict(details.pop("metrics", {}) or {}),
             warnings=list(details.pop("warnings", []) or []),
-            failures=list(details.pop("failures", []) or []), artifacts=artifacts,
+            failures=list(details.pop("failures", []) or []), checks=checks,
+            artifacts=artifacts,
             log_path=str(command_log),
             database_path=self._database_path(ctx.db),
             next_actions=["nerd task show %s" % task_id],

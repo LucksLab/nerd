@@ -5,7 +5,8 @@ Utilities for generating consistent hashes from configurations.
 
 import json
 import hashlib
-from typing import Dict, Any
+from pathlib import Path
+from typing import Any, Dict, Iterable, Optional
 
 def config_hash(cfg: Dict[str, Any], length: int = 7) -> str:
     """
@@ -29,3 +30,47 @@ def config_hash(cfg: Dict[str, Any], length: int = 7) -> str:
     
     # Truncate to the desired length
     return sha256[:length]
+
+
+def cache_key(cfg: Dict[str, Any], fingerprint: Optional[str] = None, length: int = 64) -> str:
+    """The task signature: hash(config + input fingerprint).
+
+    Without a fingerprint this equals ``config_hash(cfg)``, so tasks that read
+    no database rows keep their existing cache identity.
+    """
+    if not fingerprint:
+        return config_hash(cfg, length=length)
+    combined = config_hash(cfg, length=64) + ":" + str(fingerprint)
+    return hashlib.sha256(combined.encode("utf-8")).hexdigest()[:length]
+
+
+class Fingerprint:
+    """Incremental, order-sensitive hash of input rows and files."""
+
+    def __init__(self, kind: str) -> None:
+        self._sha = hashlib.sha256(kind.encode("utf-8"))
+
+    def add(self, *values: Any) -> "Fingerprint":
+        self._sha.update(json.dumps(values, sort_keys=True, default=str).encode("utf-8"))
+        self._sha.update(b"\n")
+        return self
+
+    def add_rows(self, rows: Iterable[Any]) -> "Fingerprint":
+        for row in rows:
+            self.add(*tuple(row))
+        return self
+
+    def add_file(self, path: Any) -> "Fingerprint":
+        """Hash a file's bytes; a missing file contributes its path only."""
+        target = Path(str(path)).expanduser()
+        try:
+            with target.open("rb") as handle:
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+            return self.add("file", str(target), digest.hexdigest())
+        except OSError:
+            return self.add("missing-file", str(target))
+
+    def hexdigest(self) -> str:
+        return self._sha.hexdigest()

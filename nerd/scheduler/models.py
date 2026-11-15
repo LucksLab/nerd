@@ -32,9 +32,25 @@ class TaskState(str, Enum):
     COLLECTING = "collecting"
     CANCEL_REQUESTED = "cancel_requested"
     COMPLETED = "completed"
+    COMPLETED_WITH_WARNINGS = "completed_with_warnings"
     PARTIAL_SUCCESS = "partial_success"
     FAILED = "failed"
+    FAILED_QC = "failed_qc"
     CANCELLED = "cancelled"
+
+
+#: Finished with usable results: these count as done for the cache, task
+#: lists, batch rollups and exports.
+DONE_TASK_STATES = frozenset({
+    TaskState.COMPLETED.value, TaskState.COMPLETED_WITH_WARNINGS.value,
+})
+#: Finished without usable results (failed_qc results stay in the database
+#: for inspection but are never reused).
+FAILED_TASK_STATES = frozenset({
+    TaskState.FAILED.value, TaskState.FAILED_QC.value, TaskState.CANCELLED.value,
+})
+#: States after which a task never changes again.
+FINISHED_TASK_STATES = DONE_TASK_STATES | FAILED_TASK_STATES | {TaskState.PARTIAL_SUCCESS.value}
 
 
 @dataclass

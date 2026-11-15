@@ -52,6 +52,8 @@ class ProjectConfig:
     default_executor: Optional[str] = None
     executors: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     containers: Dict[str, Any] = field(default_factory=dict)
+    #: QC thresholds from ``[qc]``: workflow -> check -> {warn, fail, ...}.
+    qc: Dict[str, Dict[str, Dict[str, float]]] = field(default_factory=dict)
 
     def analysis_defaults(self) -> Dict[str, Any]:
         run: Dict[str, Any] = {"output_dir": str(self.output_dir)}
@@ -62,6 +64,9 @@ class ProjectConfig:
             result["executors"] = {key: dict(value) for key, value in self.executors.items()}
         if self.containers:
             result["containers"] = dict(self.containers)
+        if self.qc:
+            result["qc"] = {name: {check: dict(levels) for check, levels in block.items()}
+                            for name, block in self.qc.items()}
         return result
 
 
@@ -115,7 +120,7 @@ def load_project(value: Path) -> ProjectConfig:
         raise ProjectConfigError("Malformed TOML in %s: %s" % (source, exc)) from exc
     except OSError as exc:
         raise ProjectConfigError("Could not read %s: %s" % (source, exc)) from exc
-    unknown = set(raw) - {"project", "paths", "executors", "containers"}
+    unknown = set(raw) - {"project", "paths", "executors", "containers", "qc"}
     if unknown:
         raise ProjectConfigError(
             "%s has unknown top-level section(s): %s." % (source, ", ".join(sorted(unknown)))
@@ -185,10 +190,16 @@ def load_project(value: Path) -> ProjectConfig:
                 load_executor_profile(cfg, profile_name)
         except ValueError as exc:
             raise ProjectConfigError(str(exc)) from exc
+    from nerd.qc import QCConfigError, validate_project_qc
+    try:
+        qc_thresholds = validate_project_qc(raw.get("qc"), "%s [qc]" % source)
+    except QCConfigError as exc:
+        raise ProjectConfigError(str(exc)) from exc
     return ProjectConfig(
         name=name, root=root, source_path=source, database=database,
         output_dir=output, default_executor=default_executor,
         executors=normalized_executors, containers=normalized_containers,
+        qc=qc_thresholds,
     )
 
 

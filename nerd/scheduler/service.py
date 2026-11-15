@@ -11,15 +11,19 @@ import time
 import yaml
 from typing import Any, Callable, Dict, List, Optional
 
+from nerd import qc
 from nerd.db import api as db_api
 from nerd.pipeline.tasks import TASK_REGISTRY
-from nerd.pipeline.tasks.base import TaskContext
+from nerd.pipeline.tasks.base import TaskContext, status_message
 from nerd.utils.config import load_config, output_dir_for
-from nerd.utils.hashing import config_hash
+from nerd.utils.hashing import cache_key as signature_key, config_hash
 from nerd.utils.paths import make_run_dir, update_latest_symlink
 
 from .executors import executor_for
-from .models import AttemptState, JobHandle, JobSpec, JobStatus, TaskState
+from .models import (
+    DONE_TASK_STATES, FINISHED_TASK_STATES, AttemptState, JobHandle, JobSpec, JobStatus,
+    TaskState,
+)
 from .profiles import ExecutorProfile, load_executor_profile, profile_resources
 from . import store
 
@@ -61,6 +65,22 @@ def _prepare_retry_spec(task_name: str, spec: JobSpec) -> JobSpec:
     if not spec.command.startswith(cleanup):
         spec.command = cleanup + spec.command
     return spec
+
+
+def _collect_outputs(task: Any, cfg: Dict[str, Any], ctx: TaskContext, inputs: Any,
+                     params: Any, run_dir: Path, task_id: int):
+    """Consume outputs and apply QC exactly as the synchronous path does.
+
+    Returns the TaskSummary; its status is the task state to record.
+    """
+    task.qc_thresholds = qc.thresholds_for(cfg, task.name)
+    result = task.consume_outputs(ctx, inputs, params, run_dir, task_id=task_id)
+    task.ensure_work_performed(result)
+    return task.finalize_run(ctx, inputs, params, result, task_id=task_id, run_dir=run_dir)
+
+
+def _record_summary_state(conn: sqlite3.Connection, task_id: int, summary: Any) -> None:
+    store.transition_task(conn, task_id, TaskState(summary.status), status_message(summary))
 
 
 def _context(
@@ -193,7 +213,7 @@ def _submit_unit(
         scope.kind = scope_kind
         scope.scope_id = scope_id
         scope.label = unit_label
-    unit_cache_key = config_hash(cfg, length=64)
+    unit_cache_key = signature_key(cfg, task.input_fingerprint(conn, inputs), length=64)
     task_id = db_api.begin_task(
         conn, task.name, scope.kind, scope.scope_id, profile.name, output_dir,
         str((cfg.get("run") or {})["label"]), unit_cache_key,
@@ -221,9 +241,7 @@ def _submit_unit(
         store.transition_attempt(conn, scheduler_attempt_id, AttemptState.COLLECTING,
                                  handle=JobHandle("controller"))
         try:
-            task.ensure_work_performed(
-                task.consume_outputs(ctx, inputs, params, run_dir, task_id=task_id)
-            )
+            summary = _collect_outputs(task, cfg, ctx, inputs, params, run_dir, task_id)
         except Exception as exc:
             status = JobStatus(AttemptState.VALIDATION_FAILED, message=str(exc))
             store.transition_attempt(conn, scheduler_attempt_id, AttemptState.VALIDATION_FAILED,
@@ -234,7 +252,7 @@ def _submit_unit(
         status = JobStatus(AttemptState.COMPLETED, exit_code=0)
         store.transition_attempt(conn, scheduler_attempt_id, AttemptState.COMPLETED,
                                  status=status, collected=True)
-        store.transition_task(conn, task_id, TaskState.COMPLETED)
+        _record_summary_state(conn, task_id, summary)
         return store.get_attempt(conn, scheduler_attempt_id)
     spec = _job_spec(task, ctx, cfg, command, profile, resources, execution_provenance)
     if batch_remote_workdir is not None:
@@ -259,12 +277,19 @@ def submit_task(
         load_executor_profile(cfg, str(candidate))
     profile = load_executor_profile(cfg, profile_name)
     task = _task(step)
-    cache_key = config_hash(cfg, length=64)
+    qc.thresholds_for(cfg, task.name)  # reject malformed thresholds before submitting
+    # Prepare before the cache lookup: the signature includes a fingerprint
+    # of the input rows prepare() selects.
+    inputs, params = task.prepare(cfg)
+    if hasattr(task, "validate_execution_config"):
+        task.validate_execution_config(inputs, profile)
+    cache_key = signature_key(cfg, task.input_fingerprint(conn, inputs), length=64)
     block = cfg.get(task.name) or {}
     force = isinstance(block, dict) and bool(block.get("force_run") or block.get("overwrite"))
     existing = db_api.find_completed_task_by_signature(conn, run["label"], output_dir, cache_key)
     if existing is not None and not force:
-        message = "Identical configuration previously completed as task_id=%s; skipping." % existing["id"]
+        message = ("Identical configuration and inputs previously completed as task_id=%s; "
+                   "skipping." % existing["id"])
         cached_id = db_api.record_cached_task(
             conn, task.name, task.scope_kind, None, profile.name, output_dir,
             str(run["label"]), cache_key, message,
@@ -282,9 +307,6 @@ def submit_task(
             collected=True,
         )
         return store.get_attempt(conn, int(row["scheduler_attempt_id"]))
-    inputs, params = task.prepare(cfg)
-    if hasattr(task, "validate_execution_config"):
-        task.validate_execution_config(inputs, profile)
     suffix = "%s__cfg-%s" % (
         datetime.now().strftime("%Y%m%d_%H%M%S_%f"),
         config_hash(cfg, length=7),
@@ -407,10 +429,7 @@ def _sync_failure_diagnostics(row: sqlite3.Row, status: JobStatus) -> None:
 
 # States after which a root task never changes again. "cached" is written by
 # the synchronous cache-hit path and has no TaskState member.
-TERMINAL_TASK_STATES = frozenset({
-    TaskState.COMPLETED.value, TaskState.PARTIAL_SUCCESS.value,
-    TaskState.FAILED.value, TaskState.CANCELLED.value, "cached",
-})
+TERMINAL_TASK_STATES = frozenset(FINISHED_TASK_STATES | {"cached"})
 
 
 def _reconcile_one(conn: sqlite3.Connection, task_id: int) -> sqlite3.Row:
@@ -524,9 +543,7 @@ def cancel_task(conn: sqlite3.Connection, task_id: int):
     if store.is_parent_task(conn, task_id):
         for child_id in store.child_task_ids(conn, task_id):
             row = store.latest_attempt_for_task(conn, child_id)
-            if row["task_state"] not in {
-                TaskState.COMPLETED.value, TaskState.FAILED.value, TaskState.CANCELLED.value,
-            }:
+            if row["task_state"] not in FINISHED_TASK_STATES:
                 cancel_task(conn, child_id)
         store.rollup_parent(conn, task_id)
         return store.task_overview(conn, task_id)
@@ -573,9 +590,9 @@ def collect_task(conn: sqlite3.Connection, task_id: int):
                     errors.append("%s: %s" % (child["unit_label"] or child_id, exc))
         store.rollup_parent(conn, task_id)
         overview = store.task_overview(conn, task_id)
-        if first_spec is not None and overview["task_state"] in {
-            TaskState.COMPLETED.value, TaskState.PARTIAL_SUCCESS.value,
-        }:
+        if first_spec is not None and overview["task_state"] in (
+            DONE_TASK_STATES | {TaskState.PARTIAL_SUCCESS.value, TaskState.FAILED_QC.value}
+        ):
             batch_dir = first_spec.workdir.parent
             update_latest_symlink(batch_dir.parent.parent, str(overview["task_name"]), batch_dir)
         if errors:
@@ -610,9 +627,7 @@ def collect_task(conn: sqlite3.Connection, task_id: int):
         # The submitted snapshot holds absolute paths (resolved against the
         # original config and sheets), so collection does not depend on cwd.
         inputs, params = task.prepare(cfg)
-        task.ensure_work_performed(
-            task.consume_outputs(ctx, inputs, params, spec.workdir, task_id=task_id)
-        )
+        summary = _collect_outputs(task, cfg, ctx, inputs, params, spec.workdir, task_id)
     except Exception as exc:
         failed = JobStatus(AttemptState.VALIDATION_FAILED, exit_code=status.exit_code,
                            message=str(exc), started_at=status.started_at,
@@ -625,8 +640,8 @@ def collect_task(conn: sqlite3.Connection, task_id: int):
                          started_at=status.started_at, finished_at=status.finished_at)
     store.transition_attempt(conn, scheduler_attempt_id, AttemptState.COMPLETED,
                              status=complete, collected=True)
-    store.transition_task(conn, task_id, TaskState.COMPLETED)
-    if row["parent_task_id"] is None:
+    _record_summary_state(conn, task_id, summary)
+    if row["parent_task_id"] is None and summary.status != TaskState.FAILED.value:
         update_latest_symlink(spec.workdir.parent.parent, task.name, spec.workdir)
     else:
         store.rollup_parent(conn, int(row["parent_task_id"]))

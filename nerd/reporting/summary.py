@@ -15,7 +15,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
+
+# Statuses a finished run can report. ``completed_with_warnings`` and
+# ``failed_qc`` come from QC checks (see nerd.qc); the others predate QC.
+QC_STATUSES = ("pass", "warn", "fail", "not_configured")
 
 
 def _json_value(value: Any) -> Any:
@@ -41,6 +45,29 @@ class TaskIssue:
     message: str
     item: Optional[str] = None
     details: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return _json_value(asdict(self))
+
+
+@dataclass
+class QCCheck:
+    """One named quality check: what was observed and how it compares.
+
+    ``status`` is ``pass``, ``warn``, ``fail`` or ``not_configured`` (no
+    threshold is set, so only the observed value is reported). ``threshold``
+    holds the configured ``warn``/``fail`` levels, and ``comparator`` says
+    which direction passes: ``>=`` (higher is better) or ``<=`` (lower is
+    better). ``item`` names what was checked, such as a reaction group.
+    """
+
+    name: str
+    status: str
+    observed: Optional[Any] = None
+    threshold: Optional[Dict[str, float]] = None
+    comparator: Optional[str] = None
+    item: Optional[str] = None
+    message: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return _json_value(asdict(self))
@@ -78,6 +105,7 @@ class TaskSummary:
     metrics: Dict[str, Any] = field(default_factory=dict)
     warnings: List[TaskIssue] = field(default_factory=list)
     failures: List[TaskIssue] = field(default_factory=list)
+    checks: List[QCCheck] = field(default_factory=list)
     artifacts: List[ArtifactReference] = field(default_factory=list)
     log_path: Optional[str] = None
     database_path: Optional[str] = None
@@ -103,6 +131,7 @@ class TaskSummary:
             "metrics": dict(sorted(self.metrics.items())),
             "warnings": [issue.to_dict() for issue in self.warnings],
             "failures": [issue.to_dict() for issue in self.failures],
+            "checks": [check.to_dict() for check in self.checks],
             "artifacts": [artifact.to_dict() for artifact in self.artifacts],
             "log_path": self.log_path,
             "database_path": self.database_path,
@@ -141,6 +170,8 @@ def render_human(summary: TaskSummary) -> str:
         lines.append("warning [%s]: %s" % (issue.code, issue.message))
     for issue in summary.failures:
         lines.append("failure [%s]: %s" % (issue.code, issue.message))
+    if summary.checks:
+        lines.extend(_render_checks(summary.checks))
     if summary.duration_seconds is not None:
         lines.append("elapsed: %.3fs" % summary.duration_seconds)
     if summary.log_path:
@@ -154,10 +185,62 @@ def render_human(summary: TaskSummary) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _format_observed(value: Any) -> str:
+    if value is None:
+        return "n/a"
+    if isinstance(value, float):
+        return "%.4g" % value
+    return str(value)
+
+
+def _render_checks(checks: List[QCCheck]) -> List[str]:
+    """Summarize QC: flagged checks one per line, the rest as counts."""
+    tally: Dict[str, int] = {}
+    for check in checks:
+        tally[check.status] = tally.get(check.status, 0) + 1
+    lines = ["qc: " + ", ".join(
+        "%s=%s" % (status, tally[status]) for status in QC_STATUSES if status in tally
+    )]
+    for check in checks:
+        if check.status not in {"warn", "fail"}:
+            continue
+        where = " (%s)" % check.item if check.item else ""
+        lines.append("qc %s [%s]%s: observed %s, %s %s" % (
+            check.status, check.name, where, _format_observed(check.observed),
+            check.status, (check.threshold or {}).get(check.status, "n/a"),
+        ) + ("; %s" % check.message if check.message else ""))
+    if tally.get("not_configured"):
+        lines.append(
+            "qc: %d check(s) have no threshold and only report their observed value; "
+            "see qc.json in the run directory." % tally["not_configured"]
+        )
+    return lines
+
+
+# Exit codes: 0 success, 1 failure, 2 usage error or partial success,
+# 3 completed with QC warnings.
+EXIT_OK = 0
+EXIT_FAILED = 1
+EXIT_PARTIAL = 2
+EXIT_WARNINGS = 3
+
+_OK_STATUSES = {
+    "success", "completed", "cached", "skipped", "submitted", "queued", "running",
+    "awaiting_collection", "pending", "collecting", "cancel_requested",
+}
+
+
+def status_exit_code(status: str) -> int:
+    """Map a contract or task state to CLI process semantics."""
+    if status in _OK_STATUSES:
+        return EXIT_OK
+    if status in {"partial_success", "warning"}:
+        return EXIT_PARTIAL
+    if status == "completed_with_warnings":
+        return EXIT_WARNINGS
+    return EXIT_FAILED
+
+
 def summary_exit_code(summary: TaskSummary) -> int:
     """Map contract states to CLI process semantics."""
-    if summary.status in {"success", "completed", "cached", "skipped", "submitted", "queued", "running", "awaiting_collection"}:
-        return 0
-    if summary.status in {"partial_success", "warning"}:
-        return 2
-    return 1
+    return status_exit_code(summary.status)

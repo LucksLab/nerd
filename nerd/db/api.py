@@ -490,7 +490,7 @@ def find_completed_task_by_signature(conn: sqlite3.Connection, label: str, outpu
         SELECT id, task_name, label, output_dir, cache_key, state, started_at, ended_at
         FROM core_tasks
         WHERE label = ? AND output_dir = ? AND ((? IS NULL AND cache_key IS NULL) OR cache_key = ?)
-          AND state = 'completed'
+          AND state IN ('completed', 'completed_with_warnings')
         ORDER BY started_at DESC
         LIMIT 1
         """

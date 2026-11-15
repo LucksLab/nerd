@@ -31,8 +31,8 @@ from nerd.utils.config import ConfigPathError, output_dir_for
 from nerd.utils.hashing import config_hash
 from nerd.utils.logging import get_logger, setup_logger
 from nerd.reporting.summary import (
-    ArtifactReference, TaskIssue, TaskSummary, render_human, render_json,
-    summary_exit_code,
+    ArtifactReference, QCCheck, TaskIssue, TaskSummary, render_human, render_json,
+    status_exit_code, summary_exit_code,
 )
 from nerd.exporting import (
     MUT_COUNT_COLUMNS,
@@ -200,7 +200,7 @@ def _next_actions(row) -> list[str]:
         actions.extend(["nerd task watch %s" % task_id, "nerd task cancel %s" % task_id])
     elif task_state == "awaiting_collection" or attempt_state == "scheduler_completed":
         actions.extend(["nerd task collect %s" % task_id, "nerd task wait %s --collect" % task_id])
-    elif task_state == "partial_success" or attempt_state in {
+    elif task_state in {"partial_success", "failed_qc"} or attempt_state in {
         "scheduler_failed", "submission_failed", "cancelled", "validation_failed"
     }:
         actions.append("nerd task retry %s" % task_id)
@@ -216,13 +216,33 @@ def _seconds_between(start, end) -> Optional[float]:
         return None
 
 
-def _scheduler_summary(row, database_path: Optional[str] = None) -> TaskSummary:
+def _row_checks(conn, row) -> List[QCCheck]:
+    """QC checks recorded in qc.json for a task (or each unit of a batch)."""
+    from nerd.qc import checks_from_payload, load_task_qc
+
+    if conn is None:
+        return []
+    children = _row_value(row, "children") or []
+    if not children:
+        return checks_from_payload(load_task_qc(conn, int(row["task_id"])))
+    checks: List[QCCheck] = []
+    for child in children:
+        unit = str(child.get("unit_label") or child.get("unit_key") or child["task_id"])
+        for check in checks_from_payload(load_task_qc(conn, int(child["task_id"]))):
+            check.item = "%s: %s" % (unit, check.item) if check.item else unit
+            checks.append(check)
+    return checks
+
+
+def _scheduler_summary(row, database_path: Optional[str] = None, conn=None) -> TaskSummary:
     attempt_state = str(row["scheduler_state"])
     task_state = str(row["task_state"])
     statuses = {
         "completed": "completed", "cached": "cached", "failed": "failed",
         "cancelled": "cancelled", "submitted": "submitted", "running": "running",
         "awaiting_collection": "awaiting_collection", "pending": "queued",
+        "completed_with_warnings": "completed_with_warnings", "failed_qc": "failed_qc",
+        "partial_success": "partial_success",
     }
     status = statuses.get(task_state, task_state)
     task_message = _row_value(row, "task_message")
@@ -265,12 +285,22 @@ def _scheduler_summary(row, database_path: Optional[str] = None) -> TaskSummary:
         ended_at=collected or finished, duration_seconds=_seconds_between(submitted, collected or finished),
         timings=timings,
         counts={"attempted": attempted,
-                "succeeded": int(parent_counts.get("completed", 1 if status == "completed" else 0)),
-                "failed": int(parent_counts.get("failed", 1 if status in {"failed", "cancelled"} else 0)),
+                "succeeded": (
+                    int(parent_counts.get("completed", 0))
+                    + int(parent_counts.get("completed_with_warnings", 0))
+                    if parent_counts else
+                    (1 if status in {"completed", "completed_with_warnings"} else 0)
+                ),
+                "failed": (
+                    sum(int(parent_counts.get(key, 0)) for key in ("failed", "failed_qc", "cancelled"))
+                    if parent_counts else
+                    (1 if status in {"failed", "cancelled", "failed_qc"} else 0)
+                ),
                 "skipped": 0},
         metrics=metrics,
         failures=([TaskIssue("scheduler_error", str(error))]
-                  if error and status in {"failed", "cancelled"} else []),
+                  if error and status in {"failed", "cancelled", "failed_qc"} else []),
+        checks=_row_checks(conn, row),
         artifacts=artifacts, log_path=_row_value(row, "log_path"),
         database_path=database_path, next_actions=_next_actions(row),
     )
@@ -278,6 +308,8 @@ def _scheduler_summary(row, database_path: Optional[str] = None) -> TaskSummary:
 
 _TASK_STATE_STYLES = {
     "completed": "green",
+    "completed_with_warnings": "yellow",
+    "failed_qc": "red",
     "cached": "green",
     "running": "cyan",
     "collecting": "cyan",
@@ -316,7 +348,27 @@ def _render_next_actions(console: Console, row) -> None:
         console.print("  [cyan]%s[/cyan]" % action)
 
 
-def _show_scheduler_row(row, *, detailed: bool = False, no_color: bool = False) -> None:
+def _render_checks(console: Console, checks: List[QCCheck]) -> None:
+    if not checks:
+        return
+    tally: dict = {}
+    for check in checks:
+        tally[check.status] = tally.get(check.status, 0) + 1
+    console.print()
+    console.print("[bold]QC[/bold] " + " · ".join(
+        "%s %s" % (tally[key], key.replace("_", " "))
+        for key in ("fail", "warn", "pass", "not_configured") if key in tally
+    ))
+    for check in checks:
+        if check.status in {"warn", "fail"}:
+            console.print("  %s [%s] %s: observed %s, threshold %s" % (
+                check.status, check.name, check.item or "run", check.observed,
+                (check.threshold or {}).get(check.status),
+            ), markup=False)
+
+
+def _show_scheduler_row(row, *, detailed: bool = False, no_color: bool = False,
+                        checks: Optional[List[QCCheck]] = None) -> None:
     """Render concise, terminal-width-aware task lifecycle output."""
     console = _task_console(no_color=no_color)
     console.print("[bold]Task %s[/bold] · %s" % (row["task_id"], row["task_name"]))
@@ -325,8 +377,8 @@ def _show_scheduler_row(row, *, detailed: bool = False, no_color: bool = False) 
     if _row_value(row, "is_parent", False):
         counts = _row_value(row, "counts", {}) or {}
         total = int(_row_value(row, "total_units", 0) or 0)
-        completed = int(counts.get("completed", 0))
-        failed = int(counts.get("failed", 0)) + int(counts.get("cancelled", 0))
+        completed = int(counts.get("completed", 0)) + int(counts.get("completed_with_warnings", 0))
+        failed = sum(int(counts.get(key, 0)) for key in ("failed", "failed_qc", "cancelled"))
 
         summary = _details_table()
         summary.add_row("[bold]Status[/bold]", _state_text(row["task_state"]))
@@ -347,6 +399,7 @@ def _show_scheduler_row(row, *, detailed: bool = False, no_color: bool = False) 
                 str(child.get("scheduler_id") or "-"),
             )
         console.print(children)
+        _render_checks(console, checks or [])
         if detailed:
             paths = _details_table()
             output_dir = _row_value(row, "output_dir")
@@ -378,6 +431,7 @@ def _show_scheduler_row(row, *, detailed: bool = False, no_color: bool = False) 
     if error and str(error).lower().replace("_", " ") != str(row["task_state"]).lower().replace("_", " "):
         summary.add_row("[bold]Message[/bold]", str(error))
     console.print(summary)
+    _render_checks(console, checks or [])
 
     if detailed:
         internals = _details_table()
@@ -562,20 +616,31 @@ def _open_existing(ctx, db: Optional[Path], project: Optional[Path], failure: st
 def _action_handler(
     ctx: typer.Context, task_id: int, db: Optional[Path], project: Optional[Path],
     action: Callable, failure: str, *, detailed: bool = False, json_output: bool = False,
+    status_exit: bool = False,
 ) -> None:
+    """Run a lifecycle action and render the task.
+
+    With ``status_exit`` the process exit code reports the task's status the
+    same way 'nerd run' does (0 ok, 1 failed, 2 partial, 3 QC warnings).
+    """
     if json_output:
         _set_json_logging(ctx)
     conn = _open_existing(ctx, db, project, failure)
+    code = 0
     try:
         row = action(conn, task_id)
+        db_path = str(Path(conn.execute("PRAGMA database_list").fetchone()[2]).resolve())
+        summary = _scheduler_summary(row, db_path, conn=conn)
         if json_output:
-            db_path = str(Path(conn.execute("PRAGMA database_list").fetchone()[2]).resolve())
-            _emit_summary(_scheduler_summary(row, db_path), True)
+            _emit_summary(summary, True)
         else:
             _show_scheduler_row(
                 row, detailed=detailed,
                 no_color=_invocation_context(ctx).get("no_color", False),
+                checks=summary.checks,
             )
+        if status_exit:
+            code = summary_exit_code(summary)
     except Exception as exc:
         if json_output:
             _emit_summary(_failure_summary("task_%s" % failure.lower(), exc,
@@ -585,6 +650,8 @@ def _action_handler(
         raise typer.Exit(code=1)
     finally:
         conn.close()
+    if code:
+        raise typer.Exit(code=code)
 
 
 def _logs_handler(
@@ -676,7 +743,7 @@ def task_show(
     """Reconcile and show task status and next actions."""
     from nerd.scheduler.service import reconcile
     _action_handler(ctx, task_id, db, project, reconcile, "Show", detailed=details,
-                    json_output=json_output)
+                    json_output=json_output, status_exit=True)
 
 
 @task_app.command("logs")
@@ -709,7 +776,7 @@ def task_wait(
         conn, task_id, collect=collect, poll_interval=poll_interval
     )
     _action_handler(ctx, task_id, db, project, action, "Wait", detailed=False,
-                    json_output=json_output)
+                    json_output=json_output, status_exit=True)
 
 
 @task_app.command("watch")
@@ -723,6 +790,8 @@ def task_watch(
 ):
     """Watch scheduler progress in the foreground without owning the remote jobs."""
     from nerd.scheduler.service import watch_task
+
+    from nerd.scheduler.service import TERMINAL_TASK_STATES as TERMINAL
 
     conn = _open_existing(ctx, db, project, "Watch")
     last_signature = None
@@ -739,9 +808,10 @@ def task_watch(
             return
         if last_signature is not None:
             typer.echo("")
+        checks = _row_checks(conn, row) if row["task_state"] in TERMINAL else None
         _show_scheduler_row(
             row, detailed=False,
-            no_color=_invocation_context(ctx).get("no_color", False),
+            no_color=_invocation_context(ctx).get("no_color", False), checks=checks,
         )
         last_signature = signature
 
@@ -759,10 +829,11 @@ def task_watch(
     finally:
         conn.close()
     counts = _row_value(row, "counts", {}) or {}
-    if row["task_state"] == "partial_success" or int(counts.get("failed", 0)) > 0:
-        raise typer.Exit(code=2)
-    if row["task_state"] in {"failed", "cancelled"}:
-        raise typer.Exit(code=1)
+    code = status_exit_code(str(row["task_state"]))
+    if code == 0 and int(counts.get("failed", 0)) > 0:
+        code = 2
+    if code:
+        raise typer.Exit(code=code)
 
 
 def _lifecycle_command(name: str, action_name: str, help_text: str):
@@ -775,7 +846,7 @@ def _lifecycle_command(name: str, action_name: str, help_text: str):
     ):
         from nerd.scheduler import service
         _action_handler(ctx, task_id, db, project, getattr(service, action_name), name.title(),
-                        json_output=json_output)
+                        json_output=json_output, status_exit=(name == "collect"))
 
     command.__name__ = "task_%s" % name
     command.__doc__ = help_text

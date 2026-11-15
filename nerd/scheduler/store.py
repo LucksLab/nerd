@@ -9,15 +9,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from nerd.db import api as db_api
-from .models import AttemptState, JobHandle, JobSpec, JobStatus, TaskState
+from .models import (
+    DONE_TASK_STATES, FAILED_TASK_STATES, FINISHED_TASK_STATES,
+    AttemptState, JobHandle, JobSpec, JobStatus, TaskState,
+)
 
 
-TERMINAL_TASK_STATES = {
-    TaskState.COMPLETED.value,
-    TaskState.PARTIAL_SUCCESS.value,
-    TaskState.FAILED.value,
-    TaskState.CANCELLED.value,
-}
+TERMINAL_TASK_STATES = set(FINISHED_TASK_STATES)
 
 
 def _now() -> str:
@@ -216,7 +214,7 @@ def synchronous_task_row(conn: sqlite3.Connection, task_id: int) -> Dict[str, An
         "WHERE task_id=? ORDER BY try_index DESC LIMIT 1",
         (task_id,),
     ).fetchone()
-    failed = task["state"] in {"failed", "cancelled"}
+    failed = task["state"] in {"failed", "cancelled", "failed_qc"}
     return {
         "scheduler_attempt_id": None,
         "attempt_id": attempt[0] if attempt else None,
@@ -298,19 +296,19 @@ def rollup_parent(conn: sqlite3.Connection, parent_id: int) -> sqlite3.Row:
     if not children:
         return task_record(conn, parent_id)
     states = [str(row[0]) for row in children]
-    terminal = {
-        TaskState.COMPLETED.value, TaskState.PARTIAL_SUCCESS.value,
-        TaskState.FAILED.value, TaskState.CANCELLED.value,
-    }
-    successes = sum(state == TaskState.COMPLETED.value for state in states)
-    failures = sum(state in {TaskState.FAILED.value, TaskState.CANCELLED.value} for state in states)
+    terminal = FINISHED_TASK_STATES
+    successes = sum(state in DONE_TASK_STATES for state in states)
+    failures = sum(state in FAILED_TASK_STATES for state in states)
     if all(state == TaskState.COMPLETED.value for state in states):
         state = TaskState.COMPLETED
     elif all(item in terminal for item in states):
-        if successes and failures:
+        if failures == len(states):
+            qc_only = all(item == TaskState.FAILED_QC.value for item in states)
+            state = TaskState.FAILED_QC if qc_only else TaskState.FAILED
+        elif failures or TaskState.PARTIAL_SUCCESS.value in states:
             state = TaskState.PARTIAL_SUCCESS
-        elif failures == len(states):
-            state = TaskState.FAILED
+        elif TaskState.COMPLETED_WITH_WARNINGS.value in states:
+            state = TaskState.COMPLETED_WITH_WARNINGS
         else:
             state = TaskState.COMPLETED
     elif any(item in {TaskState.RUNNING.value, TaskState.COLLECTING.value} for item in states):
@@ -360,7 +358,7 @@ def task_overview(conn: sqlite3.Connection, task_id: int) -> Dict[str, Any]:
         "executor_type": first.get("executor_type"),
         "scheduler_id": None,
         "exit_code": None,
-        "error": task["message"] if task["state"] in {"failed", "partial_success"} else None,
+        "error": task["message"] if task["state"] in {"failed", "partial_success", "failed_qc"} else None,
         "submitted_at": task["started_at"],
         "scheduler_started_at": None,
         "scheduler_finished_at": None,
@@ -410,8 +408,8 @@ def list_tasks(
         SELECT t.id, t.task_name, t.label, t.state, t.backend, t.started_at, t.ended_at,
                a.try_index, sa.executor_profile, sa.scheduler_id, sa.state AS attempt_state,
                (SELECT COUNT(*) FROM core_tasks c WHERE c.parent_task_id=t.id) AS total_units,
-               (SELECT COUNT(*) FROM core_tasks c WHERE c.parent_task_id=t.id AND c.state='completed') AS completed_units,
-               (SELECT COUNT(*) FROM core_tasks c WHERE c.parent_task_id=t.id AND c.state='failed') AS failed_units
+               (SELECT COUNT(*) FROM core_tasks c WHERE c.parent_task_id=t.id AND c.state IN ('completed', 'completed_with_warnings')) AS completed_units,
+               (SELECT COUNT(*) FROM core_tasks c WHERE c.parent_task_id=t.id AND c.state IN ('failed', 'failed_qc')) AS failed_units
         FROM core_tasks t
         LEFT JOIN core_task_attempts a ON a.id=(
             SELECT a2.id FROM core_task_attempts a2 WHERE a2.task_id=t.id
