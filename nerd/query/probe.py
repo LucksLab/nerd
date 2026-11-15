@@ -17,7 +17,7 @@ from nerd.db.views import probe_site_fits_sql
 
 # core_tasks.state values that count as a finished task when recovering fits
 # that predate task provenance.
-COMPLETED_TASK_STATES = ("completed",)
+COMPLETED_TASK_STATES = ("completed", "completed_with_warnings")
 
 ROUND_COLUMNS = ["best_fit_kind", "best_round", "reached_constrained", "round_note"]
 
