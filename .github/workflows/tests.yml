@@ -1,0 +1,37 @@
+name: Tests
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-latest runs /bin/sh as dash, which catches bash-only shell
+        # commands (for example `set -o pipefail`) that pass on macOS.
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.10", "3.12"]
+    steps:
+      # Org policy may restrict third-party actions (see the note in
+      # shapemapper2-container-poc.yml). deploy_docs.yml already uses actions/*,
+      # so these should be allowed. If they are blocked, replace actions/checkout
+      # with the manual `git init` / `git fetch` checkout used in that workflow.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install nerd with dev extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Run tests
+        run: python -m pytest -q
