@@ -1269,7 +1269,7 @@ def config_show(
             typer.echo("plugin: %s" % (payload["plugin"] or "-"))
             typer.echo("engine: %s" % (payload["engine"] or "-"))
             typer.echo("resolved_input_paths:")
-            typer.echo(yaml.safe_dump(payload["resolved_input_paths"], sort_keys=True), nl=False)
+            typer.echo(yaml.safe_dump(payload["resolved_input_paths"], sort_keys=False), nl=False)
             typer.echo("configured_values:")
             typer.echo(yaml.safe_dump(payload["configured"], sort_keys=False), nl=False)
             typer.echo("inherited_defaults:")
