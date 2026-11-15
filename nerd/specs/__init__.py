@@ -125,9 +125,14 @@ def workflow_schema(workflow: str) -> Dict[str, Any]:
     if renamed:
         schema["x-nerd-renamed"] = renamed
     if spec.engine is not None:
+        embedded = {}
+        for name in engine_specs(spec.engine.family):
+            engine = engine_schema(name)
+            # Hoist nested definitions so every "#/$defs/..." resolves from the root.
+            schema.setdefault("$defs", {}).update(engine.pop("$defs", {}))
+            embedded[name] = engine
         schema["x-nerd-engine"] = {
-            "key": spec.engine.key, "options_key": spec.engine.options_key,
-            "engines": {name: engine_schema(name) for name in engine_specs(spec.engine.family)},
+            "key": spec.engine.key, "options_key": spec.engine.options_key, "engines": embedded,
         }
     return schema
 

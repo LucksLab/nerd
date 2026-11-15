@@ -16,13 +16,14 @@ from nerd.utils.logging import get_logger
 from nerd.utils.paths import make_run_dir, update_latest_symlink, get_command_log_path
 from nerd.utils.hashing import cache_key, config_hash
 from nerd import qc
+from nerd.errors import SelectionError
 from nerd.utils.io import tail_lines
 from nerd.db import api as db_api
 from nerd.pipeline.runners.local import LocalRunner
 from nerd.reporting.summary import ArtifactReference, TaskIssue, TaskSummary
 
 
-class NoWorkPerformedError(ValueError):
+class NoWorkPerformedError(SelectionError):
     """A workflow finished without attempting a single item."""
 
 
