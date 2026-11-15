@@ -33,7 +33,7 @@ def test_info_json_on_project_database(cli_runner, tmp_path):
     assert result.exit_code == 0, result.output
     info = json.loads(result.stdout)
     assert set(info) == KEYS
-    assert info["schema_version"] == LATEST_VERSION == 2
+    assert info["schema_version"] == LATEST_VERSION == 3
     assert info["needs_migration"] is False
     assert info["project_id"] == "EKC.07.00.002"
     assert info["owner"] is None

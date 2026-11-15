@@ -187,6 +187,10 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "valtype": ("Value type fitted.", None, None),
         "model": ("Fit model.", None, None),
         "created_at": _CREATED,
+        "is_best": (
+            "1 on the fit readers use for the site: newest task, then constrained > global > "
+            "free, then newest run, among runs with a finite kobs.", None, _BOOL,
+        ),
     },
     "probe_tc_fit_params": {
         "id": _ID,

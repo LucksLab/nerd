@@ -1097,6 +1097,70 @@ def record_probe_tc_fit_params(
         log.exception("Failed to insert probe_tc_fit_params for run_id=%s: %s", fit_run_id, e)
 
 
+def update_probe_tc_best(
+    conn: sqlite3.Connection,
+    rg_id: Optional[int],
+    *,
+    task_id: Optional[int] = None,
+    rounds: Optional[Iterable[Any]] = None,
+) -> None:
+    """
+    Recompute ``probe_tc_fit_runs.is_best`` for every site of a reaction group.
+
+    The rule is in :mod:`nerd.db.best_fit`. Call this once after a
+    probe_timecourse task has written its fits for the group.
+
+    ``rounds`` (objects with ``round_id``, ``status`` and ``notes``) are the
+    task's round results. A round that stored no group-level row, such as a
+    skipped constrained round, gets one holding just its ``status`` and
+    ``note``, so ``v_probe_site_rates.round_note`` can say why the best fit
+    stopped before it.
+    """
+    if rg_id is None:
+        return
+    from nerd.db import best_fit
+
+    status_rows: List[tuple] = []
+    for round_result in rounds or ():
+        round_id = getattr(round_result, "round_id", None)
+        if not round_id:
+            continue
+        exists = conn.execute(
+            "SELECT 1 FROM probe_tc_fit_runs WHERE rg_id = ? AND nt_id IS NULL "
+            "AND task_id IS ? AND fit_kind = ? LIMIT 1",
+            (int(rg_id), task_id, str(round_id)),
+        ).fetchone()
+        if exists is None:
+            status_rows.append((
+                str(round_id),
+                getattr(round_result, "status", None),
+                getattr(round_result, "notes", None),
+            ))
+
+    def _op() -> None:
+        with conn:
+            for round_id, status, note in status_rows:
+                cursor = conn.execute(
+                    "INSERT INTO probe_tc_fit_runs (fit_kind, task_id, rg_id, nt_id) "
+                    "VALUES (?, ?, ?, NULL)",
+                    (round_id, task_id, int(rg_id)),
+                )
+                params = [("status", None if status is None else str(status))]
+                if note not in (None, ""):
+                    params.append(("note", str(note)))
+                conn.executemany(
+                    "INSERT INTO probe_tc_fit_params (fit_run_id, param_name, param_text) "
+                    "VALUES (?, ?, ?)",
+                    [(cursor.lastrowid, name, value) for name, value in params],
+                )
+            conn.execute(best_fit.recompute_sql("rg_id = ?"), (int(rg_id),))
+
+    try:
+        _run_with_retry(conn, _op, "update_probe_tc_best")
+    except sqlite3.Error as e:
+        log.exception("Failed to update probe_tc_fit_runs.is_best for rg_id=%s: %s", rg_id, e)
+
+
 def delete_tempgrad_fit_runs(
     conn: sqlite3.Connection,
     *,

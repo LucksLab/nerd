@@ -1047,6 +1047,8 @@ class ProbeTimecourseTask(Task):
                 entries.extend(_entries_from_mapping(per_nt.diagnostics, prefix="diag:"))
                 db_api.record_probe_tc_fit_params(conn, fit_run_id=fit_run_id, entries=entries)
 
+        db_api.update_probe_tc_best(conn, rg_id, task_id=task_id, rounds=result.rounds)
+
 
 def _entries_from_mapping(data: Mapping[str, Any], *, prefix: str = "") -> List[Dict[str, Any]]:
     entries: List[Dict[str, Any]] = []

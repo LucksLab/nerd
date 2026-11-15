@@ -11,21 +11,24 @@
   ``.nerd/project.toml`` whose database this is. The project file has a single
   name, so both keys hold it.
 * ``owner``: the project owner when the project file provides one, else NULL.
-* ``derived_fingerprint``: hash of the views and dictionaries in code, so an
-  unchanged database is not rewritten on every open.
+* ``derived_fingerprint``: hash of the views, best-fit triggers and
+  dictionaries in code, so an unchanged database is not rewritten on every
+  open.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from nerd.db import dictionary
-from nerd.db.schema import VIEW_DEFINITIONS
+from nerd.db import best_fit, dictionary
+from nerd.db.schema import DROPPED_VIEWS, TRIGGER_DEFINITIONS, VIEW_DEFINITIONS
+from nerd.db.views import VIEW_DICTIONARY
 from nerd.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -41,10 +44,21 @@ def nerd_version() -> str:
 
 def derived_fingerprint() -> str:
     digest = hashlib.sha256(dictionary.fingerprint().encode("utf-8"))
-    for name, sql in VIEW_DEFINITIONS:
+    for name, sql in list(VIEW_DEFINITIONS) + list(TRIGGER_DEFINITIONS):
         digest.update(name.encode("utf-8"))
         digest.update(sql.encode("utf-8"))
+    digest.update(json.dumps(list(DROPPED_VIEWS)).encode("utf-8"))
+    digest.update(json.dumps(list(view_dictionary_rows()), ensure_ascii=False).encode("utf-8"))
+    for part in best_fit.fingerprint_parts():
+        digest.update(part.encode("utf-8"))
     return digest.hexdigest()
+
+
+def view_dictionary_rows():
+    """``meta_dictionary`` rows for the view columns."""
+    for view, columns in VIEW_DICTIONARY.items():
+        for column, (meaning, units) in columns.items():
+            yield view, column, meaning, units, None
 
 
 def database_file(conn: sqlite3.Connection) -> Optional[Path]:
@@ -133,16 +147,27 @@ def _insert_missing(conn: sqlite3.Connection, key: str, value: Optional[str]) ->
 
 
 def refresh(conn: sqlite3.Connection, project: Optional[Any], schema_version: int) -> None:
-    """Rewrite views, dictionaries and ``nerd_meta`` inside the caller's transaction."""
+    """Rewrite derived objects and ``nerd_meta`` inside the caller's transaction.
+
+    Derived objects are the views (old names in ``DROPPED_VIEWS`` are removed),
+    the best-fit triggers, the stored ``is_best`` flags (recomputed in case the
+    rule changed) and the two dictionary tables.
+    """
+    for view_name in DROPPED_VIEWS:
+        conn.execute("DROP VIEW IF EXISTS %s" % view_name)
     for view_name, view_sql in VIEW_DEFINITIONS:
         conn.execute("DROP VIEW IF EXISTS %s" % view_name)
         conn.execute(view_sql)
+    for trigger_name, trigger_sql in TRIGGER_DEFINITIONS:
+        conn.execute("DROP TRIGGER IF EXISTS %s" % trigger_name)
+        conn.execute(trigger_sql)
+    conn.execute(best_fit.recompute_sql())
 
     conn.execute("DELETE FROM meta_dictionary")
     conn.executemany(
         "INSERT INTO meta_dictionary (table_name, column_name, meaning, units, allowed_values) "
         "VALUES (?, ?, ?, ?, ?)",
-        list(dictionary.table_rows()),
+        list(dictionary.table_rows()) + list(view_dictionary_rows()),
     )
     conn.execute("DELETE FROM meta_param_dictionary")
     conn.executemany(

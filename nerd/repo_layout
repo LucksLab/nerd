@@ -12,7 +12,7 @@ nerd/
 │  │  ├─ __init__.py
 │  │  ├─ schema.py                 # your science tables + (tasks, task_attempts, artifacts)
 │  │  ├─ api.py                    # tiny DB helper: begin_task/attempt/finish, inserts/queries
-│  │  └─ views.sql                 # optional: v_*_latest and convenience views
+│  │  └─ views.py                  # canonical v_* read views
 │  │
 │  ├─ pipeline/
 │  │  ├─ __init__.py

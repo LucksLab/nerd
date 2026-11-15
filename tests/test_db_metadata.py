@@ -93,11 +93,12 @@ def test_database_outside_its_project_is_not_attributed(tmp_path):
 
 
 def test_every_column_is_in_the_dictionary(tmp_path):
+    """Every table and view column has a meta_dictionary row, and nothing else does."""
     conn = _fresh(tmp_path)
     tables = [
         row[0]
         for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'"
         )
     ]
     documented = {
@@ -180,8 +181,8 @@ def test_legacy_upgrade_fills_metadata(tmp_path):
     target = tmp_path / "nerd.sqlite"
     shutil.copy(LEGACY_FIXTURE, target)
     conn = db_api.connect(target)
-    assert db_api.init_schema(conn) == [1, 2]
+    assert db_api.init_schema(conn) == [1, 2, 3]
     meta = _meta(conn)
-    assert meta["schema_version"] == "2"
+    assert meta["schema_version"] == "3"
     assert conn.execute("SELECT COUNT(*) FROM meta_param_dictionary").fetchone()[0] > 0
     conn.close()
