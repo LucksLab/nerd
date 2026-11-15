@@ -16,6 +16,7 @@ from nerd.db import api as db_api
 from nerd.pipeline.plugins.timecourse import (
     NucleotideSeries,
     TimecourseRequest,
+    TimecourseResult,
     available_timecourse_engines,
     load_timecourse_engine,
     ROUND_CONSTRAINED,

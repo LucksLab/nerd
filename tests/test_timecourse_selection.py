@@ -65,3 +65,36 @@ def test_unknown_group_fails(ctx):
     inputs, _ = task.prepare({'probe_timecourse': {'reaction_groups': ['typo']}})
     with pytest.raises(ValueError, match='not found'):
         task._resolve_groups(ctx, inputs)
+
+
+def test_rounds_filter_drops_unrequested_rounds(tmp_path, monkeypatch):
+    """Filtering out a round rebuilds the TimecourseResult (was a NameError)."""
+    from nerd.pipeline.plugins.timecourse import NucleotideSeries, RoundResult, TimecourseResult
+    from nerd.pipeline.tasks import timecourse as tc_module
+
+    class FakeEngine:
+        def run(self, request):
+            return TimecourseResult(
+                engine='fake', engine_version='1',
+                rounds=(RoundResult('round1_free', 'completed'),
+                        RoundResult('round2_global', 'completed')),
+            )
+
+    task = ProbeTimecourseTask()
+    persisted = []
+    monkeypatch.setattr(tc_module, 'load_timecourse_engine', lambda name, **kw: FakeEngine())
+    monkeypatch.setattr(task, '_resolve_groups', lambda ctx, inputs: [1])
+    monkeypatch.setattr(task, '_ensure_outlier_column', lambda conn: None)
+    monkeypatch.setattr(task, '_apply_outlier_flags', lambda *a, **k: {
+        'applied': 0, 'rg_ids': [], 'missing': [], 'rg_counts': {}, 'rg_specs': {},
+    })
+    series = NucleotideSeries(nt_id=1, timepoints=[0, 1], fmod_values=[0, 1])
+    monkeypatch.setattr(task, '_load_rg_dataset', lambda *a, **k: ([series], {}))
+    monkeypatch.setattr(task, '_write_result_artifact', lambda *a, **k: None)
+    monkeypatch.setattr(task, '_persist_result', lambda conn, result, **k: persisted.append(result))
+
+    inputs = {'engine': 'fake', 'rounds': ['round1_free'], 'rg_ids': [1]}
+    summary = task.consume_outputs(SimpleNamespace(db=None), inputs, {}, tmp_path, task_id=7)
+
+    assert [r.round_id for r in persisted[0].rounds] == ['round1_free']
+    assert summary['counts']['rounds_succeeded'] == 1
