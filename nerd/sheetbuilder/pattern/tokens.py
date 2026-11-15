@@ -109,8 +109,16 @@ class TokenRegistry:
             tokens[str(name)] = TokenSpec(name=str(name), **cfg)
         return cls(tokens)
 
-    def save(self, path: Optional[Path] = None) -> None:
-        path = Path(path) if path else DEFAULT_TOKENS_PATH
+    def save(self, path: Path) -> None:
+        """Write the registry to ``path``.
+
+        The path is required: the packaged ``default_tokens.yaml`` is never a
+        silent default, so saving cannot overwrite the installed vocabulary
+        by accident.
+        """
+        if not path:
+            raise ValueError("TokenRegistry.save() needs a destination path.")
+        path = Path(path)
         payload = {
             "tokens": {
                 name: {k: v for k, v in asdict(spec).items()

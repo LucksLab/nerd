@@ -94,7 +94,8 @@ def resolve_config(
     executor: Optional[str] = None,
 ) -> Tuple[LoadedConfig, Optional[ProjectConfig]]:
     """Merge project defaults -> source-relative YAML -> explicit executor."""
-    source = load_config(path)
+    # T6: `nerd run create SHEET.csv` passes a config built in memory.
+    source = path if isinstance(path, LoadedConfig) else load_config(path)
     forbidden = set(source) & {"project", "project_id", "project_name"}
     if forbidden:
         raise ConfigValidationError(
@@ -325,6 +326,10 @@ def _validate_input_paths(cfg: Mapping[str, Any], workflow: str) -> None:
             raise ConfigValidationError(
                 "Input %s: %s" % (location, missing_path_message(path, "path"))
             )
+    # --- T6: load every sheet the config names and check its rows and
+    # references, not only that the file exists (raises ConfigValidationError).
+    from nerd.samples import check_config_sheets
+    check_config_sheets(cfg, workflow)
 
 
 # Keys that name something nerd creates or a label, not an input to check.

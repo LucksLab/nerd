@@ -143,6 +143,10 @@ def test_config_show_resolved_lists_yaml_sheet_and_trace_paths(cli_runner, tmp_p
         "reaction_time,probe,probe_concentration,rt_protocol,treated,buffer,construct,done_by\n"
         "s1,../../fastq,a.fq,b.fq,rg,25,1,30,dms,0.01,MRT,1,buf,wt,EKC\n"
     )
+    # config validation now checks the sheet's rows, so its FASTQs must exist.
+    (tmp_path / "fastq").mkdir()
+    for name in ("a.fq", "b.fq"):
+        (tmp_path / "fastq" / name).write_text("")
     create = configs / "create.yaml"
     create.write_text("run:\n  label: x\ncreate:\n  samples: to_import/samples.csv\n")
     nmr = configs / "nmr.yaml"

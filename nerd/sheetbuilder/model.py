@@ -26,9 +26,10 @@ SAMPLE_COLUMNS: List[str] = [
 ]
 
 # Columns create.py refuses to ingest when empty. Note sequencing_run_name
-# is NOT among them -- it is empty in all 1131 rows of the demo sheet.
+# is NOT among them -- it is empty in all 1131 rows of the demo sheet -- and
+# neither is fq_source, which create defaults to "local" when blank.
 REQUIRED_COLUMNS: List[str] = [
-    "sample_name", "fq_source", "fq_dir", "r1_file", "r2_file", "reaction_group",
+    "sample_name", "fq_dir", "r1_file", "r2_file", "reaction_group",
     "temperature", "replicate", "reaction_time", "probe",
     "probe_concentration", "RT", "treated", "buffer", "construct", "done_by",
 ]

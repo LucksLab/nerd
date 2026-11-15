@@ -34,6 +34,7 @@ from nerd.sheetbuilder.groups import (
 from nerd.sheetbuilder.model import ENTITY_COLUMNS, SAMPLE_COLUMNS, MANUAL
 from nerd.sheetbuilder.pattern import TokenSpec, compile_pattern, parse_name
 from nerd.sheetbuilder.pattern.compile import PatternError
+from nerd.sheetbuilder.pattern.tokens import DEFAULT_TOKENS_PATH
 from nerd.sheetbuilder.session import Session
 from nerd.sheetbuilder.validate import validate
 from nerd.fastq_sources import (
@@ -305,7 +306,7 @@ def upsert_token(req: TokenUpsert) -> Dict[str, Any]:
     if req.maps_to and req.maps_to not in SAMPLE_COLUMNS:
         raise HTTPException(400, "maps_to must be one of the sheet columns.")
     session.registry.register(TokenSpec(**req.dict()))
-    session.registry.save()
+    session.registry.save(DEFAULT_TOKENS_PATH)
     return {"ok": True}
 
 
@@ -313,7 +314,7 @@ def upsert_token(req: TokenUpsert) -> Dict[str, Any]:
 def delete_token(name: str) -> Dict[str, Any]:
     if not session.registry.remove(name):
         raise HTTPException(404, "No token named %r." % name)
-    session.registry.save()
+    session.registry.save(DEFAULT_TOKENS_PATH)
     return {"ok": True}
 
 

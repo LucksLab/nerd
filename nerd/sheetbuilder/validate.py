@@ -57,7 +57,20 @@ def validate(
     project_dir: Optional[str] = None,
     check_files: bool = True,
     executors: Optional[Dict[str, Any]] = None,
+    sheet_path: Optional[str] = None,
+    reference_severity: Optional[str] = ERROR,
 ) -> Dict[str, Any]:
+    """Check a sheet the way create.py would, collecting every issue.
+
+    ``sheet_path`` is the file the sheet was read from (``nerd samples
+    check``): a relative ``fq_dir`` then resolves against that file, as
+    create resolves it. Without it, ``fq_dir`` resolves against the sheet the
+    web UI exports (``project_dir/configs/to_import/``).
+
+    ``reference_severity`` is the severity of a construct, buffer or
+    sequencing run that the catalog cannot resolve (``None`` skips the
+    check), for callers that know another config may create it first.
+    """
     issues: List[Issue] = []
 
     if not sheet.rows:
@@ -107,13 +120,13 @@ def validate(
     # --- entity references (bulk, one index per column) ---
     for column, entity_type in ENTITY_COLUMNS.items():
         values = sheet.distinct(column)
-        if not values:
+        if not values or reference_severity is None:
             continue
         statuses = catalog.resolve_many(entity_type, values)
         missing = [v for v, status in statuses.items() if status == "missing"]
         for value in missing:
             issues.append(Issue(
-                ERROR, "unresolved_entity",
+                reference_severity, "unresolved_entity",
                 "No %s named %r exists yet -- create it." % (entity_type.replace("_", " "), value),
                 column=column, value=value,
             ))
@@ -142,17 +155,24 @@ def validate(
             if source != LOCAL:
                 unverified += 1
                 continue
-            # A relative fq_dir resolves against the sample sheet export
-            # writes (configs/to_import/probing_samples.csv), as create does.
+            # A relative fq_dir resolves against the sheet it is written in,
+            # as create does: the sheet that was read, or else the one
+            # export writes (configs/to_import/probing_samples.csv).
             base = Path(fq_dir).expanduser()
-            if not base.is_absolute() and project_dir:
-                base = (Path(project_dir) / SAMPLES_SHEET).parent / base
+            if sheet_path:
+                anchor: Any = Path(sheet_path)
+            elif project_dir:
+                anchor = Path(project_dir) / SAMPLES_SHEET
+            else:
+                anchor = None
+            if not base.is_absolute() and anchor is not None:
+                base = anchor.parent / base
             base = base.resolve()
             if not base.is_dir():
                 issues.append(Issue(
                     ERROR, "missing_fq_dir",
                     "fq_dir '%s' resolves to %s (relative to %s), which does not exist."
-                    % (fq_dir, base, SAMPLES_SHEET),
+                    % (fq_dir, base, anchor if sheet_path else SAMPLES_SHEET),
                     row_uid=row.uid, column="fq_dir", value=fq_dir,
                 ))
                 continue
