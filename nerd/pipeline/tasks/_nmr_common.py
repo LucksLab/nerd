@@ -13,7 +13,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from nerd.db import api as db_api
 from nerd.pipeline.plugins.nmr_fit_kinetics import FitRequest, FitResult, load_nmr_fit_plugin
-from nerd.utils.config import ResolvedPath, require_file, resolve_relative
+from nerd.utils.config import require_file, resolve_relative
 from nerd.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -188,8 +188,7 @@ def resolve_trace_path(path_value: str, *, what: str = "Trace file", origin: Opt
     absolute result, so fits read absolute paths from the database. A relative
     path in the database predates that rule and must be re-registered.
     """
-    if not Path(str(path_value)).expanduser().is_absolute() and origin is None \
-            and not isinstance(path_value, ResolvedPath):
+    if origin is None and not Path(str(path_value)).expanduser().is_absolute():
         raise FileNotFoundError(
             "%s is the relative path '%s'. nmr_create now stores absolute trace paths; "
             "re-run nmr_create with trace paths written relative to its config file."

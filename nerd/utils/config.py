@@ -10,7 +10,7 @@ sheet. There is no other base (no cwd, no output directory, no search roots).
 from copy import deepcopy
 import yaml
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, Optional, Union
 
 
 class ConfigPathError(ValueError):
