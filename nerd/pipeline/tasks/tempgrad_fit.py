@@ -454,7 +454,7 @@ class TempgradFitTask(Task):
             if not seed_fit_name:
                 seed_fit_name = None
 
-        fit_kind = str(filters.get("fit_kind") or "round3_constrained").strip()
+        fit_kind = str(filters.get("fit_kind") or "best").strip()
 
         min_points = int(filters.get("min_points") or options.get("min_points") or 3)
 
@@ -488,8 +488,10 @@ class TempgradFitTask(Task):
         temperature_min = filters.get("temperature_min") or filters.get("temperature_ge")
         temperature_max = filters.get("temperature_max") or filters.get("temperature_le")
 
-        where: List[str] = ["r.fit_kind = ?"]
-        params: List[Any] = [fit_kind]
+        # "best" reads the stored best fit per site (probe_tc_fit_runs.is_best);
+        # any other value selects that fit round explicitly.
+        where: List[str] = ["r.is_best = 1"] if fit_kind == "best" else ["r.fit_kind = ?"]
+        params: List[Any] = [] if fit_kind == "best" else [fit_kind]
 
         if construct_ids:
             placeholders = ",".join("?" for _ in construct_ids)
@@ -880,7 +882,7 @@ class TempgradFitTask(Task):
         outlier_summary = self._summarize_outliers(outlier_rg_ids, outlier_nt_ids, outlier_pairs)
         fit_name = str(inputs.get("fit_name") or "").strip() or None
 
-        fit_kind = str(filters.get("fit_kind") or "round3_constrained").strip()
+        fit_kind = str(filters.get("fit_kind") or "best").strip()
         weighted = bool(options.get("weighted", False))
 
         threshold = (
@@ -936,8 +938,10 @@ class TempgradFitTask(Task):
         temperature_min = filters.get("temperature_min") or filters.get("temperature_ge")
         temperature_max = filters.get("temperature_max") or filters.get("temperature_le")
 
-        where: List[str] = ["r.fit_kind = ?"]
-        params: List[Any] = [fit_kind]
+        # "best" reads the stored best fit per site (probe_tc_fit_runs.is_best);
+        # any other value selects that fit round explicitly.
+        where: List[str] = ["r.is_best = 1"] if fit_kind == "best" else ["r.fit_kind = ?"]
+        params: List[Any] = [] if fit_kind == "best" else [fit_kind]
 
         if construct_ids:
             placeholders = ",".join("?" for _ in construct_ids)
