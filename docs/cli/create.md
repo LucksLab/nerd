@@ -29,7 +29,7 @@ create:
 ```
 
 - **`run` block** – standard NERD metadata (label, output directory, execution backend, resources).
-- **`create` block** – describes what to import. Values can be inline objects _or_ CSV filenames relative to the config (or resolved via `search_roots`).
+- **`create` block** – describes what to import. Values can be inline objects _or_ CSV filenames relative to the config. Paths inside a sheet (`fq_dir`, `nt_info`) are relative to the sheet.
 
 ### CSV Mode
 
@@ -85,7 +85,7 @@ If you omit constructs or buffers in the sheet, you may supply defaults in the Y
 The task writes two log files in the run directory:
 
 - `created_objects.json`
-- `created_objects.log`
+- `created_objects.json` (and a human-readable `created_objects.log`)
 
 Both summarize how many buffers, constructs, sequencing runs, and samples were created or updated. Use them to confirm the import before running downstream tasks.
 

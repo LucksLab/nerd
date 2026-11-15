@@ -107,33 +107,49 @@ run:
 Project-level output and executor defaults belong in `.nerd/project.toml`.
 Add a task-specific block (e.g., `create`, `mut_count`, `probe_timecourse`) to
 declare inputs and engine options, and NERD handles staging, logging, and
-database updates. Existing configs with explicit `run.output_dir`, `--db`, or
-legacy executor settings remain supported.
+database updates.
+
+**One path rule:** a relative path resolves against the directory of the file
+it is written in. A path in a YAML config is relative to that config; a path
+inside a CSV sheet (`fq_dir`, `nt_info`) is relative to that sheet. The working
+directory never matters, and the database stores the resolved absolute paths.
+`nerd config show CONFIG --resolved` lists every path as nerd resolved it.
+
+`nerd run` uses the project that contains the config (or, failing that, the
+project around the working directory). Outside a project it refuses to run
+unless you pass `--db PATH`; `nerd config validate` and `nerd config show`
+work anywhere.
 
 ---
 
 ## Quick Start Workflow
 
-1. **Initialize the project**
+The repository ships a small demo project in `demo_folder/`. Copy it and run
+every command from inside the copy; each path below is relative to it.
+
+1. **Copy the demo project**
 
    ```bash
-   nerd init EKC.07.00.000
-   cd EKC.07.00.000
+   nerd demo nerd-demo
+   cd nerd-demo
    ```
 
-   From any nested directory, NERD finds the nearest `.nerd/project.toml`.
+   `nerd demo` copies `demo_folder/` from your nerd checkout (it needs the
+   editable install above). The copy is a NERD project: `.nerd/project.toml`
+   puts the database in `.nerd/nerd.sqlite` and outputs in `outputs/`.
 
 2. **Register samples and metadata**
 
    Sequence-probing and NMR inputs are declared via YAML configs. Each run logs to SQLite and creates a reproducible record of constructs, buffers, and raw inputs.
 
    ```bash
-   # chemical probing samples
-   nerd run create demo_folder/01_create_samples/configs/create_meta.yaml
+   # constructs, buffers and sequencing runs, then the probing samples
+   nerd run create 01_create_samples/configs/create_meta.yaml
+   nerd run create 01_create_samples/configs/create_probing_samples.yaml
 
-   # NMR samples (adduction & degradation)
-   nerd run create demo_folder/01_create_samples/configs/create_nmr_add_samples.yaml
-   nerd run create demo_folder/01_create_samples/configs/create_nmr_deg_samples.yaml
+   # NMR reactions and their traces (degradation & adduction)
+   nerd run nmr_create 01_create_samples/configs/create_nmr_deg_samples.yaml
+   nerd run nmr_create 01_create_samples/configs/create_nmr_add_samples.yaml
    ```
 
 3. **Fit independent kinetic measurements (NMR)**
@@ -141,39 +157,49 @@ legacy executor settings remain supported.
    Estimate degradation and adduction rate constants, then perform Arrhenius fits across temperatures:
 
    ```bash
-   nerd run nmr_kinetic_fit demo_folder/02_nmr_kinetics/fit_deg.yaml
-   nerd run nmr_kinetic_fit demo_folder/02_nmr_kinetics/fit_add.yaml
+   nerd run nmr_kinetic_fit 02_nmr_kinetics/fit_deg.yaml
+   nerd run nmr_kinetic_fit 02_nmr_kinetics/fit_add.yaml
 
    # temperature dependence
-   nerd run tempgrad_fit demo_folder/03_nmr_arrhenius/tempgrad_deg.yaml
-   nerd run tempgrad_fit demo_folder/03_nmr_arrhenius/tempgrad_atp_c8.yaml
+   nerd run tempgrad_fit 03_nmr_arrhenius/tempgrad_deg.yaml
+   nerd run tempgrad_fit 03_nmr_arrhenius/tempgrad_atp_c8.yaml
    ```
 
 4. **Count mutations from sequencing data**
 
    ```bash
-   nerd run mut_count demo_folder/04_run_mutcounts/configs/mut_count_shapemapper.yaml
+   nerd run mut_count 04_run_mutcounts/mutcount_1.yaml
    ```
 
-   ShapeMapper runs out‑of‑the‑box; configs can swap counters or tweak QC rules.
+   This runs the `shapemapper` on your PATH for the 70, 75 and 80 °C reaction
+   groups. To use the pinned ShapeMapper container instead, delete the `bin`
+   and `execution` lines in the config. `mutcount_1_slurm.yaml` is a template
+   for running on a Slurm cluster.
 
 5. **Fit chemical‑probe time‑courses**
 
    ```bash
-   nerd run probe_timecourse demo_folder/05_probe_tc_kinetics/configs/probe_tc.yaml
+   nerd run probe_timecourse 05_probe_tc_kinetics/config.yaml
    ```
 
    Executes free, global, and constrained fits; all metadata is written to SQLite.
+   `config_profiled.yaml` swaps in the profiled global round for large reaction groups.
 
 6. **Fit temperature gradients for probe data**
 
    ```bash
-   nerd run tempgrad_fit demo_folder/06_probe_tempgrad_fit/configs/config.yaml
+   nerd run tempgrad_fit 06_probe_tempgrad_fit/config.yaml
    ```
 
    Groups time‑course fits, filters by melt temperature, and performs weighted Arrhenius analysis per nucleotide.
 
-Outputs are written to `output_dir/label/<task>/latest/results`, and all database insertions are tracked in `created_objects.log`. Browse the SQLite file with `sqlitebrowser`, `datasette`, or the built‑in CLI tooling.
+Outputs are written to `outputs/<label>/<task>/latest/`, and each `create` run
+lists what it inserted in `created_objects.json` in its run directory. Browse
+`.nerd/nerd.sqlite` with `sqlitebrowser`, `datasette`, or `nerd db` commands.
+
+`scripts/run_demo.sh` runs these steps on a fresh copy, as CI does. It puts
+a ShapeMapper stub on PATH that writes fixture profiles, so steps 4 and 5 run on
+stub data there, and it skips step 6, which needs real ShapeMapper output.
 
 ---
 
@@ -183,16 +209,16 @@ Outputs are written to `output_dir/label/<task>/latest/results`, and all databas
   NERD project operates. YAML and referenced CSV/TSV sheets say what scientific
   analysis runs. See the [project and config guide](docs/guides/projects-and-config.md).
 
-- **CSV vs YAML**: The `create` task automatically treats strings like `samples: probing_samples.csv` as sheets. It resolves constructs, buffers, and sequencing runs by name, and validates every reference before inserting reactions.
-- **Trace metadata**: When registering NMR traces, you can tag species directly:
+- **CSV vs YAML**: The `create` task automatically treats strings like `samples: to_import/probing_samples.csv` as sheets (relative to the config). It resolves constructs, buffers, and sequencing runs by name, and validates every reference before inserting reactions. Paths inside the sheet are relative to the sheet.
+- **Trace metadata**: When registering NMR traces, you can tag species directly. Trace paths are relative to the config file (`search_roots` is no longer supported):
 
   ```yaml
   trace_files:
     peak_trace:
-      path: nmr_ntp_adduction_data/ATP_peak_percentages/20_1_peak8.csv
+      path: ../../demo_data/nmr_ntp_adduction_data/ATP_peak_percentages/20_1_peak8.csv
       species: ATP_C8
     dms_trace:
-      path: nmr_ntp_adduction_data/ATP_peak_percentages/20_1_peakDMS.csv
+      path: ../../demo_data/nmr_ntp_adduction_data/ATP_peak_percentages/20_1_peakDMS.csv
       species: ATP_DMS
   ```
 

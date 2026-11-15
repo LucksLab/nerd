@@ -15,14 +15,14 @@ Select exactly one fit family with `fit_type`.
 ```yaml
 run:
   label: nmr_fit
-  output_dir: results
 
 nmr_kinetic_fit:
   fit_type: degradation  # or adduction
   reaction_ids: [1, 2]
-  search_roots:
-    - ../trace-data
 ```
+
+Fits read the absolute trace paths that `nmr_create` stored, so a fit config
+names no paths (`search_roots` is no longer accepted).
 
 For degradation, the default plugin is `lmfit_deg` and each reaction needs a
 registered `decay_trace`. For adduction, the default plugin is

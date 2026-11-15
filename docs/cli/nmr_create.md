@@ -15,11 +15,8 @@ If `--db` is omitted, `<run.output_dir>/nerd.sqlite` is used.
 ```yaml
 run:
   label: nmr_create_deg
-  output_dir: examples
 
 nmr_create:
-  search_roots:
-    - ../../test_data
   reactions:
     - reaction_type: deg
       temperature: 25
@@ -35,16 +32,16 @@ nmr_create:
       total_kinetic_time: 28800
       nmr_machine: A600
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_25C_rep1.csv
+        # Relative to this config file's directory.
+        decay_trace: ../demo_data/nmr_degradation_data/dms_schwalbe_25C_rep1.csv
 ```
 
 ### Key Fields
 
 | Field | Description |
 |-------|-------------|
-| `search_roots` | Extra directories to resolve trace file paths. |
 | `reactions` | List (or CSV filename) describing each NMR reaction to ingest. |
-| `trace_files` | Mapping of trace roles (e.g., `decay_trace`, `peak_trace`, `dms_trace`) to file paths. Can be `{path, species}` for adduction traces. |
+| `trace_files` | Mapping of trace roles (e.g., `decay_trace`, `peak_trace`, `dms_trace`) to file paths, relative to the config file. Can be `{path, species}` for adduction traces. nmr_create stores the resolved absolute path. |
 
 Optional: `kinetic_data_dir`, `mnova_analysis_dir`, `raw_fid_dir` for bookkeeping.
 
@@ -52,7 +49,11 @@ Optional: `kinetic_data_dir`, `mnova_analysis_dir`, `raw_fid_dir` for bookkeepin
 
 ## CSV Mode
 
-If `reactions` is a string (e.g., `reactions: nmr_degradation_samples.csv`), NERD loads that CSV. Headers should match the YAML fields above. Use `search_roots` so relative trace paths resolve correctly.
+If `reactions` is a string (e.g., `reactions: nmr_degradation_samples.csv`), NERD loads that CSV. Headers should match the YAML fields above.
+
+`search_roots` was removed: a config that still sets it is rejected. Write each
+trace path relative to the config file instead (search root `../data` plus
+trace `nmr/a.csv` becomes `../data/nmr/a.csv`).
 
 ---
 

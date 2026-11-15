@@ -115,13 +115,16 @@ choices that affect a run should stay in YAML so provenance remains explicit.
 Database context resolves in this order:
 
 1. explicit `--db` or `--project`;
-2. the nearest `.nerd/project.toml` from the current directory or its parents;
-3. `NERD_PROJECT`, then `NERD_DB`;
-4. config-file context, when the command accepts a config;
-5. otherwise, an actionable error.
+2. the project that contains the config file, when the command takes one;
+3. the nearest `.nerd/project.toml` from the current directory or its parents;
+4. `NERD_PROJECT`, then `NERD_DB`;
+5. otherwise, an actionable error. `nerd run` outside a project fails with
+   "No nerd project found for CONFIG; run `nerd init` or pass --db."
 
-Legacy parent `nerd.sqlite` discovery remains available before environment
-fallbacks for compatibility with projects that have not migrated. Read-only
+A config inside one project run from a directory inside another project is an
+error; pass `--project` to choose. A loose `nerd.sqlite` in the current
+directory or its parents is no longer picked up, and runs no longer create
+`<output_dir>/nerd.sqlite`. Read-only
 commands such as `task list`, `task show`, `task logs`, `db path`, `config
 validate`, and `config show` do not create databases or output directories.
 
@@ -131,8 +134,13 @@ database from nested directories.
 
 ## YAML paths and merge behavior
 
-Relative paths in analysis YAML are resolved against the directory containing
-that YAML file. Explicit CLI paths keep their normal caller-supplied meaning.
+A relative path resolves against the directory of the file it is written in:
+the analysis YAML for config values, and the CSV sheet for values inside a
+sheet (`fq_dir`, `nt_info`). There is no other base: not the working
+directory, the output directory, or `search_roots` (which is rejected). When a
+path does not exist, the error names the value as written, the file it came
+from, and the absolute path nerd tried. Explicit CLI paths keep their normal
+caller-supplied meaning.
 
 Configuration resolves as:
 
