@@ -9,6 +9,7 @@ from nerd.cli import _show_scheduler_row, app
 TOP_LEVEL_COMMANDS = {
     "run",
     "init",
+    "demo",
     "config",
     "task",
     "plugin",
@@ -27,7 +28,7 @@ TOP_LEVEL_COMMANDS = {
     "export",
 }
 
-PUBLIC_COMMANDS = {"run", "init", "config", "task", "plugin", "image", "db", "webui", "export"}
+PUBLIC_COMMANDS = {"run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export"}
 
 
 def test_top_level_help_and_command_inventory(cli_runner):
