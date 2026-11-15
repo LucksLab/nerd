@@ -5,13 +5,16 @@ schema. A brand-new file gets every table, index and view. An older project
 database that predates versioning already has most tables; ``CREATE ... IF NOT
 EXISTS`` skips those, and the legacy column additions below fill in the
 columns that were added before migrations were versioned.
+
+The DDL comes from the frozen copy in ``v0001_schema``, never from the live
+``nerd/db/schema.py``, so later schema changes cannot alter this step.
 """
 
 from __future__ import annotations
 
 import sqlite3
 
-from nerd.db.schema import ALL_INDEXES, ALL_TABLES, VIEW_DEFINITIONS
+from .v0001_schema import ALL_INDEXES, ALL_TABLES, VIEW_DEFINITIONS
 
 DESCRIPTION = "Baseline schema plus pre-versioning column additions"
 
