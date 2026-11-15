@@ -8,6 +8,7 @@ import sqlite3
 import json
 import time
 import csv
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
@@ -16,6 +17,7 @@ from nerd.db.migrations import (
     LATEST_VERSION,
     SchemaVersionError,
     apply_migrations,
+    has_user_tables,
     pending_migrations,
     schema_version,
 )
@@ -96,12 +98,35 @@ def _iter_chunks(items: Iterable[Dict[str, Any]], size: int) -> Iterable[List[Di
         yield chunk
 
 
+def _warn_on_version_mismatch(conn: sqlite3.Connection, db_path: Path) -> None:
+    """Read-only opens never migrate; say so when the schema is not current."""
+    try:
+        version = schema_version(conn)
+        if version > LATEST_VERSION:
+            log.warning(
+                "%s has schema version %s, newer than this nerd supports (%s); upgrade nerd.",
+                db_path, version, LATEST_VERSION,
+            )
+        elif version < LATEST_VERSION and has_user_tables(conn):
+            log.warning(
+                "%s has schema version %s; this nerd uses %s. Run `nerd db migrate` to upgrade it.",
+                db_path, version, LATEST_VERSION,
+            )
+    except sqlite3.Error:
+        pass
+
+
 def connect(db_path: Path, *, read_only: bool = False) -> sqlite3.Connection:
     """
     Establishes a connection to the SQLite database.
 
+    A read-write connection is not migrated until :func:`init_schema` runs. A
+    read-only connection is never migrated; it logs a warning when the schema
+    is older or newer than this nerd's.
+
     Args:
         db_path: The file path to the SQLite database.
+        read_only: Open with ``mode=ro`` and ``PRAGMA query_only``.
 
     Returns:
         A sqlite3.Connection object.
@@ -125,6 +150,8 @@ def connect(db_path: Path, *, read_only: bool = False) -> sqlite3.Connection:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("PRAGMA synchronous = NORMAL")
         conn.execute("PRAGMA busy_timeout = 5000")
+        if read_only:
+            _warn_on_version_mismatch(conn, db_path)
         log.debug("Database connection established to %s", db_path)
         return conn
     except sqlite3.Error as e:
@@ -132,7 +159,59 @@ def connect(db_path: Path, *, read_only: bool = False) -> sqlite3.Connection:
         raise
 
 
-def init_schema(conn: sqlite3.Connection, *, project: Any = None) -> List[int]:
+@dataclass
+class MigrationReport:
+    """What :func:`migrate` did, or would do with ``dry_run=True``."""
+
+    from_version: int
+    to_version: int
+    pending: List[Dict[str, Any]] = field(default_factory=list)
+    applied: List[int] = field(default_factory=list)
+    backup_path: Optional[Path] = None
+    dry_run: bool = False
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "from_version": self.from_version,
+            "to_version": self.to_version,
+            "pending": list(self.pending),
+            "applied": list(self.applied),
+            "backup_path": None if self.backup_path is None else str(self.backup_path),
+            "dry_run": self.dry_run,
+        }
+
+
+def _backup_target(conn: sqlite3.Connection, version: int) -> Optional[Path]:
+    """Where an upgrade of this database at ``version`` would be backed up."""
+    path = db_metadata.database_file(conn)
+    if path is None or not has_user_tables(conn):
+        return None
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    target = path.with_name("%s.bak-v%d-%s" % (path.name, version, stamp))
+    suffix = 1
+    while target.exists():
+        target = path.with_name("%s.bak-v%d-%s-%d" % (path.name, version, stamp, suffix))
+        suffix += 1
+    return target
+
+
+def backup_database(conn: sqlite3.Connection, target: Path) -> Path:
+    """Copy the database to ``target`` with the SQLite online backup API."""
+    dest = sqlite3.connect(target)
+    try:
+        conn.backup(dest)
+    finally:
+        dest.close()
+    return target
+
+
+def migrate(
+    conn: sqlite3.Connection,
+    *,
+    project: Any = None,
+    backup: bool = True,
+    dry_run: bool = False,
+) -> MigrationReport:
     """
     Bring the database up to the latest schema version.
 
@@ -141,25 +220,42 @@ def init_schema(conn: sqlite3.Connection, *, project: Any = None) -> List[int]:
     transaction the derived objects (views, ``meta_dictionary``,
     ``meta_param_dictionary``) are rebuilt from code and ``nerd_meta`` is
     updated. A database that is current and unchanged is not written to.
-    A database newer than this installation is refused with
+
+    Before migrating a database that already holds tables, it is copied to
+    ``<name>.bak-v<N>-<timestamp>`` next to the file (``backup=False`` skips
+    this). A database newer than this installation is refused with
     :class:`SchemaVersionError`.
 
     Args:
-        conn: A read-write connection.
+        conn: A read-write connection (any connection for ``dry_run``).
         project: The ProjectConfig to record in ``nerd_meta``. When omitted,
             the project whose ``paths.database`` is this file is discovered.
-
-    Returns:
-        The versions that were applied (empty when already current).
+        backup: Back up an existing database before migrating it.
+        dry_run: Report what would happen without writing anything.
     """
+    current = schema_version(conn)
+    pending = pending_migrations(current)  # refuses newer databases
+    report = MigrationReport(
+        from_version=current,
+        to_version=LATEST_VERSION,
+        pending=[{"version": m.version, "description": m.description} for m in pending],
+        dry_run=dry_run,
+    )
+    if dry_run:
+        report.backup_path = _backup_target(conn, current) if pending and backup else None
+        return report
     if conn.in_transaction:
         conn.commit()
     try:
-        pending = pending_migrations(schema_version(conn))  # refuses newer databases
         if project is None:
             project = db_metadata.project_for_database(conn)
         if not pending and not db_metadata.needs_refresh(conn, project, LATEST_VERSION):
-            return []
+            return report
+        if pending and backup:
+            target = _backup_target(conn, current)
+            if target is not None:
+                report.backup_path = backup_database(conn, target)
+                log.info("Backed up schema v%s database to %s", current, target)
         conn.execute("BEGIN IMMEDIATE")
         try:
             # Re-read inside the write lock: another process may have migrated.
@@ -170,16 +266,27 @@ def init_schema(conn: sqlite3.Connection, *, project: Any = None) -> List[int]:
         except BaseException:
             conn.rollback()
             raise
-        applied = [m.version for m in pending]
-        if applied:
-            log.info("Database migrated to schema version %s (applied %s).", LATEST_VERSION, applied)
-        log.debug("Database schema initialized successfully.")
-        return applied
+        report.applied = [m.version for m in pending]
+        if report.applied:
+            log.info(
+                "Database migrated from schema version %s to %s.", current, LATEST_VERSION
+            )
+        return report
     except SchemaVersionError:
         raise
     except sqlite3.Error as e:
         log.exception("Schema initialization failed: %s", e)
         raise
+
+
+def init_schema(conn: sqlite3.Connection, *, project: Any = None, backup: bool = True) -> List[int]:
+    """
+    Migrate the database to the latest schema; see :func:`migrate`.
+
+    Returns:
+        The versions that were applied (empty when already current).
+    """
+    return migrate(conn, project=project, backup=backup).applied
 
 
 def begin_task(conn: sqlite3.Connection, name: str, scope_kind: str, scope_id: Optional[int],

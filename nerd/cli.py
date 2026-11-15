@@ -51,7 +51,7 @@ task_app = typer.Typer(no_args_is_help=True, help="Inspect and manage durable ta
 plugin_app = typer.Typer(no_args_is_help=True, help="Advanced scientific plugin maintenance.")
 plugin_doctor_app = typer.Typer(no_args_is_help=True, help="Check plugin readiness.")
 image_app = typer.Typer(no_args_is_help=True, help="Inspect and prepare immutable tool images.")
-db_app = typer.Typer(no_args_is_help=True, help="Inspect the selected project database.")
+db_app = typer.Typer(no_args_is_help=True, help="Inspect and migrate the selected project database.")
 config_app = typer.Typer(no_args_is_help=True, help="Create, validate, and inspect analysis configs.")
 webui_app = typer.Typer(no_args_is_help=True, help="Create, edit, view, or analyze project data in the Web UI.")
 export_app = typer.Typer(no_args_is_help=True, help="Export persisted scientific results as CSV.")
@@ -1037,6 +1037,41 @@ def database_info(
         raise typer.Exit(code=1)
     finally:
         conn.close()
+
+
+@db_app.command("migrate")
+def database_migrate(
+    ctx: typer.Context,
+    db: Optional[Path] = typer.Option(None, "--db", help="Existing database."),
+    project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show pending migrations without writing."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
+):
+    """Upgrade the database schema, backing up the file first."""
+    if json_output:
+        _set_json_logging(ctx)
+    path = _resolved_existing_database(ctx, db, project)
+    conn = db_api.connect(path, read_only=dry_run)
+    try:
+        report = db_api.migrate(conn, dry_run=dry_run)
+    except Exception as exc:  # includes SchemaVersionError for a newer database
+        typer.echo("Database migration failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    finally:
+        conn.close()
+    if json_output:
+        typer.echo(json.dumps({"path": str(path), **report.to_dict()}, indent=2))
+        return
+    typer.echo("path: %s" % path)
+    if not report.pending:
+        typer.echo("schema_version: %s (up to date)" % report.from_version)
+        return
+    verb = "would apply" if dry_run else "applied"
+    typer.echo("schema_version: %s -> %s" % (report.from_version, report.to_version))
+    for item in report.pending:
+        typer.echo("  %s v%s: %s" % (verb, item["version"], item["description"]))
+    if report.backup_path is not None:
+        typer.echo("%s: %s" % ("backup would be written to" if dry_run else "backup", report.backup_path))
 
 
 @app.command("init")
