@@ -573,6 +573,32 @@ def _run_sync(
             conn.close()
 
 
+def _sheet_config_source(workflow: "RunStep", config_path: Path, label: Optional[str], detach: bool):
+    """T6: 'nerd run create SHEET.csv' runs a config built in memory from the sheet.
+
+    Returns the config path unchanged for a YAML config, or a path-like
+    ``SheetConfig`` (``{run: {label}, create: {samples: SHEET}}``) whose
+    source is the sheet. Exits 2 for a sheet given to another workflow, a
+    sheet with --detach, or --label with a YAML config.
+    """
+    from nerd.samples import is_sheet_path, sheet_run_config
+
+    if not is_sheet_path(config_path):
+        if label is not None:
+            typer.echo("--label is only used when CONFIG_PATH is a sample sheet (CSV/TSV).", err=True)
+            raise typer.Exit(code=2)
+        return config_path
+    if workflow.value != "create":
+        typer.echo("Only 'nerd run create' accepts a sample sheet; %s needs a YAML config."
+                   % workflow.value, err=True)
+        raise typer.Exit(code=2)
+    if detach:
+        typer.echo("--detach needs a YAML config; write one with "
+                   "'run: {label: ...}' and 'create: {samples: %s}'." % config_path.name, err=True)
+        raise typer.Exit(code=2)
+    return sheet_run_config(config_path, label)
+
+
 @app.command(epilog=_workflow_epilog())
 def run(
     ctx: typer.Context,
@@ -589,6 +615,8 @@ def run(
     db: Optional[Path] = typer.Option(None, "--db", help="SQLite database for this run."),
     project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
     json_output: bool = typer.Option(False, "--json", help="Write only the JSON result to stdout."),
+    label: Optional[str] = typer.Option(
+        None, "--label", help="run.label for 'nerd run create SHEET.csv' (default: the sheet's file stem)."),
 ):
     """Run a scientific workflow synchronously or submit it with --detach."""
     if workflow is None or config_path is None:
@@ -596,6 +624,7 @@ def run(
         # is a request for help (exit 0); a half-typed invocation is incomplete.
         typer.echo(ctx.get_help())
         raise typer.Exit(code=0 if workflow is None and config_path is None else 2)
+    config_path = _sheet_config_source(workflow, config_path, label, detach)
     if profile and not detach:
         typer.echo("--profile is only supported with --detach.", err=True)
         raise typer.Exit(code=2)
@@ -1594,7 +1623,200 @@ def export_probe_timecourse(
             conn.close()
 
 
+samples_app = typer.Typer(no_args_is_help=True, help="Build and check sample sheets for create.")
+
+
+def _samples_project(ctx: typer.Context, project: Optional[Path]):
+    """The project for a samples command, or None outside one (never an error)."""
+    try:
+        return _command_context(ctx, None, project).resolve_project()
+    except ContextResolutionError:
+        return None
+
+
+@samples_app.command("infer")
+def samples_infer(
+    ctx: typer.Context,
+    fastq_dir: str = typer.Argument(
+        ..., metavar="FASTQ_DIR",
+        help="Directory holding the FASTQs (a path on the remote host for remote_hpc)."),
+    output: Path = typer.Option(..., "--output", "-o", help="Sample sheet (CSV) to write."),
+    pattern: List[str] = typer.Option(
+        [], "--pattern", "-P",
+        help="Naming pattern, e.g. '[id]_[construct]_[temp]_[replicate]_[tp_num]_[treated]'. "
+             "Repeatable; the first pattern that matches a name wins. See 'nerd samples tokens'.",
+    ),
+    source: str = typer.Option("local", "--source", help="FASTQ source: local or remote_hpc:<alias>."),
+    set_values: List[str] = typer.Option([], "--set", help="COLUMN=VALUE for every row (repeatable)."),
+    ladder: Optional[str] = typer.Option(
+        None, "--ladder",
+        help="Reaction times in seconds by timepoint index, e.g. 0,30,60,120 "
+             "([tp_num] 1 -> 0 s). Units such as 30s, 5min and 1h also work."),
+    tokens: Optional[Path] = typer.Option(None, "--tokens", help="Token vocabulary YAML (default: built-in)."),
+    force: bool = typer.Option(False, "--force", help="Replace OUTPUT if it exists."),
+    project: Optional[Path] = typer.Option(None, "--project", help="Project directory (for remote_hpc aliases)."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
+):
+    """Write a sample sheet from a FASTQ directory and naming patterns."""
+    from nerd.fastq_sources import FastqSourceError
+    from nerd.samples import InferError, infer_sheet, parse_sets
+
+    if json_output:
+        _set_json_logging(ctx)
+    if not pattern:
+        typer.echo("Give at least one --pattern (see 'nerd samples tokens').", err=True)
+        raise typer.Exit(code=2)
+    project_cfg = _samples_project(ctx, project)
+    try:
+        report = infer_sheet(
+            fastq_dir, output, pattern, source=source, sets=parse_sets(set_values),
+            ladder=ladder, executors=project_cfg.executors if project_cfg else {},
+            tokens_path=tokens, overwrite=force,
+        )
+    except InferError as exc:
+        typer.echo("samples infer: %s" % exc, err=True)
+        raise typer.Exit(code=2)
+    except (FileNotFoundError, FastqSourceError, OSError, ValueError) as exc:
+        typer.echo("samples infer failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    code = 3 if report["unmatched"] or report["unpaired_files"] or not report["rows"] else 0
+    report["status"] = "warnings" if code else "ok"
+    if json_output:
+        typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+        raise typer.Exit(code=code)
+    typer.echo("sheet: %s" % report["output"])
+    typer.echo("fq_dir: %s (%s)" % (report["fq_dir"], report["fq_source"]))
+    typer.echo("rows: %d from %d file(s)" % (report["rows"], report["files"]))
+    typer.echo("matched: %d   unmatched: %d" % (report["matched"], report["unmatched"]))
+    for entry in report["patterns"]:
+        typer.echo("  %4d  %s" % (entry["matched"], entry["pattern"]))
+    for name in report["unmatched_names"]:
+        typer.echo("  unmatched: %s" % name)
+    if report["unmatched"] > len(report["unmatched_names"]):
+        typer.echo("  ... and %d more" % (report["unmatched"] - len(report["unmatched_names"])))
+    for text, count in list(report["trailing"].items())[:10]:
+        typer.echo("  trailing text %r after the pattern on %d row(s)" % (text, count))
+    for name in report["unpaired_files"][:20]:
+        typer.echo("  unpaired file: %s" % name)
+    for warning in report["pattern_warnings"]:
+        typer.echo("  warning: %s" % warning)
+    typer.echo("columns filled: %s" % (", ".join(report["columns_written"]) or "-"))
+    typer.echo("reaction groups: %d" % report["reaction_groups"])
+    if report["ladder"]:
+        typer.echo("reaction times from ladder: %d row(s); %d without a timepoint, %d past the ladder"
+                   % (report["reaction_times_written"], report["rows_without_timepoint"],
+                      report["timepoints_out_of_range"]))
+    typer.echo("next: nerd samples check %s" % report["output"])
+    raise typer.Exit(code=code)
+
+
+@samples_app.command("check")
+def samples_check(
+    ctx: typer.Context,
+    sheet: Path = typer.Argument(..., metavar="SHEET", exists=True, file_okay=True, dir_okay=False,
+                                 readable=True, resolve_path=True, help="Samples CSV or TSV."),
+    constructs: List[Path] = typer.Option([], "--constructs", help="Constructs sheet whose names count as defined."),
+    buffers: List[Path] = typer.Option([], "--buffers", help="Buffers sheet whose names count as defined."),
+    runs: List[Path] = typer.Option([], "--runs", help="Sequencing-runs sheet whose names count as defined."),
+    no_files: bool = typer.Option(False, "--no-files", help="Do not check that FASTQ files exist."),
+    db: Optional[Path] = typer.Option(None, "--db", help="Database whose entities count as defined."),
+    project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
+):
+    """Report every problem create would hit in a sample sheet (exit 0/3/1)."""
+    from nerd.samples import build_catalog, check_sheet, report_exit_code
+    from nerd.samples.check import format_issue
+
+    if json_output:
+        _set_json_logging(ctx)
+    database = None
+    try:
+        database = _command_context(ctx, db, project).resolve_database(
+            config_path=sheet, must_exist=True)
+    except ContextResolutionError as exc:
+        if db is not None or project is not None:
+            typer.echo("samples check failed: %s" % exc, err=True)
+            raise typer.Exit(code=1)
+    project_cfg = _samples_project(ctx, project)
+    try:
+        catalog = build_catalog(database, constructs, buffers, runs)
+        report = check_sheet(
+            sheet, catalog=catalog, check_files=not no_files,
+            executors=project_cfg.executors if project_cfg else {},
+        )
+    except (OSError, ValueError) as exc:
+        typer.echo("samples check failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    report["database"] = str(database) if database else None
+    code = report_exit_code(report)
+    report["status"] = {0: "ok", 3: "warnings", 1: "errors"}[code]
+    if json_output:
+        typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+        raise typer.Exit(code=code)
+    sources = ([str(database)] if database else []) + [
+        str(p) for p in (*constructs, *buffers, *runs)]
+    typer.echo("sheet: %s (%d row(s))" % (report["sheet"], report["rows"]))
+    typer.echo("references: %s" % ("checked against %s" % ", ".join(sources)
+                                    if report["references_checked"] else "not checked"))
+    for issue in report["issues"]:
+        typer.echo("%s  %s" % ("ERROR" if issue["severity"] == "error" else "WARN ",
+                               format_issue(issue)))
+    if report["truncated"]:
+        typer.echo("... (first 300 issues shown; the counts below are complete)")
+    if report["by_code"]:
+        typer.echo("by code: %s" % ", ".join("%s=%d" % kv for kv in sorted(report["by_code"].items())))
+    typer.echo("%d error(s), %d warning(s)" % (report["error_count"], report["warning_count"]))
+    raise typer.Exit(code=code)
+
+
+@samples_app.command("tokens")
+def samples_tokens(
+    tokens: Optional[Path] = typer.Option(None, "--tokens", help="Token vocabulary YAML (default: built-in)."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
+):
+    """List the [tokens] a naming pattern can use."""
+    from nerd.samples import list_tokens
+
+    entries = list_tokens(tokens)
+    if json_output:
+        typer.echo(json.dumps(entries, indent=2, ensure_ascii=False))
+        return
+    table = Table("token", "column", "meaning")
+    for entry in entries:
+        table.add_row(entry["token"], entry["column"] or "-", entry["description"])
+    Console().print(table)
+    typer.echo("Text between tokens must match literally; a token takes everything up to "
+               "the next literal. [*] ignores a segment.")
+
+
+@app.command("doctor")
+def doctor(
+    ctx: typer.Context,
+    configs: Optional[List[Path]] = typer.Argument(
+        None, metavar="[CONFIG]...", exists=True, file_okay=True, dir_okay=False,
+        readable=True, resolve_path=True, help="Configs to validate and include in the checks."),
+    profile: Optional[str] = typer.Option(None, "--profile", "-p", help="Check only this executor profile."),
+    offline: bool = typer.Option(False, "--offline", help="Skip every check that connects over SSH."),
+    db: Optional[Path] = typer.Option(None, "--db", help="Database to check."),
+    project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
+):
+    """Check the project, database, executors, ShapeMapper, R and FASTQs (exit 0/3/1)."""
+    from nerd.doctor import render, run_doctor
+
+    if json_output:
+        _set_json_logging(ctx)
+    report = run_doctor(_command_context(ctx, db, project), configs or [],
+                        profile=profile, offline=offline)
+    if json_output:
+        typer.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        typer.echo(render(report), nl=False)
+    raise typer.Exit(code=report.exit_code)
+
+
 app.add_typer(task_app, name="task")
+app.add_typer(samples_app, name="samples")
 plugin_app.add_typer(plugin_doctor_app, name="doctor")
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(image_app, name="image")
@@ -1848,21 +2070,6 @@ def _legacy_action(name: str, replacement: str, grouped_command: Callable):
 _legacy_action("cancel", "task cancel", task_cancel)
 _legacy_action("collect", "task collect", task_collect)
 _legacy_action("retry", "task retry", task_retry)
-
-
-@app.command("doctor", hidden=True)
-def legacy_doctor(
-    ctx: typer.Context,
-    config_path: Path = typer.Argument(
-        ..., exists=True, file_okay=True, dir_okay=False, readable=True, resolve_path=True
-    ),
-    profile: Optional[str] = typer.Option(None, "--profile", "-p"),
-):
-    """Deprecated compatibility wrapper for plugin doctor shapemapper."""
-    _deprecated("doctor", "plugin doctor shapemapper")
-    _inspect_shapemapper(
-        config_path, profile, context=_command_context(ctx, None, None), allow_native=True
-    )
 
 
 @app.command("prepare-image", hidden=True)
