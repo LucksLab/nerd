@@ -18,8 +18,15 @@ from .base import (
     register_tempgrad_engine,
 )
 
-#R_GAS_CONSTANT = 0.0019872041  # kcal mol^-1 K^-1
-R_GAS_CONSTANT = 0.00831446261815324  # kJ mol^-1 K^-1
+# f (the two-state ΔH) enters the model only as f / R, so f is in kcal/mol.
+R_GAS_CONSTANT = 1.987204e-3  # kcal mol^-1 K^-1
+
+# Starting value and lower bound for f, in kcal/mol. They are the former
+# kJ/mol values (-400 and -1e5) divided by 4.184, so fits start from the same
+# f / R and search the same range.
+F_INIT = -400.0 / 4.184
+F_MIN = -1e5 / 4.184
+F_MAX = 0.0
 
 
 def _safe_array(values: Sequence[Any], dtype=float) -> np.ndarray:
@@ -74,7 +81,7 @@ def _fit_single_site(inv_t: np.ndarray, logk: np.ndarray, sigma: Optional[np.nda
     params.add("b", value=intercept_top)
     params.add("c", value=slope_bot, vary=True)
     params.add("d", value=intercept_bot, vary=True)
-    params.add("f", value=-400.0, min=-1e5, max=0.0)
+    params.add("f", value=F_INIT, min=F_MIN, max=F_MAX)
     params.add("g", value=40.0, min=30.0, max=60.0)
 
     def _residual(p: Parameters) -> np.ndarray:
@@ -137,9 +144,9 @@ def _build_global_params(
         params.add(f"d_{site_id}", value=_seed_value("d", default_d), vary=True)
         params.add(
             f"f_{site_id}",
-            value=_seed_value("f", -400.0),
-            min=-1e5,
-            max=0.0,
+            value=_seed_value("f", F_INIT),
+            min=F_MIN,
+            max=F_MAX,
         )
         params.add(
             f"g_{site_id}",

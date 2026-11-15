@@ -27,7 +27,7 @@ from .base import (
 
 log = get_logger(__name__)
 
-R_GAS_CONSTANT = 1.98720425864083  # cal mol^-1 K^-1
+R_GAS_CONSTANT = 1.987204e-3  # kcal mol^-1 K^-1; matches the R runners
 
 
 def _json_default(value: Any) -> Any:

@@ -18,7 +18,8 @@ Conventions:
 * A natural-log value has ``log_base = 'e'`` and units written ``ln(<unit>)``,
   for example ``log_kobs`` in ``ln(1/s)``. The standard error of a logged
   value is on the same log scale and carries the same units and log base.
-* Temperatures are in °C, times in s and concentrations in M.
+* Temperatures are in °C, times in s, concentrations in M and energies in
+  kcal/mol (R = 1.987204e-3 kcal/mol/K).
 
 Parameter domains:
 
@@ -40,8 +41,7 @@ DIMENSIONLESS = "dimensionless"
 PER_S = "1/s"
 LN_PER_S = "ln(1/s)"
 LN_DIMENSIONLESS = "ln(dimensionless)"
-CAL_PER_MOL = "cal/mol"
-KJ_PER_MOL = "kJ/mol"
+KCAL_PER_MOL = "kcal/mol"
 CELSIUS = "°C"
 KELVIN = "K"
 MOLAR = "M"
@@ -402,12 +402,12 @@ _ARRHENIUS: Dict[str, ParamSpec] = _merge(
     _with_err("slope", "Slope of ln(k) against 1/T (equals -Ea/R).", KELVIN),
     _with_err("intercept", "Intercept of ln(k) against 1/T (ln of the pre-exponential factor).", LN_PER_S, "e"),
     {
-        "activation_energy_cal_per_mol": ("Arrhenius activation energy Ea = -slope * R.", CAL_PER_MOL, None),
-        "activation_energy_err_cal_per_mol": ("Standard error of the activation energy.", CAL_PER_MOL, None),
-        "activation_energy_sd_cal_per_mol": ("Posterior standard deviation of the activation energy.", CAL_PER_MOL, None),
-        "activation_energy_q2_5_cal_per_mol": ("2.5% posterior quantile of the activation energy.", CAL_PER_MOL, None),
-        "activation_energy_q97_5_cal_per_mol": ("97.5% posterior quantile of the activation energy.", CAL_PER_MOL, None),
-        "fixed_activation_energy_cal_per_mol": ("Activation energy of the shared global slope.", CAL_PER_MOL, None),
+        "activation_energy_kcal_per_mol": ("Arrhenius activation energy Ea = -slope * R.", KCAL_PER_MOL, None),
+        "activation_energy_err_kcal_per_mol": ("Standard error of the activation energy.", KCAL_PER_MOL, None),
+        "activation_energy_sd_kcal_per_mol": ("Posterior standard deviation of the activation energy.", KCAL_PER_MOL, None),
+        "activation_energy_q2_5_kcal_per_mol": ("2.5% posterior quantile of the activation energy.", KCAL_PER_MOL, None),
+        "activation_energy_q97_5_kcal_per_mol": ("97.5% posterior quantile of the activation energy.", KCAL_PER_MOL, None),
+        "fixed_activation_energy_kcal_per_mol": ("Activation energy of the shared global slope.", KCAL_PER_MOL, None),
         "diag:r2": ("Coefficient of determination of the fit.", DIMENSIONLESS, None),
     },
 )
@@ -417,7 +417,7 @@ _TWO_STATE: Dict[str, ParamSpec] = _merge(
     _with_err("b", "Intercept of the unfolded-state baseline.", LN_PER_S, "e"),
     _with_err("c", "Slope of the folded-state baseline, ln(k) against 1/T.", KELVIN),
     _with_err("d", "Intercept of the folded-state baseline.", LN_PER_S, "e"),
-    _with_err("f", "Two-state unfolding enthalpy (van 't Hoff ΔH).", KJ_PER_MOL),
+    _with_err("f", "Two-state unfolding enthalpy (van 't Hoff ΔH).", KCAL_PER_MOL),
     _with_err("g", "Melting temperature Tm.", CELSIUS),
 )
 

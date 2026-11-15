@@ -19,7 +19,7 @@ from .base import (
     register_tempgrad_engine,
 )
 
-R_GAS_CONSTANT = 1.98720425864083  # cal mol^-1 K^-1
+R_GAS_CONSTANT = 1.987204e-3  # kcal mol^-1 K^-1; energies are reported in kcal/mol
 
 
 def _linear_model(x: np.ndarray, slope: float, intercept: float) -> np.ndarray:
@@ -144,14 +144,14 @@ class ArrheniusPythonEngine(TempgradEngine):
         params_payload: Dict[str, Any] = {
             "slope": slope,
             "intercept": intercept,
-            "activation_energy_cal_per_mol": activation_energy,
+            "activation_energy_kcal_per_mol": activation_energy,
         }
         if slope_err is not None:
             params_payload["slope_err"] = float(slope_err)
         if intercept_err is not None:
             params_payload["intercept_err"] = float(intercept_err)
         if activation_energy_err is not None:
-            params_payload["activation_energy_err_cal_per_mol"] = activation_energy_err
+            params_payload["activation_energy_err_kcal_per_mol"] = activation_energy_err
 
         diagnostics = {
             "r2": r2,
