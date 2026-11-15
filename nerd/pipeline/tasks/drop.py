@@ -79,6 +79,7 @@ class DropTask(Task):
             "sample_names": unique_samples,
             "to_drop": drop_flag,
             "missing_policy": missing_policy,
+            "replace_selection": self._normalize_bool(block.get("replace_selection", False)),
         }
         return inputs, {}
 
@@ -96,6 +97,7 @@ class DropTask(Task):
         sample_names = list(inputs.get("sample_names") or [])
         drop_flag = int(inputs.get("to_drop", self._DEFAULT_FLAG))
         missing_policy = str(inputs.get("missing_policy", "warn"))
+        replace_selection = bool(inputs.get("replace_selection", False))
 
         if not sample_names:
             log.warning("No sample names provided to drop task; nothing to update.")
@@ -132,24 +134,27 @@ class DropTask(Task):
             raise
 
         undropped_changed: List[str] = []
-        try:
-            with ctx.db:  # type: ignore[arg-type]
-                rows = ctx.db.execute(
-                    "SELECT sample_name, to_drop FROM sequencing_samples"
-                ).fetchall()
-                for row in rows:
-                    name = row["sample_name"]
-                    if name in provided_set:
-                        continue
-                    if int(row["to_drop"]) != 0:
-                        ctx.db.execute(
-                            "UPDATE sequencing_samples SET to_drop = 0 WHERE sample_name = ?",
-                            (name,),
-                        )
-                        undropped_changed.append(name)
-        except sqlite3.Error as exc:
-            log.exception("Failed to reset to_drop for unlisted samples: %s", exc)
-            raise
+        # By default only the listed samples change. Resetting every unlisted
+        # sample to to_drop=0 requires an explicit replace_selection: true.
+        if replace_selection:
+            try:
+                with ctx.db:  # type: ignore[arg-type]
+                    rows = ctx.db.execute(
+                        "SELECT sample_name, to_drop FROM sequencing_samples"
+                    ).fetchall()
+                    for row in rows:
+                        name = row["sample_name"]
+                        if name in provided_set:
+                            continue
+                        if int(row["to_drop"]) != 0:
+                            ctx.db.execute(
+                                "UPDATE sequencing_samples SET to_drop = 0 WHERE sample_name = ?",
+                                (name,),
+                            )
+                            undropped_changed.append(name)
+            except sqlite3.Error as exc:
+                log.exception("Failed to reset to_drop for unlisted samples: %s", exc)
+                raise
 
         log.info(
             "drop task updated to_drop=%d for %d sequencing_samples (names provided: %d).",
@@ -176,8 +181,11 @@ class DropTask(Task):
             f"Samples found in sequencing_samples: {len(found)}",
             f"Samples changed to to_drop={drop_flag}: {changed_count}",
             f"Samples not found: {len(missing)}",
-            f"Samples changed to to_drop=0 (not listed): {len(undropped_changed)}",
         ]
+        if replace_selection:
+            summary_lines.append(
+                f"Samples changed to to_drop=0 (not listed): {len(undropped_changed)}"
+            )
         if drop_flag == 1:
             summary_lines.append(f"Samples flagged to_drop=1: {len(marked)}")
 
@@ -205,7 +213,7 @@ class DropTask(Task):
                 "found": len(found), "changed": changed_count, "already_set": already_set,
                 "missing": len(missing), "reset": len(undropped_changed),
             },
-            "metrics": {"replacement_mode": True, "target_to_drop": drop_flag},
+            "metrics": {"replacement_mode": replace_selection, "target_to_drop": drop_flag},
             "artifacts": [
                 {"kind": "drop_summary", "path": str(summary_path)},
                 {"kind": "missing_samples", "path": str(missing_path)},
@@ -218,6 +226,12 @@ class DropTask(Task):
             label = f"{len(sample_names)} samples" if sample_names else None
             return TaskScope(kind=self.scope_kind, label=label)
         return TaskScope(kind=self.scope_kind)
+
+    @staticmethod
+    def _normalize_bool(raw: Any) -> bool:
+        if isinstance(raw, str):
+            return raw.strip().lower() in {"1", "true", "yes", "on"}
+        return bool(raw)
 
     @staticmethod
     def _normalize_flag(raw: Any) -> int:
