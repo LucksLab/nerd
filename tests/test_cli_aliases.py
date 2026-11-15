@@ -21,6 +21,18 @@ def _command_model():
     return get_command(app)
 
 
+def _workflow_choices(parameter):
+    """Return the allowed values of an enum-typed CLI parameter.
+
+    Typer 0.20 exposes a Click ``Choice`` as ``parameter.type``. Typer 0.29
+    vendors Click and describes parameters with a ``type_descriptor`` instead.
+    """
+    click_type = getattr(parameter, "type", None)
+    if click_type is not None and hasattr(click_type, "choices"):
+        return tuple(click_type.choices)
+    return tuple(member.value for member in parameter.type_descriptor.annotation)
+
+
 def _option_spellings(command_name: str):
     command = _command_model().commands[command_name]
     return {parameter.name: set(parameter.opts) for parameter in command.params}
@@ -29,8 +41,8 @@ def _option_spellings(command_name: str):
 def test_run_and_submit_expose_the_same_scientific_workflow_choices():
     root = _command_model()
 
-    assert tuple(root.commands["run"].params[0].type.choices) == SCIENTIFIC_WORKFLOWS
-    assert tuple(root.commands["submit"].params[0].type.choices) == SCIENTIFIC_WORKFLOWS
+    assert _workflow_choices(root.commands["run"].params[0]) == SCIENTIFIC_WORKFLOWS
+    assert _workflow_choices(root.commands["submit"].params[0]) == SCIENTIFIC_WORKFLOWS
     assert tuple(step.value for step in RunStep) == SCIENTIFIC_WORKFLOWS
 
 
