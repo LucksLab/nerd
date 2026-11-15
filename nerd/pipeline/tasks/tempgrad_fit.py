@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional,
 
 import sqlite3
 
+from nerd import qc
 from nerd.db import api as db_api
 from nerd.pipeline.plugins.tempgrad import (
     TempgradRequest,
@@ -121,6 +122,7 @@ class TempgradFitTask(Task):
         run_dir: Path,
         task_id: Optional[int] = None,
     ):
+        self._dropped_series: List[Dict[str, Any]] = []
         series_list = self._build_series(ctx, inputs)
         if not series_list:
             raise ValueError("No input series available for tempgrad fitting.")
@@ -183,7 +185,10 @@ class TempgradFitTask(Task):
         quality: Dict[str, List[float]] = {"r2": [], "chisq": [], "rmse": []}
         for item in result.series_results:
             for key in ("r2", "chisq", "rmse"):
+                # The Arrhenius engine reports its RMSE (in ln k) as rmse_log_k.
                 value = item.diagnostics.get(key)
+                if value is None and key == "rmse":
+                    value = item.diagnostics.get("rmse_log_k")
                 if isinstance(value, (int, float)):
                     quality[key].append(float(value))
             for key in ("points_accepted", "n_accepted", "n_points"):
@@ -207,12 +212,126 @@ class TempgradFitTask(Task):
             result_counts["points_accepted"] = sum(accepted_values)
         if excluded_values:
             result_counts["points_excluded"] = sum(excluded_values)
+        dropped = list(getattr(self, "_dropped_series", []) or [])
+        result_counts["series_dropped"] = len(dropped)
+        observations, entities, plots = self._qc_observations(inputs["mode"], series_list, result)
+        observations.append(qc.observe(
+            "series_dropped", len(dropped),
+            message="; ".join("%s: %s" % (d["series"], d["reason"]) for d in dropped[:10]) or None,
+        ))
         return {
             "engine": result.engine, "version": result.engine_version,
             "counts": result_counts,
-            "metrics": {"mode": inputs["mode"], "fit_quality": quality},
+            "metrics": {"mode": inputs["mode"], "fit_quality": quality,
+                        "dropped_series": dropped},
+            "checks": observations,
+            "distributions": {key: values for key, values in quality.items() if values},
+            "entities": entities,
+            "plots": plots,
             "artifacts": [{"kind": "fit_result", "path": str(run_dir / "results" / "tempgrad_result.json")}],
         }
+
+    # ------------------------------------------------------------------
+    # QC
+    # ------------------------------------------------------------------
+
+    _MAX_SERIES_PLOTS = 12
+
+    def _drop(self, series: str, reason: str) -> None:
+        dropped = getattr(self, "_dropped_series", None)
+        if isinstance(dropped, list):
+            dropped.append({"series": str(series), "reason": reason})
+
+    @staticmethod
+    def _temps_c(series: TempgradSeries) -> List[float]:
+        unit = str((series.metadata or {}).get("temperature_unit") or "c").lower()
+        values = [float(v) for v in series.x_values]
+        if unit in {"k", "kelvin"}:
+            return [v - 273.15 for v in values]
+        if unit in {"f", "fahrenheit"}:
+            return [(v - 32.0) * 5.0 / 9.0 for v in values]
+        return values
+
+    def _qc_observations(self, mode: str, series_list: Sequence[TempgradSeries], result):
+        """Per-series fit quality, Ea error and Tm range, plus plots."""
+        from nerd.pipeline.plugins.tempgrad.two_state import melt_fit
+
+        observations: List[Dict[str, Any]] = []
+        entities: Dict[str, Dict[str, Any]] = {"rg": {}, "tempgrad_series": {}}
+        plots: List[Dict[str, Any]] = []
+        for index, (series, fit) in enumerate(zip(series_list, result.series_results)):
+            item = "series %s" % series.series_id
+            meta = series.metadata or {}
+            rg_ids = set()
+            for key in ("rg_id",):
+                if self._safe_int(meta.get(key)) is not None:
+                    rg_ids.add(self._safe_int(meta.get(key)))
+            for value in meta.get("rg_ids") or []:
+                if self._safe_int(value) is not None:
+                    rg_ids.add(self._safe_int(value))
+            entity = [("tempgrad_series", series.series_id)] + [("rg", rg) for rg in sorted(rg_ids)]
+            params = dict(fit.params or {})
+            diagnostics = dict(fit.diagnostics or {})
+            temps_c = self._temps_c(series)
+            r2 = qc.finite(diagnostics.get("r2"))
+            curve: List[List[float]] = []
+            data: List[List[float]] = []
+            if mode == "two_state_melt":
+                needed = [qc.finite(params.get(name)) for name in ("a", "b", "c", "d", "f", "g")]
+                observed_y = [float(v) for v in series.y_values]
+                data = [[t, y] for t, y in zip(temps_c, observed_y)]
+                if None not in needed and temps_c:
+                    import numpy as np
+
+                    inv_t = 1.0 / (np.asarray(temps_c, dtype=float) + 273.15)
+                    predicted = melt_fit(inv_t, *needed)
+                    y = np.asarray(observed_y, dtype=float)
+                    ss_tot = float(np.sum((y - y.mean()) ** 2))
+                    if r2 is None and ss_tot > 0:
+                        r2 = 1.0 - float(np.sum((y - predicted) ** 2)) / ss_tot
+                    tm = needed[5]
+                    low, high = min(temps_c), max(temps_c)
+                    outside = max(low - tm, tm - high, 0.0)
+                    observations.append(qc.observe(
+                        "tm_outside_range_c", outside, item=item, entity=entity,
+                        message="Tm %.4g °C; measured %.4g–%.4g °C" % (tm, low, high)))
+                    grid = np.linspace(low, high, 41)
+                    curve = [[float(t), float(v)] for t, v in
+                             zip(grid, melt_fit(1.0 / (grid + 273.15), *needed))]
+                else:
+                    observations.append(qc.observe("tm_outside_range_c", None, item=item,
+                                                   entity=entity, message="The fit has no Tm (g)."))
+                x_label, y_label = "temperature (°C)", "log k"
+            else:
+                ea = qc.finite(params.get("activation_energy_kcal_per_mol"))
+                ea_err = qc.finite(params.get("activation_energy_err_kcal_per_mol"))
+                rel = abs(ea_err / ea) if ea and ea_err is not None else None
+                observations.append(qc.observe(
+                    "ea_rel_error", rel, item=item, entity=entity,
+                    message=None if ea_err is not None else "The fit reported no Ea error."))
+                slope, intercept = qc.finite(params.get("slope")), qc.finite(params.get("intercept"))
+                inv = [1000.0 / (t + 273.15) for t in temps_c]
+                data = [[x, math.log(float(k))] for x, k in zip(inv, series.y_values)
+                        if float(k) > 0]
+                if slope is not None and intercept is not None and inv:
+                    curve = [[x, slope * (x / 1000.0) + intercept] for x in (min(inv), max(inv))]
+                x_label, y_label = "1000 / T (1/K)", "ln k"
+            observations.append(qc.observe("fit_r2", r2, item=item, entity=entity))
+            for rg_id in rg_ids:
+                entities["rg"].setdefault(str(rg_id), {})
+            entities["tempgrad_series"][str(series.series_id)] = {"rg_ids": sorted(rg_ids)}
+            if index < self._MAX_SERIES_PLOTS:
+                plot_series = [{"name": "data", "kind": "points", "points": data}]
+                if curve:
+                    plot_series.append({"name": "fit", "kind": "line", "points": curve})
+                plots.append({
+                    "section": "Arrhenius fits" if mode != "two_state_melt" else "Two-state melt fits",
+                    "title": str(series.series_id), "x_label": x_label, "y_label": y_label,
+                    "series": plot_series,
+                    "note": "Showing %d of %d series." % (
+                        min(len(series_list), self._MAX_SERIES_PLOTS), len(series_list)),
+                })
+        return observations, entities, plots
 
     # ------------------------------------------------------------------
     # Helpers
@@ -252,11 +371,13 @@ class TempgradFitTask(Task):
             responses = entry.get("rates") or entry.get("k_values") or entry.get("responses")
             if temperatures is None or responses is None:
                 log.warning("Series config '%s' is missing temperatures or responses; skipping.", series_id)
+                self._drop(series_id, "missing temperatures or responses")
                 continue
             temp_vals = [float(v) for v in temperatures]
             resp_vals = [float(v) for v in responses]
             if len(temp_vals) != len(resp_vals):
                 log.warning("Series '%s' has mismatched temperature/response lengths; skipping.", series_id)
+                self._drop(series_id, "mismatched temperature/response lengths")
                 continue
             weights = None
             errors_key = "rate_errors" if mode == "arrhenius" else "response_errors"
@@ -754,6 +875,9 @@ class TempgradFitTask(Task):
             temps = entry["temps"]
             log_values = entry["log_kobs"]
             if len(temps) < min_points:
+                self._drop("%s|nt%s" % (entry.get("construct_disp") or entry.get("construct_id"),
+                                        entry.get("nt_id")),
+                           "%d temperature point(s), fewer than min_points=%s" % (len(temps), min_points))
                 continue
 
             combined = sorted(
@@ -1218,6 +1342,9 @@ class TempgradFitTask(Task):
             temps = entry["temps"]
             rates = entry["rates"]
             if len(temps) < min_points:
+                self._drop("%s|nt%s" % (entry.get("construct_disp") or entry.get("construct_id"),
+                                        entry.get("nt_id")),
+                           "%d temperature point(s), fewer than min_points=%s" % (len(temps), min_points))
                 continue
 
             combined = sorted(

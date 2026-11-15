@@ -8,9 +8,7 @@ from nerd.db import api as db_api
 from ._nmr_common import (
     build_scope_members,
     fetch_reactions,
-    prepare_reaction_inputs,
-    run_fit_for_reaction,
-    write_result_artifact,
+    fit_reaction,
 )
 from .base import Task, TaskContext, TaskScope, TaskScopeMember
 
@@ -108,6 +106,7 @@ class NmrAddKineticsTask(Task):
         species_filter: List[str] = inputs.get("species_list") or []
         substrate_filter: List[str] = inputs.get("substrates") or []
 
+        outcomes = []
         for row in reactions:
             metadata = dict(row)
 
@@ -130,25 +129,21 @@ class NmrAddKineticsTask(Task):
             metadata.setdefault("ntp_conc", row["substrate_conc"])
             metadata.setdefault("dms_conc", row["probe_conc"])
 
-            prepared = prepare_reaction_inputs(
+            outcomes.append(fit_reaction(
+                ctx.db,
                 row,
                 reaction_traces,
                 inputs["trace_roles"],
                 run_dir,
                 metadata=metadata,
-            )
-            species = str(metadata.get("species") or "ntp_probe")
-            result = run_fit_for_reaction(
-                ctx.db,
-                prepared,
                 task_id=task_id,
                 plugin_name=plugin_name,
                 plugin_options=plugin_options,
                 fit_params=fit_params,
-                species=species,
+                species=lambda prepared_meta: prepared_meta.get("species") or "ntp_probe",
                 model_name=model_name,
-            )
-            write_result_artifact(run_dir, prepared, result)
+            ))
+        return {"outcomes": outcomes}
 
     def resolve_scope(self, ctx: Optional[TaskContext], inputs: Any) -> TaskScope:
         if ctx is None or inputs is None:

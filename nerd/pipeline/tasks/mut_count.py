@@ -10,6 +10,7 @@ import copy
 import math
 import re
 import shutil
+import sqlite3
 from typing import Any, Dict, Tuple, Optional, List, Set
 
 from .base import Task, TaskContext, TaskScope, TaskScopeMember, WorkUnit
@@ -950,6 +951,10 @@ class MutCountTask(Task):
         ingested_runs = 0
         nucleotide_values_ingested = 0
         histogram_count = 0
+        sequence_mismatches = 0
+        skipped_reasons: Dict[str, str] = {}
+        depth_by_sample: Dict[str, List[Tuple[int, int]]] = {}
+        sample_ids: Dict[str, int] = {}
 
         for name in sample_names:
             sample_dir = artifacts_dir / name
@@ -959,6 +964,7 @@ class MutCountTask(Task):
                 log.debug("Found ShapeMapper profile for %s at %s", name, profile_path)
             else:
                 log.warning("No ShapeMapper profile found for %s under %s", name, sample_dir)
+                skipped_reasons[name] = "no profile found"
                 try:
                     txts = sorted([str(p.relative_to(run_dir)) for p in sample_dir.rglob("*.txt")])
                     if txts:
@@ -990,8 +996,10 @@ class MutCountTask(Task):
             sample_row = self._sample_row_for_name(ctx, inputs, name)
             if sample_row is None:
                 log.error("Sample %s not found in sequencing_samples; skipping ingestion.", name)
+                skipped_reasons[name] = "not in sequencing_samples"
                 continue
             s_id = int(sample_row["id"] if hasattr(sample_row, "keys") else sample_row[0])
+            sample_ids[name] = s_id
 
             probing_row = ctx.db.execute(
                 "SELECT id, construct_id, treated FROM probe_reactions WHERE s_id = ?",
@@ -999,6 +1007,7 @@ class MutCountTask(Task):
             ).fetchone()
             if probing_row is None:
                 log.error("No probe_reactions entry linked to sample %s (id=%s); skipping.", name, s_id)
+                skipped_reasons[name] = "no probe_reactions entry"
                 continue
             if hasattr(probing_row, "keys"):
                 rxn_id = int(probing_row["id"])
@@ -1015,6 +1024,7 @@ class MutCountTask(Task):
             ).fetchall()
             if not raw_nt_rows:
                 log.error("No meta_nucleotides found for construct %s (sample %s); skipping.", construct_id, name)
+                skipped_reasons[name] = "construct has no nucleotides"
                 continue
 
             def _row_to_dict(row: Any) -> Dict[str, Any]:
@@ -1071,6 +1081,7 @@ class MutCountTask(Task):
                 ).fetchone()
                 if existing is None:
                     log.error("Unable to insert or locate probe_fmod_run for %s; skipping fmod ingestion.", name)
+                    skipped_reasons[name] = "could not record the fmod run"
                     continue
                 run_id = int(existing["id"] if hasattr(existing, "keys") else existing[0])
             else:
@@ -1115,6 +1126,7 @@ class MutCountTask(Task):
 
                 profile_sequence = "".join((row.get("Sequence") or "") for row in profile_rows).upper().replace("T", "U")
                 if profile_sequence != db_sequence:
+                    sequence_mismatches += 1
                     log.warning(
                         "Sequence mismatch for %s when ingesting %s (profile vs construct). Skipping ingestion.",
                         name,
@@ -1145,6 +1157,7 @@ class MutCountTask(Task):
                     )
 
                 if sequence_mismatch:
+                    sequence_mismatches += 1
                     log.warning(
                         "Per-nucleotide sequence mismatch detected for %s (%s); skipping ingestion.",
                         name,
@@ -1162,6 +1175,11 @@ class MutCountTask(Task):
                         (run_id, valtype),
                     )
                 db_api.bulk_insert_fmod_vals(ctx.db, records)
+                if valtype == "modrate":
+                    depth_by_sample[name] = [
+                        (int(nt["site"]), int(record["read_depth"]))
+                        for nt, record in zip(nt_rows, records)
+                    ]
                 imported_valtypes.add(valtype)
                 nucleotide_values_ingested += len(records)
                 log.debug("Inserted %d probe_fmod_values records for %s (%s).", len(records), name, valtype)
@@ -1232,6 +1250,10 @@ class MutCountTask(Task):
 
             if inserted_for_sample:
                 ingested_runs += 1
+            else:
+                skipped_reasons.setdefault(
+                    name, "no profile was ingested (already present without overwrite, "
+                          "empty, wrong length or sequence mismatch)")
 
         temp_dir = run_dir / "shapemapper_temp"
         if temp_dir.exists():
@@ -1247,16 +1269,22 @@ class MutCountTask(Task):
             len(sample_names),
             ingested_runs,
         )
+        skipped_text = "; ".join("%s: %s" % item for item in sorted(skipped_reasons.items())[:10])
         if found_profiles != len(sample_names):
             raise ValueError(
-                "Scientific validation failed: ShapeMapper profiles were found for %d/%d samples."
-                % (found_profiles, len(sample_names))
+                "Scientific validation failed: ShapeMapper profiles were found for %d/%d samples "
+                "(%d skipped: %s)." % (found_profiles, len(sample_names), len(skipped_reasons),
+                                        skipped_text)
             )
         if ingested_runs != len(sample_names):
             raise ValueError(
-                "Scientific validation failed: results were ingested for %d/%d samples."
-                % (ingested_runs, len(sample_names))
+                "Scientific validation failed: results were ingested for %d/%d samples "
+                "(%d sequence mismatch(es); skipped: %s)."
+                % (ingested_runs, len(sample_names), sequence_mismatches, skipped_text)
             )
+        observations, distributions, entities, plots = self._qc_observations(
+            ctx, depth_by_sample, sample_ids, sequence_mismatches, len(skipped_reasons),
+        )
         return {
             "plugin": str(plugin_name),
             "counts": {
@@ -1265,11 +1293,136 @@ class MutCountTask(Task):
                 "samples_requested": len(sample_names), "samples_completed": ingested_runs,
                 "profiles_found": found_profiles, "profiles_missing": len(sample_names) - found_profiles,
                 "runs_ingested": ingested_runs, "nucleotide_values_ingested": nucleotide_values_ingested,
-                "sequence_mismatches": 0, "histograms": histogram_count,
+                "sequence_mismatches": sequence_mismatches, "histograms": histogram_count,
             },
-            "metrics": {"failed_sample_names": []},
+            "metrics": {"failed_sample_names": sorted(skipped_reasons)},
+            "checks": observations,
+            "distributions": distributions,
+            "entities": entities,
+            "plots": plots,
             "artifacts": [{"kind": "artifacts_directory", "path": str(artifacts_dir)}],
         }
+
+    def _qc_observations(
+        self,
+        ctx: TaskContext,
+        depth_by_sample: Dict[str, List[Tuple[int, int]]],
+        sample_ids: Dict[str, int],
+        sequence_mismatches: int,
+        samples_skipped: int,
+    ):
+        """Read-depth and mutation-rate checks for the ingested samples."""
+        from nerd import qc
+
+        observations: List[Dict[str, Any]] = []
+        distributions: Dict[str, Any] = {}
+        plots: List[Dict[str, Any]] = []
+        floor = self.qc_param("below_depth_floor_fraction", "floor")
+        for name, pairs in depth_by_sample.items():
+            depths = [depth for _, depth in pairs]
+            if not depths:
+                continue
+            item = "sample %s" % name
+            entity = ("sample", sample_ids.get(name, name))
+            observations.append(qc.observe("read_depth_median", qc.median(depths), item=item, entity=entity))
+            observations.append(qc.observe("read_depth_min", min(depths), item=item, entity=entity))
+            observations.append(qc.observe(
+                "zero_depth_fraction", sum(1 for d in depths if d <= 0) / len(depths),
+                item=item, entity=entity))
+            if floor is None:
+                observations.append(qc.observe(
+                    "below_depth_floor_fraction", None, item=item, entity=entity,
+                    message="Set below_depth_floor_fraction.floor to observe this fraction."))
+            else:
+                observations.append(qc.observe(
+                    "below_depth_floor_fraction", sum(1 for d in depths if d < floor) / len(depths),
+                    item=item, entity=entity))
+            distributions["sample %s read_depth" % name] = {
+                "min": min(depths), "median": qc.median(depths), "max": max(depths), "n": len(depths),
+            }
+            plots.append({
+                "section": "Read depth per sample", "title": name, "x_label": "site",
+                "y_label": "read depth", "log_y": True,
+                "series": [{"name": "read depth", "kind": "line",
+                            "points": [[site, depth] for site, depth in pairs]}],
+                "note": "Sites with depth 0 are not drawn on the log axis.",
+            })
+
+        entities: Dict[str, Dict[str, Any]] = {"rg": {}, "sample": {}}
+        for name, s_id in sample_ids.items():
+            entities["sample"][str(s_id)] = {"label": name}
+        rg_rows = []
+        if sample_ids:
+            try:
+                rg_rows = self._qc_reaction_groups(ctx, sample_ids)
+            except sqlite3.Error as exc:  # partial schemas in tests and legacy databases
+                log.debug("Skipping reaction-group QC: %s", exc)
+        for row in rg_rows:
+            rg_id = int(row[0])
+            label = str(row[1] or rg_id)
+            entities["rg"][str(rg_id)] = {"label": label}
+            rates = row[2]
+            untreated = [float(r[1]) for r in rates if int(r[0]) == 0]
+            treated = [float(r[1]) for r in rates if int(r[0]) != 0]
+            u_median, t_median = qc.median(untreated), qc.median(treated)
+            ratio = None
+            message = None
+            if not untreated:
+                message = "The group has no untreated sample with ingested rates."
+            elif not treated or not t_median:
+                message = "The group has no treated rates to compare against."
+            else:
+                ratio = u_median / t_median
+            observations.append(qc.observe(
+                "untreated_to_treated_rate_ratio", ratio, item="rg %s" % label,
+                entity=("rg", rg_id), message=message))
+            distributions["rg %s median modrate" % label] = {"untreated": u_median, "treated": t_median}
+        observations.append(qc.observe("sequence_mismatches", sequence_mismatches))
+        observations.append(qc.observe("samples_skipped", samples_skipped))
+        # Each sample's checks also count for its reaction group in 'nerd status'.
+        rg_of_sample: Dict[str, Optional[int]] = {}
+        for obs in observations:
+            pairs = obs.get("entities") or []
+            for kind, key in list(pairs):
+                if kind != "sample" or not str(key).isdigit():
+                    continue
+                if key not in rg_of_sample:
+                    try:
+                        found = ctx.db.execute("SELECT rg_id FROM probe_reactions WHERE s_id = ?",
+                                               (int(key),)).fetchone()
+                    except sqlite3.Error:
+                        found = None
+                    rg_of_sample[key] = found[0] if found is not None else None
+                if rg_of_sample[key] is not None:
+                    pairs.append(["rg", str(rg_of_sample[key])])
+        return observations, distributions, entities, plots
+
+    @staticmethod
+    def _qc_reaction_groups(ctx: TaskContext, sample_ids: Dict[str, int]) -> List[Tuple[Any, Any, List[Any]]]:
+        """(rg_id, rg_label, [(treated, modrate), ...]) for each touched group."""
+        placeholders = ",".join("?" for _ in sample_ids)
+        groups = ctx.db.execute(
+            "SELECT DISTINCT pr.rg_id, rg.rg_label FROM probe_reactions pr "
+            "LEFT JOIN probe_reaction_groups rg ON rg.rg_id = pr.rg_id "
+            "WHERE pr.s_id IN (%s) AND pr.rg_id IS NOT NULL ORDER BY pr.rg_id" % placeholders,
+            list(sample_ids.values()),
+        ).fetchall()
+        result = []
+        for row in groups:
+            rates = ctx.db.execute(
+                """
+                SELECT pr.treated, fv.fmod_val
+                FROM probe_fmod_values fv
+                JOIN probe_reactions pr ON pr.id = fv.rxn_id
+                JOIN sequencing_samples ss ON ss.id = pr.s_id
+                WHERE pr.rg_id = ? AND fv.valtype = 'modrate' AND ss.to_drop = 0
+                  AND fv.fmod_val IS NOT NULL
+                  AND fv.fmod_run_id = (SELECT MAX(fr.id) FROM probe_fmod_runs fr WHERE fr.s_id = pr.s_id)
+                """,
+                (row[0],),
+            ).fetchall()
+            result.append((row[0], row[1], [tuple(item) for item in rates]))
+        return result
 
     def _find_shapemapper_log(self, run_dir: Path, sample_dir: Path, sample_name: str) -> Optional[Path]:
         candidates = [

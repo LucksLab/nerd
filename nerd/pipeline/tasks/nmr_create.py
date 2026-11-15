@@ -161,7 +161,19 @@ class NmrCreateTask(Task):
                 updated += 1
         expected = sum(len((reaction.get("trace_files") or {})) for reaction in inputs.get("reactions", []))
         total = len(inputs.get("reactions", []))
-        return {"counts": {
+        missing = expected - traces_registered
+        from nerd import qc
+        from nerd.reporting.summary import TaskIssue
+        warnings = []
+        if missing:
+            warnings.append(TaskIssue(
+                "traces_missing",
+                "%d of %d trace file(s) named in the config were not registered."
+                % (missing, expected),
+            ))
+        return {"warnings": warnings,
+                "checks": [qc.observe("traces_missing", missing)],
+                "counts": {
             "attempted": total, "succeeded": total, "failed": 0, "skipped": 0,
             "reactions_imported": created, "reactions_updated": updated,
             "traces_expected": expected, "traces_registered": traces_registered,

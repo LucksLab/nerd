@@ -205,7 +205,13 @@ class DropTask(Task):
         missing_path.write_text("\n".join(missing) + ("\n" if missing else ""), encoding="utf-8")
         log.info("Listed %d samples not found in %s", len(missing), missing_path)
         already_set = len(found) - changed_count
+        from nerd import qc
         return {
+            "checks": [qc.observe(
+                "samples_not_found", len(missing),
+                message=(", ".join(missing[:10]) + (" ..." if len(missing) > 10 else ""))
+                if missing else None,
+            )],
             "counts": {
                 "attempted": len(sample_names), "succeeded": len(found),
                 "failed": 0, "skipped": len(missing), "requested": len(sample_names),

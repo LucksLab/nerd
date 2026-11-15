@@ -407,13 +407,12 @@ after the last progress line:
 
 ```text
 create: completed (task 1, my_experiment)
-counts: attempted=42, buffers_created=2, buffers_failed=0, buffers_unchanged=0,
-buffers_updated=0, constructs_created=3, constructs_failed=0,
-constructs_unchanged=0, constructs_updated=0, derived_samples_processed=12,
-failed=0, samples_created=24, samples_failed=0, samples_unchanged=0,
-samples_updated=0, sequencing_runs_created=1, sequencing_runs_failed=0,
-sequencing_runs_unchanged=0, sequencing_runs_updated=0, skipped=0,
-succeeded=42, unresolved_references=0
+counts: attempted=42, buffers_created=2, buffers_updated=0, constructs_created=3,
+constructs_updated=0, derived_samples_processed=12, failed=0, samples_created=24,
+samples_updated=0, sequencing_runs_created=1, sequencing_runs_updated=0, skipped=0,
+succeeded=42
+qc: not_configured=3
+qc: 3 check(s) have no threshold and only report their observed value; see qc.json in the run directory.
 elapsed: 3.412s
 log: /scratch/abc123/nerd-work/my-experiment/results/run_logs/2026-08-19T10-14-02__cfg-a1b2c3d.log
 database: /scratch/abc123/nerd-work/my-experiment/results/nerd.sqlite

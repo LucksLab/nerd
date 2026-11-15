@@ -8,9 +8,7 @@ from nerd.db import api as db_api
 from ._nmr_common import (
     build_scope_members,
     fetch_reactions,
-    prepare_reaction_inputs,
-    run_fit_for_reaction,
-    write_result_artifact,
+    fit_reaction,
 )
 from .base import Task, TaskContext, TaskScope, TaskScopeMember
 
@@ -83,29 +81,26 @@ class NmrDegKineticsTask(Task):
         fit_params = inputs.get("fit_params") or {}
         model_name = str(inputs.get("model") or plugin_name or "nmr_deg")
 
+        outcomes = []
         for row in reactions:
             metadata = dict(row)
             metadata.setdefault("species", inputs.get("species") or row["probe"] or "dms")
-
-            prepared = prepare_reaction_inputs(
+            species = str(inputs.get("species") or metadata.get("species") or "dms")
+            outcomes.append(fit_reaction(
+                ctx.db,
                 row,
                 trace_map.get(row["id"], {}),
                 inputs["trace_roles"],
                 run_dir,
                 metadata=metadata,
-            )
-            species = str(inputs.get("species") or metadata.get("species") or "dms")
-            result = run_fit_for_reaction(
-                ctx.db,
-                prepared,
                 task_id=task_id,
                 plugin_name=plugin_name,
                 plugin_options=plugin_options,
                 fit_params=fit_params,
                 species=species,
                 model_name=model_name,
-            )
-            write_result_artifact(run_dir, prepared, result)
+            ))
+        return {"outcomes": outcomes}
 
     def resolve_scope(self, ctx: Optional[TaskContext], inputs: Any) -> TaskScope:
         if ctx is None or inputs is None:

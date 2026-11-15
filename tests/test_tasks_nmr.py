@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from typing import Dict, List
 
+import re
+
 import pytest
 
 from nerd.db import api as db_api
@@ -332,5 +334,8 @@ def test_fit_rejects_relative_trace_path_left_by_old_nmr_create(tmp_path):
     )
     task = NmrDegKineticsTask()
     inputs, _ = task.prepare({"nmr_deg_kinetics": {"reaction_ids": [reaction_id], "plugin": "stub"}})
-    with pytest.raises(FileNotFoundError, match="relative path 'nmr/old.csv'.*re-run nmr_create"):
-        task.consume_outputs(ctx, inputs, {}, run_dir, task_id=None)
+    # A bad reaction is recorded as a missing-trace failure instead of aborting the task.
+    outcome, = task.consume_outputs(ctx, inputs, {}, run_dir, task_id=None)["outcomes"]
+    assert outcome.status == "failed"
+    assert outcome.reason == "missing_trace"
+    assert re.search(r"relative path 'nmr/old.csv'.*re-run nmr_create", outcome.message)

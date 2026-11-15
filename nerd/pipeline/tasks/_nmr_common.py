@@ -144,6 +144,64 @@ def run_fit_for_reaction(
         raise
 
 
+@dataclass
+class ReactionOutcome:
+    """What happened to one reaction: fitted, or why it was not."""
+
+    reaction_id: int
+    label: str
+    status: str  # "completed" or "failed"
+    reason: Optional[str] = None  # "missing_trace" or "fit_error"
+    message: Optional[str] = None
+    result: Optional[FitResult] = None
+    temperature: Optional[float] = None
+
+
+def fit_reaction(
+    ctx_db: sqlite3.Connection,
+    row: sqlite3.Row,
+    trace_records: Mapping[str, sqlite3.Row],
+    trace_roles: Mapping[str, str],
+    run_dir: Path,
+    *,
+    metadata: Mapping[str, Any],
+    task_id: Optional[int],
+    plugin_name: str,
+    plugin_options: Mapping[str, Any],
+    fit_params: Mapping[str, Any],
+    species: Any,
+    model_name: str,
+) -> ReactionOutcome:
+    """Stage, fit and persist one reaction; record a failure instead of raising.
+
+    One bad reaction no longer aborts the task: the failure is returned so
+    the task reports partial_success and still fits the other reactions.
+    ``species`` may be a callable taking the prepared metadata.
+    """
+    reaction_id = int(row["id"])
+    label = str(row["kinetic_data_dir"] if "kinetic_data_dir" in row.keys() else reaction_id)
+    temperature = row["temperature"] if "temperature" in row.keys() else None
+    try:
+        prepared = prepare_reaction_inputs(row, trace_records, trace_roles, run_dir, metadata=metadata)
+    except (FileNotFoundError, ValueError) as exc:
+        log.error("Reaction %s skipped: %s", reaction_id, exc)
+        return ReactionOutcome(reaction_id, label, "failed", "missing_trace", str(exc),
+                               temperature=temperature)
+    species_value = species(prepared.metadata) if callable(species) else species
+    try:
+        result = run_fit_for_reaction(
+            ctx_db, prepared, task_id=task_id, plugin_name=plugin_name,
+            plugin_options=plugin_options, fit_params=fit_params,
+            species=str(species_value), model_name=model_name,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded on the fit run and in the summary
+        log.exception("Fit failed for reaction %s: %s", reaction_id, exc)
+        return ReactionOutcome(reaction_id, label, "failed", "fit_error", str(exc),
+                               temperature=temperature)
+    write_result_artifact(run_dir, prepared, result)
+    return ReactionOutcome(reaction_id, label, "completed", result=result, temperature=temperature)
+
+
 def write_result_artifact(run_dir: Path, prepared: PreparedReaction, result: FitResult) -> Path:
     """Persist a JSON artifact summarizing the fit."""
     out_dir = run_dir / "results"

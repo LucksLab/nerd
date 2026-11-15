@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
+from nerd import qc
+from nerd.reporting.summary import TaskIssue
+from nerd.utils.hashing import Fingerprint
+
+from ._nmr_common import fetch_reactions
 from .base import Task, TaskContext, TaskScope
 from .nmr_add_kinetics import NmrAddKineticsTask
 from .nmr_deg_kinetics import NmrDegKineticsTask
@@ -55,31 +61,58 @@ class NmrKineticFitTask(Task):
         run_dir: Path,
         task_id: Optional[int] = None,
     ) -> Dict[str, Any]:
-        self._delegate(str(inputs["fit_type"])).consume_outputs(
+        delegated = self._delegate(str(inputs["fit_type"])).consume_outputs(
             ctx, inputs, params, run_dir, task_id=task_id
-        )
-        rows = ctx.db.execute(
-            "SELECT id, plugin, status FROM nmr_fit_runs WHERE task_id=? ORDER BY id",
-            (task_id,),
-        ).fetchall() if task_id is not None else []
-        completed = sum(1 for row in rows if row["status"] == "completed")
-        failed = sum(1 for row in rows if row["status"] == "failed")
-        fit_ids = [int(row["id"]) for row in rows]
-        r2_values = []
-        chisq_values = []
-        if fit_ids:
-            placeholders = ",".join("?" for _ in fit_ids)
-            for row in ctx.db.execute(
-                "SELECT param_name, param_numeric FROM nmr_fit_params "
-                "WHERE fit_run_id IN (%s) AND param_name IN ('r2','chisq')" % placeholders,
-                fit_ids,
-            ).fetchall():
-                if row["param_name"] == "r2" and row["param_numeric"] is not None:
-                    r2_values.append(float(row["param_numeric"]))
-                if row["param_name"] == "chisq" and row["param_numeric"] is not None:
-                    chisq_values.append(float(row["param_numeric"]))
-        attempted = len(rows)
-        plugin = str(inputs.get("plugin") or (rows[0]["plugin"] if rows else "")) or None
+        ) or {}
+        outcomes = list(delegated.get("outcomes") or [])
+        completed = sum(1 for item in outcomes if item.status == "completed")
+        failed = sum(1 for item in outcomes if item.status == "failed")
+        missing_traces = sum(1 for item in outcomes if item.reason == "missing_trace")
+        fit_errors = sum(1 for item in outcomes if item.reason == "fit_error")
+        r2_values: List[float] = []
+        chisq_values: List[float] = []
+        observations: List[Dict[str, Any]] = []
+        failures: List[TaskIssue] = []
+        entities: Dict[str, Dict[str, Any]] = {"nmr_reaction": {}}
+        rate_points: List[List[float]] = []
+        for item in outcomes:
+            label = "reaction %s (%s)" % (item.reaction_id, item.label)
+            entity = ("nmr_reaction", item.reaction_id)
+            entities["nmr_reaction"][str(item.reaction_id)] = {
+                "label": item.label, "failed": item.status != "completed",
+                "fit_type": inputs["fit_type"],
+            }
+            if item.status != "completed":
+                failures.append(TaskIssue(item.reason or "fit_error", item.message or "", item=label))
+                continue
+            result = item.result
+            r2 = qc.finite(result.r2)
+            if r2 is not None:
+                r2_values.append(r2)
+            chisq = qc.finite(result.chisq)
+            if chisq is not None:
+                chisq_values.append(chisq)
+            k_value = qc.finite(result.k_value)
+            k_error = qc.finite(result.k_error)
+            rel = abs(k_error / k_value) if k_value and k_error is not None else None
+            observations.append(qc.observe("fit_r2", r2, item=label, entity=entity))
+            observations.append(qc.observe("k_rel_error", rel, item=label, entity=entity,
+                                           message=None if k_error is not None else
+                                           "The fit reported no k error."))
+            temperature = qc.finite(item.temperature)
+            if temperature is not None and k_value and k_value > 0:
+                rate_points.append([temperature, k_value])
+        observations.append(qc.observe("fit_failures", fit_errors))
+        observations.append(qc.observe("missing_trace_failures", missing_traces))
+        attempted = len(outcomes)
+        plugin = str(inputs.get("plugin") or "") or None
+        plots = []
+        if rate_points:
+            plots.append({
+                "section": "Fitted rate constants", "title": "k by temperature",
+                "x_label": "temperature (°C)", "y_label": "k", "log_y": True,
+                "series": [{"name": "k", "kind": "points", "points": rate_points}],
+            })
         def _quality_summary(values):
             if not values:
                 return None
@@ -92,11 +125,17 @@ class NmrKineticFitTask(Task):
                        "reactions_attempted": attempted, "reactions_succeeded": completed,
                        "reactions_failed": failed,
                        "reactions_skipped": max(0, attempted - completed - failed),
-                       "convergence_failures": failed, "missing_trace_failures": 0},
+                       "convergence_failures": fit_errors,
+                       "missing_trace_failures": missing_traces},
             "metrics": {"fit_type": inputs["fit_type"],
                         "fit_success_rate": (completed / attempted if attempted else None),
                         "r2_summary": _quality_summary(r2_values),
                         "chisq_summary": _quality_summary(chisq_values)},
+            "failures": failures,
+            "checks": observations,
+            "distributions": {"r2": r2_values, "chisq": chisq_values},
+            "entities": entities,
+            "plots": plots,
             "artifacts": [{"kind": "results_directory", "path": str(run_dir / "results")}],
         }
 

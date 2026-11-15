@@ -134,7 +134,7 @@ class QCConfigError(ValueError):
 
 
 def observe(name: str, observed: Any, *, item: Optional[str] = None,
-            entity: Optional[Tuple[str, Any]] = None,
+            entity: Any = None,
             message: Optional[str] = None,
             comparator: Optional[str] = None) -> Dict[str, Any]:
     """Build one observation a task returns under ``checks``.
@@ -146,7 +146,10 @@ def observe(name: str, observed: Any, *, item: Optional[str] = None,
         observed = None
     payload: Dict[str, Any] = {"name": name, "observed": observed, "item": item}
     if entity is not None:
-        payload["entity"] = [str(entity[0]), str(entity[1])]
+        # One (kind, key) pair, or a list of them when a check describes
+        # several entities (a tempgrad series spanning reaction groups).
+        pairs = entity if isinstance(entity, list) else [entity]
+        payload["entities"] = [[str(kind), str(key)] for kind, key in pairs]
     if message:
         payload["message"] = message
     if comparator:
@@ -289,15 +292,12 @@ def entity_statuses(observations: Sequence[Mapping[str, Any]], checks: Sequence[
         for kind, items in (entities or {}).items()
     }
     for obs, check in zip(observations, checks):
-        entity = obs.get("entity")
-        if not entity:
-            continue
-        kind, key = str(entity[0]), str(entity[1])
-        record = result.setdefault(kind, {}).setdefault(key, {})
-        current = record.get("qc_status", "pass")
-        if _RANK.get(check.status, 0) > _RANK.get(current, 0):
-            current = check.status
-        record["qc_status"] = current
+        for kind, key in obs.get("entities") or []:
+            record = result.setdefault(str(kind), {}).setdefault(str(key), {})
+            current = record.get("qc_status", "pass")
+            if _RANK.get(check.status, 0) > _RANK.get(current, 0):
+                current = check.status
+            record["qc_status"] = current
     for items in result.values():
         for record in items.values():
             if record.get("failed"):

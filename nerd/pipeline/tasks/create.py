@@ -434,6 +434,61 @@ class CreateTask(Task):
             log.warning("Failed to write text creation log at %s: %s", text_path, exc)
 
 
+    @staticmethod
+    def _fastq_problems(samples: Iterable[Dict[str, Any]]) -> List[str]:
+        """Local FASTQ files that are missing or empty (remote sources are not read)."""
+        problems: List[str] = []
+        for sample in samples or []:
+            if not sample.get("fq_dir") or normalize_source(sample.get("fq_source")) != LOCAL:
+                continue
+            try:
+                paths = local_fastq_paths(str(sample["fq_dir"]), str(sample.get("r1_file", "")),
+                                          str(sample.get("r2_file", "")))
+            except (OSError, ValueError):
+                continue
+            for path in paths:
+                try:
+                    if path.stat().st_size == 0:
+                        problems.append("%s: %s is empty" % (sample.get("sample_name"), path))
+                except OSError:
+                    problems.append("%s: %s is missing" % (sample.get("sample_name"), path))
+        return problems
+
+    def _qc_observations(self, ctx: TaskContext, samples: List[Dict[str, Any]]):
+        """Time points and untreated controls per touched group; FASTQ problems."""
+        from nerd import qc
+
+        observations: List[Dict[str, Any]] = []
+        entities: Dict[str, Dict[str, Any]] = {"rg": {}}
+        labels: List[str] = []
+        for sample in samples or []:
+            label = sample.get("reaction_group")
+            if label not in (None, "") and label not in labels:
+                labels.append(label)
+        for label in labels:
+            rg_id = db_api.find_rg_id_by_label(ctx.db, label)
+            if rg_id is None:
+                continue
+            entity = ("rg", rg_id)
+            item = "rg %s" % label
+            times = ctx.db.execute(
+                "SELECT COUNT(DISTINCT reaction_time) FROM probe_reactions WHERE rg_id = ? AND treated = 1",
+                (rg_id,),
+            ).fetchone()[0]
+            untreated = ctx.db.execute(
+                "SELECT COUNT(*) FROM probe_reactions WHERE rg_id = ? AND treated = 0", (rg_id,),
+            ).fetchone()[0]
+            observations.append(qc.observe("group_time_points", int(times), item=item, entity=entity))
+            observations.append(qc.observe("group_untreated_controls", int(untreated), item=item,
+                                           entity=entity))
+            entities["rg"][str(rg_id)] = {"label": str(label)}
+        problems = self._fastq_problems(samples)
+        observations.append(qc.observe(
+            "fastq_missing_or_empty", len(problems),
+            message="; ".join(problems[:10]) or None,
+        ))
+        return observations, entities
+
     def command(self, ctx, inputs: Dict[str, Any], params: Dict[str, Any]) -> Optional[str]:
         """
         This is a pure-Python task, so no shell command is executed.
@@ -806,21 +861,22 @@ class CreateTask(Task):
             # Re-raise the exception to ensure the task is marked as failed
             raise
 
-        # Pure-Python ingestion; no external command required.
-        counts: Dict[str, int] = {"unresolved_references": 0}
+        # Pure-Python ingestion; no external command required. An unresolved
+        # reference or a failed row aborts the import, so a finished run has
+        # none; only real created/updated counts are reported.
+        counts: Dict[str, int] = {}
         names = {"meta_constructs": "constructs", "meta_buffers": "buffers",
                  "sequencing_runs": "sequencing_runs", "samples": "samples"}
         for section, public_name in names.items():
             entries = created_log.get(section, [])
             counts[public_name + "_created"] = sum(1 for item in entries if item.get("status") == "created")
             counts[public_name + "_updated"] = sum(1 for item in entries if item.get("status") == "updated")
-            counts[public_name + "_unchanged"] = 0
-            counts[public_name + "_failed"] = 0
         processed = sum(len(v) for v in created_log.values()) + len(derived_data)
         # The current helper does not distinguish inserted from updated derived samples.
         counts["derived_samples_processed"] = len(derived_data)
         counts.update({"attempted": processed, "succeeded": processed, "failed": 0, "skipped": 0})
-        return {"counts": counts, "artifacts": [
+        observations, entities = self._qc_observations(ctx, samples_data)
+        return {"counts": counts, "checks": observations, "entities": entities, "artifacts": [
             {"kind": "ingest_json", "path": str(run_dir / "created_objects.json")},
             {"kind": "ingest_log", "path": str(run_dir / "created_objects.log")},
         ]}
