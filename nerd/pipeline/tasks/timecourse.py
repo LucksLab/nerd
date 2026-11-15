@@ -16,12 +16,13 @@ from nerd.db import api as db_api
 from nerd.pipeline.plugins.timecourse import (
     NucleotideSeries,
     TimecourseRequest,
+    available_timecourse_engines,
     load_timecourse_engine,
     ROUND_CONSTRAINED,
     ROUND_FREE,
     ROUND_GLOBAL,
 )
-from nerd.pipeline.tasks.base import Task, TaskContext, TaskScope, TaskScopeMember, WorkUnit
+from nerd.pipeline.tasks.base import NoWorkPerformedError, Task, TaskContext, TaskScope, TaskScopeMember, WorkUnit
 from nerd.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -43,6 +44,14 @@ class ProbeTimecourseTask(Task):
 
         block = dict(cfg[self.name])
         block["engine"] = str(block.get("engine") or "python_baseline")
+        engines = available_timecourse_engines()
+        engine_cls = engines.get(block["engine"].strip().lower())
+        if engine_cls is not None and not getattr(engine_cls, "available", True):
+            usable = sorted(name for name, cls in engines.items() if getattr(cls, "available", True))
+            raise ValueError(
+                "engine '%s' is not implemented yet; available: %s"
+                % (block["engine"], ", ".join(usable))
+            )
 
         rounds_raw = block.get("rounds")
         if not rounds_raw:
@@ -251,6 +260,29 @@ class ProbeTimecourseTask(Task):
 
     def command(self, ctx: TaskContext, inputs: Dict[str, Any], params: Dict[str, Any]) -> Optional[str]:
         return None
+
+    def ensure_work_performed(self, result: Any) -> None:
+        """Also fail when reaction groups were attempted but no fit round succeeded.
+
+        Every round being skipped (no usable data, or an engine that returns
+        only skipped rounds) produces no fits; recording that as completed
+        would make the identical config a cache hit later.
+        """
+        super().ensure_work_performed(result)
+        counts = result.get("counts") if isinstance(result, dict) else None
+        if not isinstance(counts, dict) or "rounds_succeeded" not in counts:
+            return
+        if int(counts["rounds_succeeded"] or 0) == 0:
+            raise NoWorkPerformedError(
+                "No work was performed: %s attempted %d round(s) across %d reaction "
+                "group(s) but none succeeded (%d skipped). Check that the selected "
+                "reaction groups have usable fmod data and that the engine '%s' "
+                "can fit them." % (
+                    self.name, int(counts.get("rounds_attempted") or 0),
+                    int(counts.get("reaction_groups") or 0),
+                    int(counts.get("rounds_skipped") or 0), result.get("engine"),
+                )
+            )
 
     def consume_outputs(
         self,

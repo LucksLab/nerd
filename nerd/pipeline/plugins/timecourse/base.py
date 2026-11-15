@@ -77,6 +77,8 @@ class TimecourseEngine(abc.ABC):
     """Abstract base class for probe timecourse engines."""
 
     name: str = "abstract"
+    #: False for registered placeholders that cannot fit data yet; tasks refuse them.
+    available: bool = True
 
     def __init__(self, **kwargs: Any) -> None:
         self._options: Dict[str, Any] = dict(kwargs)

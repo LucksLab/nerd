@@ -107,3 +107,54 @@ def test_detached_in_process_unit_with_zero_work_fails(conn, tmp_path, monkeypat
     assert _states(conn, _CountingTask.name) == ["failed"]
     task_id = conn.execute("SELECT id FROM core_tasks").fetchone()["id"]
     assert store.latest_attempt_for_task(conn, task_id)["scheduler_state"] == "validation_failed"
+
+
+# --- probe_timecourse: placeholder engine and all-skipped rounds ---------------
+
+from nerd.pipeline.plugins.timecourse import base as tc_base  # noqa: E402
+from nerd.pipeline.plugins.timecourse.base import (  # noqa: E402
+    NucleotideSeries,
+    RoundResult,
+    TimecourseEngine,
+    TimecourseResult,
+)
+from nerd.pipeline.tasks.timecourse import ProbeTimecourseTask  # noqa: E402
+
+
+def test_ode_fit_engine_is_refused_before_any_work():
+    with pytest.raises(ValueError) as excinfo:
+        ProbeTimecourseTask().prepare({"probe_timecourse": {"engine": "ode_fit", "rg_ids": [1]}})
+    message = str(excinfo.value)
+    assert message.startswith("engine 'ode_fit' is not implemented yet; available: ")
+    assert "python_baseline" in message and "r_integration" in message
+    assert "ode_fit," not in message and not message.endswith("ode_fit")
+
+
+class _AllSkippedEngine(TimecourseEngine):
+    name = "_all_skipped"
+    version = "0"
+
+    def run(self, request):
+        return TimecourseResult(
+            engine=self.name, engine_version=self.version,
+            metadata={"rg_id": request.rg_id},
+            rounds=tuple(RoundResult(round_id=str(r), status="skipped") for r in request.rounds),
+        )
+
+
+def test_timecourse_with_every_round_skipped_fails(conn, tmp_path, monkeypatch):
+    monkeypatch.setitem(tc_base._REGISTRY, _AllSkippedEngine.name, _AllSkippedEngine)
+    conn.execute("INSERT INTO probe_reaction_groups (rg_id, rg_label) VALUES (1, 'rg1')")
+    conn.commit()
+    series = [NucleotideSeries(nt_id=1, timepoints=[0.0, 1.0, 2.0], fmod_values=[0.0, 0.1, 0.2])]
+    monkeypatch.setattr(ProbeTimecourseTask, "_load_rg_dataset",
+                        lambda self, *a, **k: (series, {}))
+    monkeypatch.setattr(ProbeTimecourseTask, "_persist_result", lambda self, *a, **k: None)
+    cfg = _cfg(tmp_path)
+    cfg["probe_timecourse"] = {"engine": _AllSkippedEngine.name, "rg_ids": [1],
+                               "valtype": "modrate"}
+
+    with pytest.raises(NoWorkPerformedError, match="none succeeded"):
+        ProbeTimecourseTask().exec(conn, cfg)
+
+    assert _states(conn, ProbeTimecourseTask.name) == ["failed"]
