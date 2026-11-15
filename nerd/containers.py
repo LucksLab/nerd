@@ -288,6 +288,42 @@ def inspect_container(
     return result
 
 
+def inspect_native(
+    binary: str,
+    profile: ExecutorProfile,
+    runner: Optional[HostCommands] = None,
+) -> ContainerReadiness:
+    """Check that a native (non-container) executable is usable on the execution host."""
+    host = str(profile.options.get("host") or "local")
+    result = ContainerReadiness(True, profile.name, profile.executor_type, host)
+    commands = runner or HostCommands(profile)
+
+    if profile.executor_type == "ssh_slurm" and runner is None:
+        missing = [name for name in ("ssh", "rsync") if shutil.which(name) is None]
+        result.add("ssh_prerequisites", not missing,
+                   "OpenSSH and rsync are available" if not missing else
+                   "Missing controller command(s): %s" % ", ".join(missing))
+        if missing:
+            return result
+
+    quoted = shlex.quote(binary)
+    found = commands.run("command -v %s" % quoted)
+    location = (found.stdout or "").strip().splitlines()
+    result.add("binary", found.returncode == 0,
+               location[-1] if found.returncode == 0 and location else
+               "%s was not found on PATH in the execution environment" % binary)
+    if found.returncode != 0:
+        return result
+
+    version = commands.run("%s --version" % quoted)
+    text = ((version.stdout or "") + (version.stderr or "")).strip().splitlines()
+    result.add("version", version.returncode == 0,
+               text[0] if version.returncode == 0 and text else
+               "%s --version exited %d%s" % (binary, version.returncode,
+                                             (": " + text[-1]) if text else ""))
+    return result
+
+
 def _cache_path(spec: ContainerSpec, cache_dir: str) -> str:
     identity = spec.digest or (spec.immutable_reference or "").rsplit("@", 1)[-1]
     if not _DIGEST_RE.fullmatch(identity):

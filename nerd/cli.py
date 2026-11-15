@@ -783,7 +783,9 @@ def _container_cli_context(
     config_path: Path,
     profile_name: Optional[str],
     context: Optional[ProjectContext] = None,
+    allow_native: bool = False,
 ):
+    """Resolve (spec, profile, tool_cfg); spec is None for native configs when allowed."""
     from nerd.containers import container_requested, shapemapper_container_spec
     from nerd.scheduler.profiles import load_executor_profile
 
@@ -793,8 +795,16 @@ def _container_cli_context(
         raise ValueError("This command requires the ShapeMapper mut_count plugin.")
     tool_cfg = block.get("tool") or {}
     if not container_requested(tool_cfg):
+        if allow_native:
+            return None, load_executor_profile(cfg, profile_name), tool_cfg
         raise ValueError("ShapeMapper is configured for native/custom execution; no image is required.")
     return shapemapper_container_spec(tool_cfg), load_executor_profile(cfg, profile_name), tool_cfg
+
+
+_NATIVE_SHAPEMAPPER_HINT = (
+    "Install ShapeMapper on the execution host or set mut_count.tool.bin to its full path; "
+    "to use the published container instead, remove tool.bin or set tool.execution: container."
+)
 
 
 def _show_readiness(result) -> None:
@@ -812,6 +822,18 @@ def _readiness_summary(result, spec, workflow: str) -> TaskSummary:
     failures = [TaskIssue("container_" + str(check["name"]), str(check["message"]))
                 for check in result.checks if not check["ok"]]
     runtime = result.runtime
+    if spec is None:  # native ShapeMapper binary; no image involved
+        return TaskSummary(
+            status="success" if result.ready else "failed", workflow=workflow,
+            counts={"attempted": len(result.checks), "succeeded": passed,
+                    "failed": len(result.checks) - passed, "skipped": 0,
+                    "checks_total": len(result.checks), "checks_passed": passed},
+            metrics={"execution_host": result.execution_host, "executor": result.profile,
+                     "executor_type": result.executor_type, "execution": "native"},
+            failures=[TaskIssue("native_" + str(check["name"]), str(check["message"]))
+                      for check in result.checks if not check["ok"]],
+            next_actions=([_NATIVE_SHAPEMAPPER_HINT] if not result.ready else []),
+        )
     return TaskSummary(
         status="success" if result.ready else "failed", workflow=workflow,
         engine=runtime.command if runtime else None,
@@ -835,15 +857,27 @@ def _inspect_shapemapper(
     profile: Optional[str],
     json_output: bool = False,
     context: Optional[ProjectContext] = None,
+    allow_native: bool = False,
 ) -> None:
-    from nerd.containers import inspect_container
+    from nerd.containers import inspect_container, inspect_native
+    from nerd.pipeline.plugins.mutcount.shapemapper import ShapeMapperPlugin
     try:
-        spec, executor_profile, tool_cfg = _container_cli_context(config_path, profile, context)
-        result = inspect_container(spec, executor_profile, tool_cfg)
+        spec, executor_profile, tool_cfg = _container_cli_context(
+            config_path, profile, context, allow_native=allow_native
+        )
+        if spec is None:
+            binary = str(tool_cfg.get("bin") or ShapeMapperPlugin.default_binary())
+            result = inspect_native(binary, executor_profile)
+        else:
+            result = inspect_container(spec, executor_profile, tool_cfg)
         if json_output:
             _emit_summary(_readiness_summary(result, spec, "container_inspect"), True)
         else:
+            if spec is None:
+                typer.echo("execution: native (%s)" % binary)
             _show_readiness(result)
+            if spec is None and not result.ready:
+                typer.echo("hint: %s" % _NATIVE_SHAPEMAPPER_HINT, err=True)
         if not result.ready:
             raise typer.Exit(code=1)
     except typer.Exit:
@@ -890,9 +924,10 @@ def plugin_doctor_shapemapper(
     profile: Optional[str] = typer.Option(None, "--profile", "-p", help="Executor profile."),
     json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
 ):
-    """Check ShapeMapper runtime and immutable-image readiness."""
+    """Check ShapeMapper runtime and immutable-image (or native binary) readiness."""
     _inspect_shapemapper(
-        config_path, profile, json_output, _command_context(ctx, None, None)
+        config_path, profile, json_output, _command_context(ctx, None, None),
+        allow_native=True,
     )
 
 
@@ -1501,7 +1536,7 @@ def legacy_doctor(
     """Deprecated compatibility wrapper for plugin doctor shapemapper."""
     _deprecated("doctor", "plugin doctor shapemapper")
     _inspect_shapemapper(
-        config_path, profile, context=_command_context(ctx, None, None)
+        config_path, profile, context=_command_context(ctx, None, None), allow_native=True
     )
 
 

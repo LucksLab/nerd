@@ -324,3 +324,74 @@ def test_container_provenance_is_persisted_on_controller(tmp_path):
     assert row["runtime_version"] == "apptainer 1.3.6"
     assert json.loads(row["provenance_json"])["oci_digest"] == DIGEST
     conn.close()
+
+
+def _native_config(tmp_path, tool_yaml):
+    config = tmp_path / "mut_count.yaml"
+    config.write_text(
+        "run:\n  label: native\n  output_dir: %s\n"
+        "mut_count:\n  plugin: shapemapper\n  tool:\n%s" % (tmp_path / "out", tool_yaml)
+    )
+    return config
+
+
+def _fake_native_subprocess(monkeypatch, *, present):
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(list(args))
+        script = args[-1]
+        if script.startswith("command -v"):
+            if present:
+                return subprocess.CompletedProcess(args, 0, "/opt/sm/bin/shapemapper\n", "")
+            return subprocess.CompletedProcess(args, 1, "", "")
+        if script.endswith("--version"):
+            return subprocess.CompletedProcess(args, 0, "ShapeMapper v2.3\n", "")
+        raise AssertionError("unexpected host command: %s" % script)
+
+    monkeypatch.setattr("nerd.containers.subprocess.run", fake_run)
+    return calls
+
+
+def test_plugin_doctor_native_binary_present_is_ready(cli_runner, tmp_path, monkeypatch):
+    config = _native_config(tmp_path, "    bin: /opt/sm/bin/shapemapper\n")
+    calls = _fake_native_subprocess(monkeypatch, present=True)
+    result = cli_runner.invoke(app, ["plugin", "doctor", "shapemapper", str(config)])
+    assert result.exit_code == 0, result.output
+    assert "execution: native (/opt/sm/bin/shapemapper)" in result.output
+    assert "OK  binary: /opt/sm/bin/shapemapper" in result.output
+    assert "OK  version: ShapeMapper v2.3" in result.output
+    assert "ready: yes" in result.output
+    assert [c[:2] for c in calls] == [["bash", "-lc"], ["bash", "-lc"]]
+    assert calls[0][-1] == "command -v /opt/sm/bin/shapemapper"
+
+
+def test_plugin_doctor_native_binary_missing_fails_with_hint(cli_runner, tmp_path, monkeypatch):
+    config = _native_config(tmp_path, "    execution: native\n")
+    calls = _fake_native_subprocess(monkeypatch, present=False)
+    result = cli_runner.invoke(app, ["plugin", "doctor", "shapemapper", str(config)])
+    assert result.exit_code == 1, result.output
+    # default_binary() is used when tool.bin is not set
+    assert calls[0][-1] == "command -v shapemapper"
+    assert "NOT READY  binary: shapemapper was not found on PATH" in result.output
+    assert "ready: no" in result.output
+    assert "hint: Install ShapeMapper on the execution host" in result.output
+    assert "Inspection failed" not in result.output
+
+
+def test_plugin_doctor_native_json_reports_failure(cli_runner, tmp_path, monkeypatch):
+    config = _native_config(tmp_path, "    execution: native\n")
+    _fake_native_subprocess(monkeypatch, present=False)
+    result = cli_runner.invoke(app, ["plugin", "doctor", "shapemapper", str(config), "--json"])
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "failed"
+    assert payload["failures"][0]["code"] == "native_binary"
+    assert payload["metrics"]["execution"] == "native"
+
+
+def test_image_inspect_still_rejects_native_config(cli_runner, tmp_path, monkeypatch):
+    config = _native_config(tmp_path, "    execution: native\n")
+    result = cli_runner.invoke(app, ["image", "inspect", "shapemapper", str(config)])
+    assert result.exit_code == 1
+    assert "no image is required" in result.output
