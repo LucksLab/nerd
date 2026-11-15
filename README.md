@@ -16,10 +16,12 @@ Check out <https://luckslab.github.io/nerd/> for detailed CLI documentation and 
 
 ## How to install
 
+NERD requires Python 3.10 or newer.
+
 ```bash
 # clone the repository
-git clone https://github.com/<lab>/NERD.git
-cd NERD
+git clone https://github.com/LucksLab/nerd.git
+cd nerd
 
 # optional: use a fresh virtual environment
 python -m venv .venv
