@@ -14,6 +14,7 @@ from typing import Tuple, Dict, Any, Optional, List
 from nerd.utils.logging import get_logger
 from nerd.utils.paths import make_run_dir, update_latest_symlink, get_command_log_path
 from nerd.utils.hashing import config_hash
+from nerd.utils.io import tail_lines
 from nerd.db import api as db_api
 from nerd.pipeline.runners.local import LocalRunner
 from nerd.reporting.summary import ArtifactReference, TaskIssue, TaskSummary
@@ -21,6 +22,24 @@ from nerd.reporting.summary import ArtifactReference, TaskIssue, TaskSummary
 
 class NoWorkPerformedError(ValueError):
     """A workflow finished without attempting a single item."""
+
+
+class CommandFailedError(SystemExit):
+    """A task's shell command exited non-zero; carries its command.log tail.
+
+    Subclasses SystemExit (with ``code`` set to the exit code) so existing
+    callers that catch SystemExit keep working.
+    """
+
+    def __init__(self, exit_code: int, message: str, log_path: Path, log_tail: str):
+        super().__init__(exit_code)
+        self.exit_code = exit_code
+        self.message = message
+        self.log_path = str(log_path)
+        self.log_tail = log_tail
+
+    def __str__(self) -> str:
+        return self.message
 
 
 @dataclass
@@ -339,9 +358,15 @@ class Task(abc.ABC):
         
         # 7. Check the result and update the task status.
         if rc != 0:
-            log.error("Task command failed with exit code %d.", rc)
-            db_api.finish_task(ctx.db, task_id, "failed", f"Command returned non-zero exit code: {rc}")
-            raise SystemExit(rc)
+            command_log = get_command_log_path(run_dir)
+            log_tail = tail_lines(command_log, 20)
+            message = "Command returned non-zero exit code: %d. Last lines of %s:\n%s" % (
+                rc, command_log, log_tail or "(command.log is empty)"
+            )
+            # The CLI logs the raised error (message includes the tail) to stderr.
+            log.error("Task command failed with exit code %d (log: %s).", rc, command_log)
+            db_api.finish_task(ctx.db, task_id, "failed", message)
+            raise CommandFailedError(rc, message, command_log, log_tail)
 
         # 8. Consume the outputs of the task.
         log.info("Command completed successfully. Consuming outputs.")

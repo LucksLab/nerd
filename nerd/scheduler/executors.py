@@ -15,6 +15,8 @@ from typing import List, Optional, Sequence
 from .models import AttemptState, JobHandle, JobSpec, JobStatus
 from .profiles import ExecutorProfile
 from nerd.ssh import rsync_base, ssh_base, ssh_destination
+from nerd.utils.io import tail_lines
+from nerd.utils.paths import get_command_log_path
 
 
 RESULT_FILE = ".nerd-job-result.json"
@@ -55,15 +57,6 @@ class Executor(ABC):
         spec.workdir.mkdir(parents=True, exist_ok=True)
 
 
-def _tail(path: Path, count: int) -> str:
-    if not path.exists():
-        return ""
-    if count <= 0:
-        return ""
-    lines = path.read_text(errors="replace").splitlines()
-    return "\n".join(lines[-count:])
-
-
 def _result_status(path: Path) -> Optional[JobStatus]:
     if not path.exists():
         return None
@@ -73,9 +66,18 @@ def _result_status(path: Path) -> Optional[JobStatus]:
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
         return JobStatus(AttemptState.UNKNOWN, message="Job result file is unreadable.")
     state = AttemptState.SCHEDULER_COMPLETED if exit_code == 0 else AttemptState.SCHEDULER_FAILED
+    message = None
+    if exit_code != 0:
+        # Surface the cause: the last non-empty line the command wrote.
+        lines = [line for line in tail_lines(get_command_log_path(path.parent), 20).splitlines()
+                 if line.strip()]
+        message = "exit code %d" % exit_code
+        if lines:
+            message += ": %s" % lines[-1].strip()
     return JobStatus(
         state,
         exit_code=exit_code,
+        message=message,
         started_at=data.get("started_at"),
         finished_at=data.get("finished_at"),
     )
@@ -163,7 +165,7 @@ class LocalProcessExecutor(Executor):
         )
 
     def logs(self, handle: JobHandle, spec: JobSpec, tail: int = 100) -> str:
-        return _tail(spec.workdir / "command.log", tail)
+        return tail_lines(spec.workdir / "command.log", tail)
 
     def cancel(self, handle: JobHandle, spec: JobSpec) -> None:
         try:
@@ -271,7 +273,7 @@ class SlurmExecutor(Executor):
         return _slurm_status_from_output(accounting.stdout)
 
     def logs(self, handle: JobHandle, spec: JobSpec, tail: int = 100) -> str:
-        return _tail(spec.workdir / "command.log", tail)
+        return tail_lines(spec.workdir / "command.log", tail)
 
     def cancel(self, handle: JobHandle, spec: JobSpec) -> None:
         cp = self._run(["scancel", handle.scheduler_id])
@@ -353,7 +355,7 @@ class SSHSlurmExecutor(SlurmExecutor):
     def logs(self, handle: JobHandle, spec: JobSpec, tail: int = 100) -> str:
         local_log = spec.workdir / "command.log"
         if local_log.is_file():
-            return _tail(local_log, tail)
+            return tail_lines(local_log, tail)
         path = str(Path(self._script_workdir(spec)) / "command.log")
         cp = self._remote(["tail", "-n", str(max(0, tail)), path])
         if cp.returncode != 0:

@@ -154,7 +154,10 @@ def _failure_summary(workflow: str, exc: BaseException, *, started: float,
         started_at=(ended_at - timedelta(seconds=duration)).isoformat(),
         ended_at=ended_at.isoformat(), duration_seconds=duration,
         counts={"attempted": 1, "succeeded": 0, "failed": 1, "skipped": 0},
-        failures=[TaskIssue("execution_failed", str(exc))],
+        failures=[TaskIssue("execution_failed", str(exc), details=(
+            {"exit_code": exc.code, "log_path": exc.log_path, "log_tail": exc.log_tail}
+            if hasattr(exc, "log_tail") else {}
+        ))],
         database_path=database_path,
     )
 
