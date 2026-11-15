@@ -12,7 +12,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-from nerd.db.schema import ALL_TABLES, ALL_INDEXES, VIEW_DEFINITIONS
+from nerd.db.migrations import (
+    LATEST_VERSION,
+    SchemaVersionError,
+    apply_migrations,
+    pending_migrations,
+    schema_version,
+)
+from nerd.db.schema import VIEW_DEFINITIONS
 
 from nerd.utils.hashing import config_hash
 from nerd.utils.logging import get_logger
@@ -25,39 +32,6 @@ _LOCK_RETRY_MESSAGES: tuple[str, ...] = (
     "database is busy",
     "database is in use",
 )
-
-
-def _migrate_schema(conn: sqlite3.Connection) -> None:
-    """Apply small, idempotent migrations needed by existing project DBs."""
-    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(sequencing_samples)")}
-    if columns and "fq_source" not in columns:
-        conn.execute(
-            "ALTER TABLE sequencing_samples "
-            "ADD COLUMN fq_source TEXT NOT NULL DEFAULT 'local'"
-        )
-    conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_sequencing_samples_source "
-        "ON sequencing_samples (seqrun_id, sample_name, fq_source, fq_dir)"
-    )
-    task_columns = {
-        str(row[1]) for row in conn.execute("PRAGMA table_info(core_tasks)")
-    }
-    for name, declaration in (
-        ("parent_task_id", "INTEGER REFERENCES core_tasks(id) ON DELETE CASCADE"),
-        ("unit_key", "TEXT"),
-        ("unit_label", "TEXT"),
-        ("unit_index", "INTEGER"),
-    ):
-        if task_columns and name not in task_columns:
-            conn.execute("ALTER TABLE core_tasks ADD COLUMN %s %s" % (name, declaration))
-    probe_fit_columns = {
-        str(row[1]) for row in conn.execute("PRAGMA table_info(probe_tc_fit_runs)")
-    }
-    if probe_fit_columns and "task_id" not in probe_fit_columns:
-        conn.execute(
-            "ALTER TABLE probe_tc_fit_runs "
-            "ADD COLUMN task_id INTEGER REFERENCES core_tasks(id) ON DELETE SET NULL"
-        )
 
 
 def _is_lock_error(err: sqlite3.Error) -> bool:
@@ -157,24 +131,46 @@ def connect(db_path: Path, *, read_only: bool = False) -> sqlite3.Connection:
         raise
 
 
-def init_schema(conn: sqlite3.Connection):
-    """
-    Initializes the database schema by creating all tables and indexes.
+def _refresh_views(conn: sqlite3.Connection) -> None:
+    """Rebuild every view from its definition in code."""
+    for view_name, view_sql in VIEW_DEFINITIONS:
+        conn.execute(f"DROP VIEW IF EXISTS {view_name}")
+        conn.execute(view_sql)
 
-    Args:
-        conn: An active sqlite3.Connection object.
+
+def init_schema(conn: sqlite3.Connection) -> List[int]:
     """
+    Bring the database up to the latest schema version.
+
+    Pending migrations run in order inside a single write transaction, and
+    ``PRAGMA user_version`` records the version reached. Views are rebuilt from
+    code in the same transaction. A database newer than this installation is
+    refused with :class:`SchemaVersionError`.
+
+    Returns:
+        The versions that were applied (empty when already current).
+    """
+    if conn.in_transaction:
+        conn.commit()
     try:
-        with conn:
-            for table_sql in ALL_TABLES:
-                conn.execute(table_sql)
-            _migrate_schema(conn)
-            for index_sql in ALL_INDEXES:
-                conn.execute(index_sql)
-            for view_name, view_sql in VIEW_DEFINITIONS:
-                conn.execute(f"DROP VIEW IF EXISTS {view_name}")
-                conn.execute(view_sql)
+        pending_migrations(schema_version(conn))  # refuse newer databases early
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            # Re-read inside the write lock: another process may have migrated.
+            pending = pending_migrations(schema_version(conn))
+            apply_migrations(conn, pending)
+            _refresh_views(conn)
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        applied = [m.version for m in pending]
+        if applied:
+            log.info("Database migrated to schema version %s (applied %s).", LATEST_VERSION, applied)
         log.debug("Database schema initialized successfully.")
+        return applied
+    except SchemaVersionError:
+        raise
     except sqlite3.Error as e:
         log.exception("Schema initialization failed: %s", e)
         raise

@@ -10,6 +10,11 @@ Tables are grouped by domain:
 
 Tall parameter tables follow the pattern (fit_run_id, param_name, param_numeric,
 param_text, units) so new metrics can be added without migrations.
+
+The table and index DDL here is the version-1 baseline applied by
+``nerd/db/migrations/v0001_baseline.py``. Do not edit it to change an existing
+database layout; add a numbered migration instead. ``VIEW_DEFINITIONS`` is
+different: views are rebuilt from code whenever the schema is initialized.
 """
 
 # ---------------------------------------------------------------------------
