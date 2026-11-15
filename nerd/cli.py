@@ -1017,26 +1017,70 @@ def database_reaction_groups(
         conn.close()
 
 
+def _database_info(conn, path: Path) -> dict:
+    from nerd.db import metadata as db_metadata
+    from nerd.db.migrations import LATEST_VERSION, schema_version
+
+    version = schema_version(conn)
+    meta = db_metadata.read_meta(conn)
+    tables = [
+        row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
+    ]
+    counts = {
+        name: conn.execute('SELECT COUNT(*) FROM "%s"' % name.replace('"', '""')).fetchone()[0]
+        for name in tables
+    }
+    return {
+        "path": str(path),
+        "schema_version": version,
+        "latest_schema_version": LATEST_VERSION,
+        "needs_migration": version < LATEST_VERSION,
+        "nerd_version": meta.get("nerd_version"),
+        "db_uuid": meta.get("db_uuid"),
+        "created_at": meta.get("created_at"),
+        "project_id": meta.get("project_id"),
+        "project_name": meta.get("project_name"),
+        "owner": meta.get("owner"),
+        "tables": counts,
+    }
+
+
 @db_app.command("info")
 def database_info(
     ctx: typer.Context,
     db: Optional[Path] = typer.Option(None, "--db", help="Existing database."),
     project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
 ):
-    """Show concise read-only information about the selected database."""
+    """Show read-only information about the selected database."""
+    if json_output:
+        _set_json_logging(ctx)
     path = _resolved_existing_database(ctx, db, project)
-    conn = db_api.connect(path)
     try:
-        task_count = conn.execute("SELECT COUNT(*) FROM core_tasks").fetchone()[0]
-        attempt_count = conn.execute("SELECT COUNT(*) FROM core_task_attempts").fetchone()[0]
-        typer.echo("path: %s" % path)
-        typer.echo("tasks: %s" % task_count)
-        typer.echo("attempts: %s" % attempt_count)
+        conn = db_api.connect(path, read_only=True)
+        try:
+            info = _database_info(conn, path)
+        finally:
+            conn.close()
     except Exception as exc:
         typer.echo("Database inspection failed: %s" % exc, err=True)
         raise typer.Exit(code=1)
-    finally:
-        conn.close()
+    if json_output:
+        typer.echo(json.dumps(info, indent=2, ensure_ascii=False))
+        return
+    version_note = " (run `nerd db migrate` to upgrade to %s)" % info["latest_schema_version"] \
+        if info["needs_migration"] else ""
+    typer.echo("path: %s" % info["path"])
+    typer.echo("schema_version: %s%s" % (info["schema_version"], version_note))
+    for key in ("db_uuid", "created_at", "nerd_version", "project_id", "owner"):
+        typer.echo("%s: %s" % (key, info[key] if info[key] is not None else "-"))
+    table = Table("table", "rows")
+    for name, count in info["tables"].items():
+        table.add_row(name, str(count))
+    Console().print(table)
 
 
 @db_app.command("migrate")
