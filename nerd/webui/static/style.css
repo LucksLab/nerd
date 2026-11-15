@@ -332,6 +332,15 @@ dialog.modal::backdrop{background:rgba(16,24,40,.4)}
 .plot-label{fill:var(--dim);font-size:11px}
 .plot-title{fill:var(--text);font-size:13px;font-weight:600}
 .plot-subtitle{fill:var(--dim);font-size:11px}
+.plot-round-label{fill:var(--faint);font-size:9px;font-weight:600}
+.plot-round-early{fill:var(--warn)}
+.round-badge{display:inline-block;border-radius:999px;padding:.05rem .45rem;font-size:.7rem;font-weight:600;white-space:nowrap}
+.round-constrained{background:var(--accent-soft);color:var(--accent)}
+.round-early{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn)}
+.round-warning{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);
+  border-radius:var(--r);padding:.45rem .7rem;margin-bottom:.5rem;font-size:.78rem}
+.timecourse-round{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;margin:.2rem .5rem .1rem}
+.round-warning-inline{color:var(--warn);font-size:.72rem}
 .plot-legend{display:flex;gap:.8rem;flex-wrap:wrap;margin:.25rem .5rem .4rem;color:var(--dim);font-size:.74rem}
 .plot-legend-item{display:flex;align-items:center;gap:.3rem}
 .plot-legend-swatch{width:10px;height:10px;border-radius:2px}

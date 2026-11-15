@@ -1369,6 +1369,46 @@ async function loadKineticRates() {
   }
 }
 
+/* Round the stored best fit stopped at (probe_tc_fit_runs.is_best). */
+const ROUND_LABELS = { constrained: "C", global: "G", global_profiled: "G", free: "F" };
+
+function roundLetter(row) {
+  return ROUND_LABELS[row?.best_round] || "?";
+}
+
+function roundBadge(row) {
+  const badge = document.createElement("span");
+  const constrained = Number(row?.reached_constrained) === 1;
+  badge.className = `round-badge ${constrained ? "round-constrained" : "round-early"}`;
+  badge.textContent = `${roundLetter(row)} · ${row?.best_round || "unknown round"}`;
+  badge.title = constrained
+    ? "Best fit is from the constrained round."
+    : `Best fit stopped at the ${row?.best_round || "unknown"} round${row?.round_note ? `: ${row.round_note}` : "."}`;
+  return badge;
+}
+
+function roundWarningText(row) {
+  if (!row || Number(row.reached_constrained) === 1) return "";
+  return `Best fit is not constrained; it stopped at the ${row.best_round || "unknown"} round.`
+    + (row.round_note ? ` ${row.round_note}` : "");
+}
+
+function renderKineticRoundWarning(values) {
+  const box = $("kobsRoundWarning");
+  const early = values.filter((row) => Number(row.reached_constrained) !== 1);
+  if (!early.length) {
+    box.classList.add("hidden");
+    box.textContent = "";
+    return;
+  }
+  const counts = {};
+  early.forEach((row) => { counts[row.best_round || "unknown"] = (counts[row.best_round || "unknown"] || 0) + 1; });
+  const detail = Object.entries(counts).map(([round, count]) => `${count} ${round}`).join(", ");
+  box.textContent = `${early.length} of ${values.length} sites have a best fit that is not constrained (${detail}). `
+    + "Those bars are outlined and labelled with their round; hover a bar for the stored round note.";
+  box.classList.remove("hidden");
+}
+
 function renderKineticRatePlot(data) {
   const values = (data?.values || []).filter(analysisBaseIsVisible);
   const plot = $("kobsPlot");
@@ -1380,11 +1420,13 @@ function renderKineticRatePlot(data) {
       : "No stored k_obs values matched the selected reaction groups and data type.";
     $("kobsEmpty").classList.remove("hidden");
     $("kobsPlotScroll").classList.add("hidden");
+    renderKineticRoundWarning([]);
     return;
   }
   $("kobsEmpty").classList.add("hidden");
   $("kobsPlotScroll").classList.remove("hidden");
   setExportEnabled("exportKobsBtn", true);
+  renderKineticRoundWarning(values);
   const logged = $("logKobsToggle").checked;
   const thresholdInput = Number($("kobsR2Threshold").value);
   const r2Threshold = Number.isFinite(thresholdInput) ? Math.min(1, Math.max(0, thresholdInput)) : .3;
@@ -1429,12 +1471,16 @@ function renderKineticRatePlot(data) {
       const bottom = y(Math.min(value, 0));
       const x = center - groups.length * barWidth / 2 + groupIndex * barWidth;
       const lowR2 = row.r2 === null || row.r2 === undefined || Number(row.r2) < r2Threshold;
+      const constrained = Number(row.reached_constrained) === 1;
       const rect = svgElement("rect", {
         x, y: Math.min(py, bottom), width: Math.max(1, barWidth - 1), height: Math.max(1, Math.abs(bottom - py)),
         fill: plotColor(groupIndex), opacity: lowR2 ? .1 : .82,
+        ...(constrained ? {} : { stroke: "#b45309", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
       });
-      addSvgTitle(rect, `${group.rg_label || `Reaction group ${group.rg_id}`}\n${row.site_base} · ${axisLabel}: ${fmtValue(value, 6)}\nk_obs: ${fmtValue(row.kobs, 6)} · R²: ${fmtValue(row.r2)}${lowR2 ? ` (below ${fmtValue(r2Threshold)})` : ""}\nfit ${row.fit_run_id} · ${row.fit_kind}${row.model ? ` · ${row.model}` : ""}`);
+      addSvgTitle(rect, `${group.rg_label || `Reaction group ${group.rg_id}`}\n${row.site_base} · ${axisLabel}: ${fmtValue(value, 6)}\nk_obs: ${fmtValue(row.kobs, 6)} · R²: ${fmtValue(row.r2)}${lowR2 ? ` (below ${fmtValue(r2Threshold)})` : ""}\nfit ${row.fit_run_id} · ${row.fit_kind}${row.model ? ` · ${row.model}` : ""}\nround: ${row.best_round || "unknown"}${constrained ? "" : ` (not constrained)${row.round_note ? `\n${row.round_note}` : ""}`}`);
       svg.appendChild(rect);
+      svgText(svg, roundLetter(row), x + Math.max(1, barWidth - 1) / 2, Math.min(py, bottom) - 3,
+        constrained ? "plot-round-label" : "plot-round-label plot-round-early", { "text-anchor": "middle" });
     });
     const label = svgText(svg, site.site_base, center, height - margin.bottom + 16, "plot-label", { "text-anchor": "end" });
     label.setAttribute("transform", `rotate(-30 ${center} ${height - margin.bottom + 16})`);
@@ -1642,7 +1688,7 @@ function renderTimecoursePlot(container, series, valtype) {
   svg.appendChild(svgElement("line", { x1: margin.left, x2: width - margin.right, y1: margin.top + innerHeight, y2: margin.top + innerHeight, class: "plot-axis" }));
   svgText(svg, `${series.site_base} · ${valtype}`, margin.left, 20, "plot-title");
   const subtitle = series.fit
-    ? `${series.fit.fit_kind}${series.fit.r2 !== null && series.fit.r2 !== undefined ? ` · R² ${fmtValue(series.fit.r2)}` : ""}`
+    ? `${series.fit.fit_kind} · round ${series.fit.best_round || "unknown"}${series.fit.r2 !== null && series.fit.r2 !== undefined ? ` · R² ${fmtValue(series.fit.r2)}` : ""}${series.fit.curve?.length ? "" : " · no curve stored"}`
     : "No stored fit";
   svgText(svg, subtitle, margin.left, 35, "plot-subtitle");
   svgText(svg, "Reaction time (s)", margin.left + innerWidth / 2, height - 8, "plot-label", { "text-anchor": "middle" });
@@ -1668,6 +1714,19 @@ function renderTimecoursePlot(container, series, valtype) {
       svg.appendChild(point);
     }
   });
+  if (series.fit) {
+    const header = document.createElement("div");
+    header.className = "timecourse-round";
+    header.appendChild(roundBadge(series.fit));
+    const warning = roundWarningText(series.fit);
+    if (warning) {
+      const note = document.createElement("span");
+      note.className = "round-warning-inline";
+      note.textContent = warning;
+      header.appendChild(note);
+    }
+    card.appendChild(header);
+  }
   card.appendChild(svg);
   renderLegend(card, [
     { label: "included", color: "#2563eb" },
@@ -1707,7 +1766,7 @@ $("exportKobsBtn").addEventListener("click", () => {
   }));
   exportCsv(
     exportName("fitted-rates", kineticRateData?.valtype),
-    ["rg_id", "rg_label", "fit_run_id", "fit_kind", "model", "created_at", "nt_id", "site", "base", "site_base", "valtype", "log_kappa", "kappa", "log_kobs", "kobs", "log_kdeg", "kdeg", "r2", "display_scale", "display_value", "r2_threshold", "below_r2_threshold"],
+    ["rg_id", "rg_label", "fit_run_id", "fit_kind", "best_round", "reached_constrained", "round_note", "model", "created_at", "nt_id", "site", "base", "site_base", "valtype", "log_kappa", "kappa", "log_kobs", "kobs", "log_kdeg", "kdeg", "r2", "display_scale", "display_value", "r2_threshold", "below_r2_threshold"],
     rows,
   );
 });
@@ -1721,6 +1780,9 @@ $("exportTimecourseBtn").addEventListener("click", () => {
       model: series.fit.model,
       fit_created_at: series.fit.created_at,
       r2: series.fit.r2,
+      best_round: series.fit.best_round,
+      reached_constrained: series.fit.reached_constrained,
+      round_note: series.fit.round_note,
     } : {};
     (series.observations || []).forEach((observation) => rows.push({
       record_type: "observation",
@@ -1744,7 +1806,7 @@ $("exportTimecourseBtn").addEventListener("click", () => {
   });
   exportCsv(
     exportName("time-courses", timecourseData?.valtype),
-    ["record_type", "rg_id", "valtype", "nt_id", "site", "base", "site_base", "reaction_id", "sample_name", "treated", "reaction_time", "plot_time", "temperature", "replicate", "fmod_run_id", "fmod_val", "read_depth", "outlier", "to_drop", "fit_run_id", "fit_kind", "model", "fit_created_at", "r2", "curve_time", "curve_fmod_val"],
+    ["record_type", "rg_id", "valtype", "nt_id", "site", "base", "site_base", "reaction_id", "sample_name", "treated", "reaction_time", "plot_time", "temperature", "replicate", "fmod_run_id", "fmod_val", "read_depth", "outlier", "to_drop", "fit_run_id", "fit_kind", "best_round", "reached_constrained", "round_note", "model", "fit_created_at", "r2", "curve_time", "curve_fmod_val"],
     rows,
   );
 });
