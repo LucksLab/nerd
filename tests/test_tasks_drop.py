@@ -80,6 +80,16 @@ def test_drop_missing_samples_error_policy_fails_task(conn, tmp_path):
 
     state = conn.execute("SELECT state FROM core_tasks WHERE task_name='drop'").fetchone()["state"]
     assert state == "failed"
+    # The sample that was found is not changed either.
+    assert _flags(conn) == {"s1": 0, "s2": 0, "s3": 1, "s4": 1}
+
+
+def test_drop_error_policy_with_replace_selection_writes_nothing(conn, tmp_path):
+    with pytest.raises(RuntimeError, match="No samples were changed"):
+        DropTask().exec(conn, _cfg(
+            tmp_path, samples=["s1", "ghost"], on_missing="error", replace_selection=True,
+        ))
+    assert _flags(conn) == {"s1": 0, "s2": 0, "s3": 1, "s4": 1}
 
 
 def test_drop_rejects_unknown_missing_policy(tmp_path):

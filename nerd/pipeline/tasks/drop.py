@@ -107,54 +107,60 @@ class DropTask(Task):
         found: List[str] = []
         marked: List[str] = []
         missing: List[str] = []
-        changed_count = 0
-        try:
-            with ctx.db:  # type: ignore[arg-type]
-                for name in sample_names:
-                    row = ctx.db.execute(
-                        "SELECT to_drop FROM sequencing_samples WHERE sample_name = ?",
-                        (name,),
-                    ).fetchone()
-                    if row is None:
-                        missing.append(name)
-                        continue
+        to_change: List[str] = []
+        undropped_changed: List[str] = []
 
-                    found.append(name)
-                    current_flag = int(row["to_drop"])
-                    if current_flag != drop_flag:
-                        ctx.db.execute(
-                            "UPDATE sequencing_samples SET to_drop = ? WHERE sample_name = ?",
-                            (drop_flag, name),
-                        )
-                        changed_count += 1
-                    if drop_flag == 1:
-                        marked.append(name)
+        # Check everything first; nothing is written until the checks pass.
+        try:
+            for name in sample_names:
+                row = ctx.db.execute(
+                    "SELECT to_drop FROM sequencing_samples WHERE sample_name = ?",
+                    (name,),
+                ).fetchone()
+                if row is None:
+                    missing.append(name)
+                    continue
+                found.append(name)
+                if int(row["to_drop"]) != drop_flag:
+                    to_change.append(name)
+                if drop_flag == 1:
+                    marked.append(name)
+            # By default only the listed samples change. Resetting every unlisted
+            # sample to to_drop=0 requires an explicit replace_selection: true.
+            if replace_selection:
+                for row in ctx.db.execute(
+                    "SELECT sample_name, to_drop FROM sequencing_samples"
+                ).fetchall():
+                    if row["sample_name"] not in provided_set and int(row["to_drop"]) != 0:
+                        undropped_changed.append(row["sample_name"])
+        except sqlite3.Error as exc:
+            log.exception("Failed to read sequencing_samples.to_drop: %s", exc)
+            raise
+
+        missing_msg = None
+        if missing:
+            preview = ", ".join(missing[:10])
+            missing_msg = (
+                f"{len(missing)} sample(s) not found in sequencing_samples. "
+                f"First entries: {preview}"
+            )
+            if missing_policy == "error":
+                raise RuntimeError(missing_msg + " No samples were changed.")
+
+        try:
+            with ctx.db:  # type: ignore[arg-type]  # one transaction for all writes
+                ctx.db.executemany(
+                    "UPDATE sequencing_samples SET to_drop = ? WHERE sample_name = ?",
+                    [(drop_flag, name) for name in to_change],
+                )
+                ctx.db.executemany(
+                    "UPDATE sequencing_samples SET to_drop = 0 WHERE sample_name = ?",
+                    [(name,) for name in undropped_changed],
+                )
         except sqlite3.Error as exc:
             log.exception("Failed to update sequencing_samples.to_drop: %s", exc)
             raise
-
-        undropped_changed: List[str] = []
-        # By default only the listed samples change. Resetting every unlisted
-        # sample to to_drop=0 requires an explicit replace_selection: true.
-        if replace_selection:
-            try:
-                with ctx.db:  # type: ignore[arg-type]
-                    rows = ctx.db.execute(
-                        "SELECT sample_name, to_drop FROM sequencing_samples"
-                    ).fetchall()
-                    for row in rows:
-                        name = row["sample_name"]
-                        if name in provided_set:
-                            continue
-                        if int(row["to_drop"]) != 0:
-                            ctx.db.execute(
-                                "UPDATE sequencing_samples SET to_drop = 0 WHERE sample_name = ?",
-                                (name,),
-                            )
-                            undropped_changed.append(name)
-            except sqlite3.Error as exc:
-                log.exception("Failed to reset to_drop for unlisted samples: %s", exc)
-                raise
+        changed_count = len(to_change)
 
         log.info(
             "drop task updated to_drop=%d for %d sequencing_samples (names provided: %d).",
@@ -163,18 +169,11 @@ class DropTask(Task):
             len(sample_names),
         )
 
-        if missing:
-            preview = ", ".join(missing[:10])
-            msg = (
-                f"{len(missing)} sample(s) not found in sequencing_samples. "
-                f"First entries: {preview}"
-            )
-            if missing_policy == "error":
-                raise RuntimeError(msg)
+        if missing_msg is not None:
             if missing_policy == "warn":
-                log.warning("%s", msg)
+                log.warning("%s", missing_msg)
             else:
-                log.info("%s (ignored)", msg)
+                log.info("%s (ignored)", missing_msg)
 
         summary_lines = [
             f"Total sample names provided: {len(sample_names)}",
