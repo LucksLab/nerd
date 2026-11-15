@@ -241,6 +241,47 @@ class ProbeTimecourseTask(Task):
         inputs["_groups_resolved"] = True
         return ids
 
+    def input_fingerprint(self, db, inputs) -> Optional[str]:
+        """fmod values (with run ids, times and drop flags) of the selected groups.
+
+        ``missing_only`` is ignored here: fitting a group removes it from the
+        missing set but does not change its data, so an identical rerun is
+        still a cache hit.
+        """
+        from types import SimpleNamespace
+        from nerd.utils.hashing import Fingerprint
+
+        probe = dict(inputs)
+        probe["missing_only"] = False
+        probe["_groups_resolved"] = False
+        if probe.get("rg_ids"):
+            rg_ids = self._resolve_groups(SimpleNamespace(db=db), probe)
+        else:
+            rg_ids = [int(row[0]) for row in db.execute(
+                "SELECT rg_id FROM probe_reaction_groups ORDER BY rg_id").fetchall()]
+        fingerprint = Fingerprint("probe_timecourse")
+        for rg_id in rg_ids:
+            fingerprint.add("rg", rg_id)
+            fingerprint.add_rows(db.execute(
+                """
+                SELECT fv.id, fv.fmod_run_id, fv.nt_id, fv.valtype, fv.fmod_val,
+                       pr.reaction_time, pr.treated, pr.temperature, pr.done_by,
+                       pr.rt_protocol, ss.to_drop
+                FROM probe_fmod_values fv
+                JOIN probe_reactions pr ON pr.id = fv.rxn_id
+                JOIN sequencing_samples ss ON ss.id = pr.s_id
+                WHERE pr.rg_id = ?
+                ORDER BY fv.id
+                """,
+                (rg_id,),
+            ).fetchall())
+        target = (inputs.get("engine_options") or {}).get("initialize_kdeg_arrhenius")
+        if target not in (None, ""):
+            fingerprint.add("arrhenius", target, [row[0] for row in db.execute(
+                "SELECT id FROM tempgrad_fit_runs WHERE target_label = ? ORDER BY id",
+                (str(target),)).fetchall()])
+        return fingerprint.hexdigest()
+
     def plan_work_units(self, ctx, cfg, inputs, params) -> List[WorkUnit]:
         from nerd.utils.config import LoadedConfig
 

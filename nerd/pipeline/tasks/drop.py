@@ -225,6 +225,12 @@ class DropTask(Task):
             ],
         }
 
+    def input_fingerprint(self, db, inputs) -> Optional[str]:
+        """The sample names as loaded (a referenced samples file may change)."""
+        from nerd.utils.hashing import Fingerprint
+
+        return Fingerprint("drop").add(inputs).hexdigest()
+
     def resolve_scope(self, ctx: Optional[TaskContext], inputs: Any) -> TaskScope:
         if isinstance(inputs, dict):
             sample_names = inputs.get("sample_names") or []

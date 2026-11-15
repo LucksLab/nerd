@@ -237,6 +237,27 @@ class TempgradFitTask(Task):
 
     _MAX_SERIES_PLOTS = 12
 
+    def input_fingerprint(self, db, inputs) -> Optional[str]:
+        """The series exactly as they would be fitted, including source fit ids.
+
+        Builds the series read-only from the database (or the config), so a
+        new upstream fit or changed outlier list changes the fingerprint.
+        """
+        from types import SimpleNamespace
+        from nerd.utils.hashing import Fingerprint
+
+        saved = getattr(self, "_dropped_series", None)
+        try:
+            series_list = self._build_series(SimpleNamespace(db=db), dict(inputs))
+        finally:
+            self._dropped_series = saved
+        fingerprint = Fingerprint("tempgrad_fit")
+        for series in series_list:
+            weights = list(series.weights) if series.weights is not None else None
+            fingerprint.add(series.series_id, list(series.x_values), list(series.y_values),
+                            weights, dict(series.metadata or {}))
+        return fingerprint.hexdigest()
+
     def _drop(self, series: str, reason: str) -> None:
         dropped = getattr(self, "_dropped_series", None)
         if isinstance(dropped, list):

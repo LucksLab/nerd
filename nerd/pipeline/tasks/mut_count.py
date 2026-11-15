@@ -455,6 +455,51 @@ class MutCountTask(Task):
             raise ValueError(f"Sample name '{name}' is ambiguous across sequencing runs.")
         return rows[0]
 
+    def input_fingerprint(self, db, inputs) -> Optional[str]:
+        """Selected samples: their rows, FASTQ paths and sizes, and construct sequence.
+
+        FASTQ files are identified by path and size, not content, so that a
+        sync tool touching modification times never reruns ShapeMapper.
+        ``missing_only`` is ignored for the same reason as in probe_timecourse.
+        """
+        from types import SimpleNamespace
+        from nerd.utils.hashing import Fingerprint
+
+        probe = {key: value for key, value in inputs.items() if not str(key).startswith("_")}
+        probe["missing_only"] = False
+        ctx = SimpleNamespace(db=db)
+        if probe.get("samples") or probe.get("reaction_group"):
+            names, _ = self._resolve_sample_names(ctx, probe)
+            rows = [self._sample_row_for_name(ctx, probe, name) for name in names]
+            rows_by_name = list(zip(names, rows))
+        else:
+            rows_by_name = [(row["sample_name"], row) for row in db.execute(
+                "SELECT * FROM sequencing_samples WHERE to_drop = 0 ORDER BY id").fetchall()]
+        fingerprint = Fingerprint("mut_count")
+        for name, row in rows_by_name:
+            if row is None:
+                fingerprint.add("unknown-sample", name)
+                continue
+            record = {key: row[key] for key in row.keys()}
+            fingerprint.add("sample", record)
+            if normalize_source(record.get("fq_source")) == LOCAL:
+                try:
+                    paths = local_fastq_paths(str(record["fq_dir"]), str(record["r1_file"]),
+                                              str(record["r2_file"]))
+                except (KeyError, OSError, ValueError):
+                    paths = ()
+                for path in paths:
+                    try:
+                        size = path.stat().st_size
+                    except OSError:
+                        size = None
+                    fingerprint.add("fastq", str(path), size)
+            fingerprint.add_rows(db.execute(
+                "SELECT mn.id, mn.site, mn.base FROM probe_reactions pr "
+                "JOIN meta_nucleotides mn ON mn.construct_id = pr.construct_id "
+                "WHERE pr.s_id = ? ORDER BY mn.id", (int(record["id"]),)).fetchall())
+        return fingerprint.hexdigest()
+
     def prepare(self, cfg: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         if self.name not in cfg:
             raise ValueError(f"Configuration must contain a '{self.name}' section.")

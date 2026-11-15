@@ -139,6 +139,22 @@ class NmrKineticFitTask(Task):
             "artifacts": [{"kind": "results_directory", "path": str(run_dir / "results")}],
         }
 
+    def input_fingerprint(self, db, inputs) -> Optional[str]:
+        """Selected reaction rows plus the bytes of their trace files."""
+        from nerd.db import api as db_api
+
+        reaction_type = "deg" if inputs.get("fit_type") == "degradation" else "add"
+        reactions = fetch_reactions(db, reaction_type=reaction_type,
+                                    reaction_ids=inputs.get("reaction_ids"))
+        fingerprint = Fingerprint("nmr_kinetic_fit")
+        traces = db_api.fetch_nmr_trace_files(db, [row["id"] for row in reactions])
+        for row in reactions:
+            fingerprint.add("reaction", {key: row[key] for key in row.keys()})
+            for role, record in sorted((traces.get(row["id"]) or {}).items()):
+                fingerprint.add("trace", role, record["species"] if "species" in record.keys() else None)
+                fingerprint.add_file(record["path"])
+        return fingerprint.hexdigest()
+
     def resolve_scope(
         self, ctx: Optional[TaskContext], inputs: Any
     ) -> TaskScope:

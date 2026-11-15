@@ -180,6 +180,20 @@ class NmrCreateTask(Task):
             "traces_missing": expected - traces_registered,
         }}
 
+    def input_fingerprint(self, db, inputs) -> Optional[str]:
+        """The reactions as configured plus the bytes of every trace file."""
+        from nerd.utils.hashing import Fingerprint
+
+        fingerprint = Fingerprint("nmr_create").add(inputs.get("reactions") or [])
+        for reaction in inputs.get("reactions") or []:
+            for role, value in sorted((reaction.get("trace_files") or {}).items()):
+                path = value.get("path") if isinstance(value, dict) else value
+                if path in (None, ""):
+                    continue
+                fingerprint.add("trace", role)
+                fingerprint.add_file(path)
+        return fingerprint.hexdigest()
+
     def resolve_scope(self, ctx: Optional[TaskContext], inputs: Any) -> TaskScope:
         if ctx is None or not isinstance(inputs, dict):
             reactions = inputs.get("reactions") if isinstance(inputs, dict) else []

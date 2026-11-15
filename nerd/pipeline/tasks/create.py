@@ -434,6 +434,32 @@ class CreateTask(Task):
             log.warning("Failed to write text creation log at %s: %s", text_path, exc)
 
 
+    def input_fingerprint(self, db, inputs) -> Optional[str]:
+        """Sheet contents as loaded, nt_info file bytes and local FASTQ sizes."""
+        from nerd.utils.hashing import Fingerprint
+
+        fingerprint = Fingerprint("create").add(inputs)
+        constructs = inputs.get("construct") or []
+        for item in constructs if isinstance(constructs, list) else [constructs]:
+            if isinstance(item, dict) and item.get("nt_info"):
+                fingerprint.add_file(item["nt_info"])
+        for sample in inputs.get("samples") or []:
+            if not isinstance(sample, dict) or not sample.get("fq_dir"):
+                continue
+            if normalize_source(sample.get("fq_source")) != LOCAL:
+                continue
+            try:
+                paths = local_fastq_paths(str(sample["fq_dir"]), str(sample.get("r1_file", "")),
+                                          str(sample.get("r2_file", "")))
+            except (OSError, ValueError):
+                continue
+            for path in paths:
+                try:
+                    fingerprint.add("fastq", str(path), path.stat().st_size)
+                except OSError:
+                    fingerprint.add("fastq", str(path), None)
+        return fingerprint.hexdigest()
+
     @staticmethod
     def _fastq_problems(samples: Iterable[Dict[str, Any]]) -> List[str]:
         """Local FASTQ files that are missing or empty (remote sources are not read)."""
