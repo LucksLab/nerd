@@ -5,12 +5,29 @@ A simple runner for executing commands on the local machine.
 
 from pathlib import Path
 import os
+import shutil
 import subprocess
 from typing import Optional, Dict
 
 from nerd.utils.logging import get_logger
 from nerd.utils.paths import get_command_log_path
 from .base import Runner
+
+
+def _resolve_bash() -> str:
+    """Return a bash executable path, preferring /bin/bash.
+
+    Task commands rely on bash features such as ``set -o pipefail``; running
+    them through ``/bin/sh`` (dash on Debian/Ubuntu) would break them.
+    """
+    if os.path.exists("/bin/bash"):
+        return "/bin/bash"
+    found = shutil.which("bash")
+    if found:
+        return found
+    raise RuntimeError(
+        "LocalRunner requires bash, but neither /bin/bash nor a 'bash' on PATH was found."
+    )
 
 
 class LocalRunner(Runner):
@@ -41,6 +58,7 @@ class LocalRunner(Runner):
         log_path = get_command_log_path(workdir)
         log.info("Executing command locally. Log file: %s", log_path)
 
+        bash = _resolve_bash()
         try:
             merged_env = os.environ.copy()
             if env:
@@ -50,6 +68,7 @@ class LocalRunner(Runner):
                 process = subprocess.run(
                     command,
                     shell=True,
+                    executable=bash,
                     check=False,  # We handle the non-zero exit code manually
                     stdout=log_file,
                     stderr=subprocess.STDOUT,
