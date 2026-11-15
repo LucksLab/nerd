@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 from nerd.project import ContextResolutionError, ProjectConfig, ProjectContext
 from nerd.scheduler.profiles import ExecutorProfile, load_executor_profile
+from nerd.ssh import ssh_destination
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 SSH_TIMEOUT = 10
@@ -210,7 +211,7 @@ def _check_executor(report: DoctorReport, profile: ExecutorProfile, *, offline: 
         if not ok:
             report.add("executors", label, FAIL, message,
                        "Check `ssh %s true` works without a password prompt (BatchMode)."
-                       % profile.options.get("host"))
+                       % ssh_destination(profile.options))
             return
     result = runner_factory(profile).run(
         "for c in sbatch squeue sacct scancel; do command -v \"$c\" >/dev/null 2>&1 || "

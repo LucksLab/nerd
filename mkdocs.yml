@@ -23,6 +23,8 @@ nav:
       - drop: cli/drop.md
       - export: cli/export.md
       - QC checks: cli/qc.md
+      - samples: cli/samples.md
+      - doctor: cli/doctor.md
       - tempgrad_fit: cli/tempgrad_fit.md
 theme:
   name: material

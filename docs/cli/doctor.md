@@ -1,0 +1,42 @@
+# doctor
+
+`nerd doctor` checks that a project is ready to run, in one pass:
+
+```bash
+nerd doctor                       # everything, including SSH connections
+nerd doctor --offline             # skip every check that connects over SSH
+nerd doctor 04_run_mutcounts/mutcount_1.yaml --profile quest
+nerd doctor --json
+```
+
+| Section | What is checked |
+|---|---|
+| project | `.nerd/project.toml` is found (from the working directory or `--project`) and valid. |
+| database | The database exists, opens read-only, and is at the latest schema. An older schema is a warning: run `nerd db migrate`. |
+| executors | Every executor profile in `project.toml`. `local` passes; `slurm` needs `sbatch`, `squeue`, `sacct` and `scancel`; `ssh_slurm` must accept an SSH connection (BatchMode, 10 s timeout) and then have the Slurm commands. |
+| configs | Each `CONFIG` argument is validated as `nerd config validate` would. |
+| shapemapper | For every `mut_count` config in the project (or passed in) that uses ShapeMapper: the native binary and its `--version`, or the container runtime, architecture and image. Configs that resolve to the same host and tool are checked once. |
+| r | If a config selects `r_integration`, `arrhenius_r` or `arrhenius_r_bayesian`: `Rscript` resolves (`engine_options.rscript_bin`, then `NERD_RSCRIPT_BIN`/`NERD_RSCRIPT`, then `Rscript`) and has the packages the engine loads: `jsonlite` and `nlme`; `jsonlite`; `jsonlite`, `brms` and `posterior`. |
+| fastqs | Every sample in the database that is not dropped, grouped by (source, directory). Local files must exist; `remote_hpc:<alias>` directories are listed over SSH in one call each. |
+| extras | Whether `fastapi` and `uvicorn` (the `webui` extra) are installed. |
+
+Configs are found by walking the project root, skipping hidden directories
+and the output directory; YAML files that are not nerd configs are ignored.
+
+Each line is `OK`, `WARN`, `FAIL` or `SKIP`, with a hint for warnings and
+failures. Skipped checks (no R engine selected, `--offline`) do not affect
+the result.
+
+| Option | Meaning |
+|---|---|
+| `--offline` | Skip SSH: `ssh_slurm` profiles, ShapeMapper on remote hosts and remote FASTQs. |
+| `--profile`, `-p` | Check only this executor profile, and inspect ShapeMapper on it. |
+| `--db`, `--project` | Choose the database or project, as for other commands. |
+| `--json` | Only the JSON report on stdout: `status`, `counts` and `checks`. |
+
+Exit codes follow the QC convention: 0 everything passed, 3 warnings only,
+1 at least one failure.
+
+`nerd plugin doctor shapemapper CONFIG` still checks one ShapeMapper config
+in detail. The former hidden alias `nerd doctor CONFIG` is now this command,
+which validates `CONFIG` and runs the project checks around it.
