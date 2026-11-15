@@ -1124,6 +1124,26 @@ def database_migrate(
         typer.echo("%s: %s" % ("backup would be written to" if dry_run else "backup", report.backup_path))
 
 
+@app.command("demo")
+def demo(
+    path: Path = typer.Argument(Path("nerd-demo"), metavar="PATH", help="New directory for the demo project."),
+):
+    """Copy the demo project (inputs only) from the nerd source checkout to PATH."""
+    from nerd.demo import STEPS, DemoError, copy_demo
+
+    try:
+        destination = copy_demo(path)
+    except (DemoError, OSError) as exc:
+        typer.echo("Demo failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    typer.echo("Copied the demo project to %s" % destination)
+    typer.echo("Run the steps from inside it, in order (see the README quick start):")
+    typer.echo("  cd %s" % destination)
+    for step in STEPS:
+        typer.echo("  %s" % step)
+    typer.echo("mut_count needs ShapeMapper on PATH; step 06 needs its real output.")
+
+
 @app.command("init")
 def project_init(
     ctx: typer.Context,
