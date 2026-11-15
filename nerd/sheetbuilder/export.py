@@ -23,7 +23,7 @@ from nerd.db.api import generate_nt_rows_default
 from nerd.project import ProjectConfig
 
 from .catalog import EntityCatalog
-from .model import SAMPLE_COLUMNS, Sheet
+from .model import SAMPLE_COLUMNS, SAMPLES_SHEET, Sheet
 
 HYBRID = "hybrid"
 CSV_ONLY = "csv"
@@ -115,8 +115,11 @@ def export(
 
     written: List[str] = []
 
-    # Constructs: nt_rows go to their own CSV, referenced by relative path,
-    # exactly as create.py resolves it (relative to <label>/configs/).
+    # Constructs: nt_rows go to their own CSV under configs/nt_info/. A
+    # relative path resolves against the file it is written in, so the
+    # reference depends on where the construct lands: inline in
+    # configs/create_meta.yaml (hybrid) or in configs/to_import/constructs.csv.
+    nt_info_prefix = "../nt_info" if mode == CSV_ONLY else "nt_info"
     constructs: List[Dict[str, Any]] = []
     for record in catalog.staged.get("construct", []):
         entry = {k: v for k, v in record.items() if k != "nt_rows"}
@@ -125,7 +128,7 @@ def export(
             filename = "%s.csv" % str(record.get("disp_name") or "construct").replace("/", "_")
             write_nt_info(nt_info_dir / filename, nt_rows)
             written.append(str(nt_info_dir / filename))
-            entry["nt_info"] = "nt_info/%s" % filename
+            entry["nt_info"] = "%s/%s" % (nt_info_prefix, filename)
         constructs.append(entry)
 
     buffers = [dict(r) for r in catalog.staged.get("buffer", [])]
@@ -133,13 +136,13 @@ def export(
 
     rows = [{c: row.get(c) for c in SAMPLE_COLUMNS} for row in sheet.rows]
 
-    samples_csv = to_import / "probing_samples.csv"
+    samples_csv = project / SAMPLES_SHEET
     _write_csv(samples_csv, SAMPLE_COLUMNS, rows)
     written.append(str(samples_csv))
 
     # Phase 4 owns output/executor defaults in project.toml. Omitting them
     # here lets resolve_config inherit those settings. Legacy projects keep
-    # an explicit project-root output directory.
+    # an explicit output directory: '..' from configs/ is the project root.
     run_block = (
         {"label": label}
         if project_config is not None

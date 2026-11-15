@@ -9,11 +9,16 @@ naming pattern without losing the columns they filled in by hand.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 # Column order matches nerd's probing_samples.csv convention. `RT` is the
 # header nerd normalizes to rt_protocol; reaction_group is a free-text
 # label nerd maps to a numeric rg_id at ingest.
+# Where export writes the sample sheet, relative to the project root. Paths
+# inside it (fq_dir) resolve against this file's directory.
+SAMPLES_SHEET = Path("configs") / "to_import" / "probing_samples.csv"
+
 SAMPLE_COLUMNS: List[str] = [
     "sequencing_run_name", "sample_name", "fq_source", "fq_dir", "r1_file", "r2_file",
     "reaction_group", "temperature", "replicate", "reaction_time", "probe",

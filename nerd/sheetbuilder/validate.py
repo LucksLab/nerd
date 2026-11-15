@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .catalog import EntityCatalog
-from .model import ENTITY_COLUMNS, REQUIRED_COLUMNS, Sheet
+from .model import ENTITY_COLUMNS, REQUIRED_COLUMNS, SAMPLES_SHEET, Sheet
 from nerd.fastq_sources import FastqSourceError, LOCAL, SRA, normalize_source, profile_for_source
 
 ERROR = "error"
@@ -142,13 +142,17 @@ def validate(
             if source != LOCAL:
                 unverified += 1
                 continue
-            base = Path(fq_dir)
+            # A relative fq_dir resolves against the sample sheet export
+            # writes (configs/to_import/probing_samples.csv), as create does.
+            base = Path(fq_dir).expanduser()
             if not base.is_absolute() and project_dir:
-                base = Path(project_dir) / "configs" / fq_dir
+                base = (Path(project_dir) / SAMPLES_SHEET).parent / base
+            base = base.resolve()
             if not base.is_dir():
                 issues.append(Issue(
                     ERROR, "missing_fq_dir",
-                    "fq_dir does not exist: %s" % fq_dir,
+                    "fq_dir '%s' resolves to %s (relative to %s), which does not exist."
+                    % (fq_dir, base, SAMPLES_SHEET),
                     row_uid=row.uid, column="fq_dir", value=fq_dir,
                 ))
                 continue
