@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from nerd.db import api as db_api
 from nerd.pipeline.plugins.nmr_fit_kinetics import FitRequest, FitResult, load_nmr_fit_plugin
+from nerd.utils.config import ResolvedPath, require_file, resolve_relative
 from nerd.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -40,22 +41,10 @@ def fetch_reactions(
     )
 
 
-def search_roots(base_dir: Path, extra_roots: Iterable[str]) -> List[Path]:
-    """Compute search roots for locating trace files."""
-    roots: List[Path] = [base_dir]
-    for raw in extra_roots or []:
-        candidate = Path(raw)
-        if not candidate.is_absolute():
-            candidate = base_dir / candidate
-        roots.append(candidate)
-    return roots
-
-
 def prepare_reaction_inputs(
     reaction: sqlite3.Row,
     trace_records: Mapping[str, sqlite3.Row],
     trace_roles: Mapping[str, str],
-    roots: Iterable[Path],
     run_dir: Path,
     metadata: Mapping[str, Any],
 ) -> PreparedReaction:
@@ -68,7 +57,10 @@ def prepare_reaction_inputs(
         record = trace_records.get(db_role)
         if record is None:
             raise ValueError(f"Missing trace role '{db_role}' for reaction_id={reaction['id']}.")
-        resolved = _resolve_trace_path(str(record["path"]), roots)
+        resolved = resolve_trace_path(
+            str(record["path"]),
+            what="Trace '%s' of NMR reaction %s (stored in the database)" % (db_role, reaction["id"]),
+        )
         staged = _copy_into_run_dir(resolved, run_dir, int(reaction["id"]), plugin_role)
         files[plugin_role] = staged
         if "species" in record.keys():
@@ -189,15 +181,22 @@ def build_scope_members(reactions: Iterable[sqlite3.Row]) -> List[Dict[str, Any]
     return members
 
 
-def _resolve_trace_path(path_value: str, roots: Iterable[Path]) -> Path:
-    candidate = Path(path_value)
-    if candidate.is_absolute() and candidate.exists():
-        return candidate
-    for root in roots:
-        potential = root / candidate
-        if potential.exists():
-            return potential
-    raise FileNotFoundError(f"Trace file '{path_value}' not found in roots: {', '.join(str(r) for r in roots)}")
+def resolve_trace_path(path_value: str, *, what: str = "Trace file", origin: Optional[Path] = None) -> Path:
+    """Resolve a trace path by the one path rule and require that it exists.
+
+    nmr_create resolves config paths against the config file and stores the
+    absolute result, so fits read absolute paths from the database. A relative
+    path in the database predates that rule and must be re-registered.
+    """
+    if not Path(str(path_value)).expanduser().is_absolute() and origin is None \
+            and not isinstance(path_value, ResolvedPath):
+        raise FileNotFoundError(
+            "%s is the relative path '%s'. nmr_create now stores absolute trace paths; "
+            "re-run nmr_create with trace paths written relative to its config file."
+            % (what, path_value)
+        )
+    resolved = resolve_relative(path_value, origin)
+    return require_file(resolved, what).resolve()
 
 
 def _copy_into_run_dir(path: Path, run_dir: Path, reaction_id: int, role: str) -> Path:

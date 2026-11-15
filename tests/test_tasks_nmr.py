@@ -133,7 +133,7 @@ def test_nmr_deg_task_records_rate(tmp_path, monkeypatch):
         ctx.db,
         nmr_reaction_id=reaction_id,
         role="decay_trace",
-        path=str(trace_rel),
+        path=str(label_dir / trace_rel),
     )
 
     captured: Dict[str, Dict] = {}
@@ -233,14 +233,14 @@ def test_nmr_add_task_uses_substrate_metadata(tmp_path, monkeypatch):
         ctx.db,
         nmr_reaction_id=reaction_id,
         role="peak_trace",
-        path=str(peak_rel),
+        path=str(label_dir / peak_rel),
         species="ATP_C8",
     )
     db_api.register_nmr_trace_file(
         ctx.db,
         nmr_reaction_id=reaction_id,
         role="dms_trace",
-        path=str(dms_rel),
+        path=str(label_dir / dms_rel),
         species="ATP_DMS",
     )
 
@@ -318,3 +318,19 @@ def test_unified_nmr_kinetic_fit_requires_known_fit_type():
     task = NmrKineticFitTask()
     with pytest.raises(ValueError, match="fit_type must be"):
         task.prepare({"nmr_kinetic_fit": {"fit_type": "other"}})
+
+
+def test_fit_rejects_relative_trace_path_left_by_old_nmr_create(tmp_path):
+    ctx, run_dir, _ = make_ctx(tmp_path)
+    buffer_id = seed_buffer(ctx.db)
+    reaction_id = insert_reaction(
+        ctx.db, buffer_id=buffer_id, reaction_type="deg", substrate="none",
+        substrate_conc=0.0, kinetic_dir="deg_old",
+    )
+    db_api.register_nmr_trace_file(
+        ctx.db, nmr_reaction_id=reaction_id, role="decay_trace", path="nmr/old.csv",
+    )
+    task = NmrDegKineticsTask()
+    inputs, _ = task.prepare({"nmr_deg_kinetics": {"reaction_ids": [reaction_id], "plugin": "stub"}})
+    with pytest.raises(FileNotFoundError, match="relative path 'nmr/old.csv'.*re-run nmr_create"):
+        task.consume_outputs(ctx, inputs, {}, run_dir, task_id=None)

@@ -11,6 +11,7 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Tuple, Dict, Any, Optional, List
 
+from nerd.utils.config import output_dir_for
 from nerd.utils.logging import get_logger
 from nerd.utils.paths import make_run_dir, update_latest_symlink, get_command_log_path
 from nerd.utils.hashing import config_hash
@@ -120,7 +121,7 @@ class Task(abc.ABC):
         log = get_logger(__name__)
         total_started = time.monotonic()
         started_at = datetime.now().isoformat()
-        output_dir = cfg.get("run", {}).get("output_dir", "nerd_output")
+        output_dir = str(output_dir_for(cfg))
         label = cfg.get("run", {}).get("label")
         if not label:
             raise ValueError("Configuration must contain a 'run.label'.")

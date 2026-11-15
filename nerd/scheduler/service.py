@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import contextmanager
 from datetime import datetime
 import json
-import os
 from pathlib import Path, PurePosixPath
 import shutil
 import time
@@ -16,7 +14,7 @@ from typing import Any, Callable, Dict, List, Optional
 from nerd.db import api as db_api
 from nerd.pipeline.tasks import TASK_REGISTRY
 from nerd.pipeline.tasks.base import TaskContext
-from nerd.utils.config import load_config
+from nerd.utils.config import load_config, output_dir_for
 from nerd.utils.hashing import config_hash
 from nerd.utils.paths import make_run_dir, update_latest_symlink
 
@@ -26,14 +24,10 @@ from .profiles import ExecutorProfile, load_executor_profile, profile_resources
 from . import store
 
 
-@contextmanager
-def _working_directory(path: Path):
-    previous = Path.cwd()
-    os.chdir(str(path))
-    try:
-        yield
-    finally:
-        os.chdir(str(previous))
+def _config_dir(cfg: Dict[str, Any]) -> Optional[str]:
+    """Directory of the config file, recorded on job specs for provenance."""
+    base = getattr(cfg, "base_dir", None)
+    return str(base) if base is not None else None
 
 
 def _task(step: str):
@@ -91,7 +85,7 @@ def _context(
         mem_gb=memory_int,
         time=str(resources.get("time", run.get("time", "02:00:00"))),
         label=str(run["label"]),
-        output_dir=output_dir or str(run.get("output_dir", "nerd_output")),
+        output_dir=output_dir or str(output_dir_for(cfg)),
         executor_profile=profile.name,
     )
 
@@ -129,7 +123,7 @@ def _job_spec(task: Any, ctx: TaskContext, cfg: Dict[str, Any], command: str,
         preamble=preamble,
         stage_in=stage_in,
         stage_out=list(dict.fromkeys(stage_out)),
-        controller_cwd=str(getattr(cfg, "base_dir", Path.cwd())),
+        controller_cwd=_config_dir(cfg),
         provenance=provenance or {},
     )
 
@@ -178,7 +172,7 @@ def _submit_unit(
     run_dir.mkdir(parents=True, exist_ok=True)
     config_snapshot = run_dir / ".nerd-submitted-config.yaml"
     config_snapshot.write_text(yaml.safe_dump(dict(cfg), sort_keys=False), encoding="utf-8")
-    output_dir = str(Path(str((cfg.get("run") or {}).get("output_dir", "nerd_output"))).resolve())
+    output_dir = str(output_dir_for(cfg))
     ctx = _context(conn, cfg, run_dir, profile, resources, output_dir=output_dir)
     execution_provenance = None
     if hasattr(task, "prepare_execution"):
@@ -220,7 +214,7 @@ def _submit_unit(
     if not command:
         spec = JobSpec(
             command="", workdir=run_dir, resources=resources,
-            controller_cwd=str(getattr(cfg, "base_dir", Path.cwd())),
+            controller_cwd=_config_dir(cfg),
         )
         row = store.create_attempt(conn, task_id, "controller", "controller", spec, config_snapshot)
         scheduler_attempt_id = int(row["scheduler_attempt_id"])
@@ -259,8 +253,7 @@ def submit_task(
     run = cfg.get("run", {}) or {}
     if not run.get("label"):
         raise ValueError("Configuration must contain a 'run.label'.")
-    configured_output_dir = str(run.get("output_dir", "nerd_output"))
-    output_dir = str(Path(configured_output_dir).expanduser().resolve())
+    output_dir = str(output_dir_for(cfg))
     profiles = cfg.get("executors") or run.get("executors") or {}
     for candidate in profiles:
         load_executor_profile(cfg, str(candidate))
@@ -270,10 +263,6 @@ def submit_task(
     block = cfg.get(task.name) or {}
     force = isinstance(block, dict) and bool(block.get("force_run") or block.get("overwrite"))
     existing = db_api.find_completed_task_by_signature(conn, run["label"], output_dir, cache_key)
-    if existing is None and configured_output_dir != output_dir:
-        existing = db_api.find_completed_task_by_signature(
-            conn, run["label"], configured_output_dir, cache_key
-        )
     if existing is not None and not force:
         message = "Identical configuration previously completed as task_id=%s; skipping." % existing["id"]
         cached_id = db_api.record_cached_task(
@@ -285,7 +274,7 @@ def submit_task(
             raise RuntimeError("Could not persist cached task result.")
         cached_dir = Path(output_dir) / str(run["label"]) / task.name / "cached"
         spec = JobSpec(command="", workdir=cached_dir,
-                       controller_cwd=str(getattr(cfg, "base_dir", Path.cwd())))
+                       controller_cwd=_config_dir(cfg))
         row = store.create_attempt(conn, cached_id, "controller", "controller", spec, config_path)
         store.transition_attempt(
             conn, int(row["scheduler_attempt_id"]), AttemptState.COMPLETED,
@@ -618,11 +607,12 @@ def collect_task(conn: sqlite3.Connection, task_id: int):
         output_dir=str(spec.workdir.parent.parent.parent),
     )
     try:
-        with _working_directory(Path(spec.controller_cwd or Path.cwd())):
-            inputs, params = task.prepare(cfg)
-            task.ensure_work_performed(
-                task.consume_outputs(ctx, inputs, params, spec.workdir, task_id=task_id)
-            )
+        # The submitted snapshot holds absolute paths (resolved against the
+        # original config and sheets), so collection does not depend on cwd.
+        inputs, params = task.prepare(cfg)
+        task.ensure_work_performed(
+            task.consume_outputs(ctx, inputs, params, spec.workdir, task_id=task_id)
+        )
     except Exception as exc:
         failed = JobStatus(AttemptState.VALIDATION_FAILED, exit_code=status.exit_code,
                            message=str(exc), started_at=status.started_at,

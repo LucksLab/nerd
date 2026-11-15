@@ -1,8 +1,10 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from nerd.db import api as db_api
+from nerd.utils.config import ConfigPathError, load_config
 from nerd.pipeline.tasks.base import TaskContext
 from nerd.pipeline.tasks.nmr_create import NmrCreateTask
 
@@ -46,11 +48,22 @@ def seed_buffer(ctx: TaskContext) -> int:
     return buffer_id
 
 
+def write_config(directory: Path, cfg: dict) -> dict:
+    """Write cfg as YAML in ``directory`` and load it, as ``nerd run`` would."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "nmr_create.yaml"
+    path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    return load_config(path)
+
+
 def test_nmr_create_ingests_reaction(tmp_path):
     ctx, label_dir = make_ctx(tmp_path)
     seed_buffer(ctx)
 
-    trace_path = label_dir / "traces" / "deg_trace.csv"
+    # The trace path resolves against the config file's directory, not the
+    # output or label directory.
+    config_dir = tmp_path / "configs"
+    trace_path = config_dir / "traces" / "deg_trace.csv"
     trace_path.parent.mkdir(parents=True, exist_ok=True)
     trace_path.write_text("time,peak_integral\n0,1.0\n10,0.8\n")
 
@@ -86,7 +99,7 @@ def test_nmr_create_ingests_reaction(tmp_path):
         },
     }
 
-    inputs, _ = task.prepare(cfg)
+    inputs, _ = task.prepare(write_config(config_dir, cfg))
     task.consume_outputs(ctx, inputs, {}, ctx.workdir, task_id=None)
 
     row = ctx.db.execute(
@@ -94,14 +107,70 @@ def test_nmr_create_ingests_reaction(tmp_path):
     ).fetchone()
     assert row is not None
     assert row["reaction_type"] == "deg"
-    assert row["kinetic_data_dir"] == "runs/deg_25C_rep1"
+    assert row["kinetic_data_dir"] == str((config_dir / "runs/deg_25C_rep1").resolve())
 
     trace_row = ctx.db.execute(
         "SELECT role, path FROM nmr_trace_files"
     ).fetchone()
     assert trace_row is not None
     assert trace_row["role"] == "decay_trace"
-    assert trace_row["path"] == "traces/deg_trace.csv"
+    # The database stores the resolved absolute path.
+    assert trace_row["path"] == str(trace_path.resolve())
+
+
+@pytest.mark.parametrize("form", ["string", "mapping"])
+def test_nmr_create_resolves_both_trace_forms_against_config(tmp_path, form):
+    ctx, _ = make_ctx(tmp_path)
+    seed_buffer(ctx)
+    config_dir = tmp_path / "project" / "configs"
+    data = tmp_path / "project" / "data" / "trace.csv"
+    data.parent.mkdir(parents=True)
+    data.write_text("time,peak_integral\n0,1.0\n10,0.8\n")
+    written = "../data/trace.csv"
+    trace = written if form == "string" else {"path": written, "species": "dms"}
+    reaction = _reaction("runs/one", "unused")
+    reaction["trace_files"] = {"decay_trace": trace}
+    cfg = {"run": {"label": ctx.label, "output_dir": ctx.output_dir},
+           "nmr_create": {"reactions": [reaction]}}
+
+    task = NmrCreateTask()
+    inputs, _ = task.prepare(write_config(config_dir, cfg))
+    task.consume_outputs(ctx, inputs, {}, ctx.workdir, task_id=None)
+
+    stored = ctx.db.execute("SELECT path, species FROM nmr_trace_files").fetchone()
+    assert stored["path"] == str(data.resolve())
+    assert stored["species"] == (None if form == "string" else "dms")
+
+
+def test_nmr_create_missing_trace_names_written_value_origin_and_absolute(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    seed_buffer(ctx)
+    config_dir = tmp_path / "configs"
+    cfg = {"run": {"label": ctx.label, "output_dir": ctx.output_dir},
+           "nmr_create": {"reactions": [_reaction("runs/x", "traces/absent.csv")]}}
+    loaded = write_config(config_dir, cfg)
+    task = NmrCreateTask()
+    inputs, _ = task.prepare(loaded)
+
+    with pytest.raises(ValueError) as excinfo:
+        task.consume_outputs(ctx, inputs, {}, ctx.workdir, task_id=None)
+
+    message = str(excinfo.value)
+    assert "'traces/absent.csv'" in message
+    assert str(loaded.source_path) in message
+    assert str((config_dir / "traces" / "absent.csv").resolve()) in message
+
+
+def test_search_roots_config_is_rejected(tmp_path):
+    config = tmp_path / "old.yaml"
+    config.write_text(
+        "run:\n  label: old\nnmr_create:\n  search_roots:\n    - ../demo_data\n"
+        "  reactions: []\n"
+    )
+    with pytest.raises(ConfigPathError, match="search_roots is no longer supported") as excinfo:
+        load_config(config)
+    assert "nmr_create.search_roots" in str(excinfo.value)
+    assert str(config.resolve()) in str(excinfo.value)
 
 
 def test_nmr_create_missing_buffer_raises(tmp_path):
@@ -178,7 +247,7 @@ def test_nmr_create_writes_nothing_when_any_reaction_is_invalid(tmp_path):
             ]
         },
     }
-    inputs, _ = task.prepare(cfg)
+    inputs, _ = task.prepare(write_config(label_dir, cfg))
 
     with pytest.raises(ValueError) as excinfo:
         task.consume_outputs(ctx, inputs, {}, ctx.workdir, task_id=None)

@@ -10,7 +10,6 @@ from ._nmr_common import (
     fetch_reactions,
     prepare_reaction_inputs,
     run_fit_for_reaction,
-    search_roots,
     write_result_artifact,
 )
 from .base import Task, TaskContext, TaskScope, TaskScopeMember
@@ -54,7 +53,6 @@ class NmrDegKineticsTask(Task):
 
         block["fit_params"] = dict(block.get("fit_params") or {})
         block["plugin_options"] = dict(block.get("plugin_options") or {})
-        block["search_roots"] = list(block.get("search_roots") or [])
         block["species"] = block.get("species")
         block["model"] = block.get("model") or block.get("plugin")
 
@@ -79,7 +77,6 @@ class NmrDegKineticsTask(Task):
         if not reactions:
             raise ValueError("No NMR degradation reactions matched the provided filters.")
 
-        roots = search_roots(Path(ctx.output_dir) / ctx.label, inputs.get("search_roots", []))
         trace_map = db_api.fetch_nmr_trace_files(ctx.db, [row["id"] for row in reactions])
         plugin_name = str(inputs.get("plugin")).strip()
         plugin_options = inputs.get("plugin_options") or {}
@@ -94,7 +91,6 @@ class NmrDegKineticsTask(Task):
                 row,
                 trace_map.get(row["id"], {}),
                 inputs["trace_roles"],
-                roots,
                 run_dir,
                 metadata=metadata,
             )

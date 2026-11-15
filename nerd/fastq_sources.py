@@ -130,10 +130,18 @@ def check_remote_fastqs(
     return available
 
 
-def local_fastq_paths(directory: str, r1_file: str, r2_file: str, label_dir: Path) -> Tuple[Path, Path]:
+def local_fastq_paths(directory: str, r1_file: str, r2_file: str) -> Tuple[Path, Path]:
+    """Join a local FASTQ directory with its file names.
+
+    ``directory`` must be absolute: create resolves a sheet's ``fq_dir``
+    against the sheet and stores the absolute path in the database.
+    """
     base = Path(directory).expanduser()
     if not base.is_absolute():
-        base = label_dir / base
+        raise ValueError(
+            "Local fq_dir '%s' is relative. nerd stores absolute FASTQ directories; "
+            "re-run create so the path is resolved against the sheet it is written in." % directory
+        )
     base = base.resolve()
     return (base / r1_file).resolve(), (base / r2_file).resolve()
 

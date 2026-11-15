@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from .base import Task, TaskContext
 from nerd.utils.logging import get_logger
 from nerd.db import api as db_api
+from nerd.utils.config import describe_path, require_dir, require_file, resolve_relative
 from nerd.fastq_sources import (
     LOCAL, SRA, check_remote_fastqs, local_fastq_paths, normalize_source,
     profile_for_source,
@@ -132,16 +133,14 @@ class CreateTask(Task):
         
         create_cfg = dict(cfg[self.name])
         run_cfg = cfg.get("run", {})
+        if not run_cfg.get("label"):
+            raise ValueError("Configuration must contain a 'run.label'.")
 
         # --- Resolve sheet inputs if CSV paths were provided ---
-        output_dir = Path(run_cfg.get("output_dir", ".")).resolve()
-        label = run_cfg.get("label")
-        if not label:
-            raise ValueError("Configuration must contain a 'run.label'.")
-        label_dir = output_dir / label
-        search_roots = self._sheet_search_roots(label_dir, output_dir)
-
-        create_cfg = self._inflate_sheet_inputs(create_cfg, search_roots)
+        # A sheet path resolves against the config file; paths inside a sheet
+        # resolve against the sheet (see nerd.utils.config).
+        origin = getattr(cfg, "source_path", None)
+        create_cfg = self._inflate_sheet_inputs(create_cfg, origin)
 
         # --- Validate paths ---
         # 1. Check fq_dir for each sample
@@ -157,15 +156,18 @@ class CreateTask(Task):
                     # Reserved source: accession resolution/pulling remains a placeholder.
                     continue
                 if source == LOCAL:
-                    r1_file, r2_file = local_fastq_paths(
-                        str(fq_dir_str), r1_name, r2_name, label_dir
-                    )
-                    if not r1_file.parent.is_dir():
-                        raise FileNotFoundError(f"FastQ directory not found: {r1_file.parent}")
+                    fq_dir = resolve_relative(fq_dir_str, origin)
+                    sample["fq_dir"] = fq_dir
+                    require_dir(fq_dir, "fq_dir for sample '%s'" % sample.get("sample_name"))
+                    r1_file, r2_file = local_fastq_paths(str(fq_dir), r1_name, r2_name)
                     if not r1_file.is_file():
-                        raise FileNotFoundError(f"R1 file not found: {r1_file}")
+                        raise FileNotFoundError(
+                            "R1 file not found: %s (%s)" % (r1_file, describe_path(fq_dir, "fq_dir"))
+                        )
                     if not r2_file.is_file():
-                        raise FileNotFoundError(f"R2 file not found: {r2_file}")
+                        raise FileNotFoundError(
+                            "R2 file not found: %s (%s)" % (r2_file, describe_path(fq_dir, "fq_dir"))
+                        )
                 else:
                     profile = profile_for_source(source, cfg.get("executors") or {})
                     cache_key = (source, str(fq_dir_str))
@@ -187,12 +189,9 @@ class CreateTask(Task):
             nt_info_path_str = item.get("nt_info")
             if not nt_info_path_str:
                 continue
-            # Assumes nt_info is always within a 'configs' directory 
-            # that is a sibling of the label directory.
-            configs_dir = label_dir / "configs"
-            nt_info_path = configs_dir / nt_info_path_str
-            if not nt_info_path.is_file():
-                raise FileNotFoundError(f"nt_info file not found at assumed path: {nt_info_path}")
+            nt_info_path = resolve_relative(nt_info_path_str, origin)
+            item["nt_info"] = nt_info_path
+            require_file(nt_info_path, "nt_info for construct '%s'" % item.get("disp_name"))
 
         # 4. Ensure sequencing_run_name populated on samples if sequencing_run provided
         seqrun_section = create_cfg.get("sequencing_run")
@@ -214,23 +213,7 @@ class CreateTask(Task):
         log.debug("'create' task prepared with inputs from config.")
         return create_cfg, {}  # Return the 'create' block as inputs
 
-    def _sheet_search_roots(self, label_dir: Path, output_dir: Path) -> List[Path]:
-        roots: List[Path] = []
-        for candidate in (
-            label_dir / "configs",
-            label_dir,
-            output_dir,
-            Path.cwd(),
-        ):
-            try:
-                resolved = candidate.resolve()
-            except Exception:
-                continue
-            if resolved not in roots:
-                roots.append(resolved)
-        return roots
-
-    def _inflate_sheet_inputs(self, cfg_block: Dict[str, Any], search_roots: List[Path]) -> Dict[str, Any]:
+    def _inflate_sheet_inputs(self, cfg_block: Dict[str, Any], origin: Optional[Path]) -> Dict[str, Any]:
         data = dict(cfg_block or {})
 
         # Normalize common aliases so callers can use pluralized keys.
@@ -247,31 +230,31 @@ class CreateTask(Task):
         data["construct"] = self._maybe_load_sheet(
             section="construct",
             value=data.get("construct"),
-            search_roots=search_roots,
+            origin=origin,
             allow_multiple=True,
         )
         data["buffer"] = self._maybe_load_sheet(
             section="buffer",
             value=data.get("buffer"),
-            search_roots=search_roots,
+            origin=origin,
             allow_multiple=True,
         )
         data["sequencing_run"] = self._maybe_load_sheet(
             section="sequencing_run",
             value=data.get("sequencing_run"),
-            search_roots=search_roots,
+            origin=origin,
             allow_multiple=True,
         )
         data["samples"] = self._maybe_load_sheet(
             section="samples",
             value=data.get("samples"),
-            search_roots=search_roots,
+            origin=origin,
             allow_multiple=True,
         ) or []
         data["derived_samples"] = self._maybe_load_sheet(
             section="derived_samples",
             value=data.get("derived_samples"),
-            search_roots=search_roots,
+            origin=origin,
             allow_multiple=True,
         ) or []
 
@@ -282,11 +265,11 @@ class CreateTask(Task):
         *,
         section: str,
         value: Any,
-        search_roots: List[Path],
+        origin: Optional[Path],
         allow_multiple: bool,
     ) -> Any:
         if isinstance(value, str):
-            rows = self._load_sheet_rows(section, value, search_roots)
+            rows = self._load_sheet_rows(section, value, origin)
             if not rows:
                 raise ValueError(f"Sheet '{value}' for '{section}' is empty.")
             if not allow_multiple and len(rows) > 1:
@@ -300,22 +283,12 @@ class CreateTask(Task):
             return rows
         return value
 
-    def _load_sheet_rows(self, section: str, path_str: str, search_roots: List[Path]) -> List[Dict[str, Any]]:
-        path = Path(path_str)
-        candidates: List[Path] = []
-        if path.is_absolute():
-            candidates.append(path)
-        else:
-            for root in search_roots:
-                candidates.append((root / path).resolve())
-            candidates.append((Path.cwd() / path).resolve())
-        resolved: Optional[Path] = None
-        for candidate in candidates:
-            if candidate.is_file():
-                resolved = candidate
-                break
-        if resolved is None:
-            raise FileNotFoundError(f"Sheet file for '{section}' not found: {path_str}")
+    def _load_sheet_rows(self, section: str, path_str: str, origin: Optional[Path] = None) -> List[Dict[str, Any]]:
+        """Read a creation sheet and resolve its path columns against the sheet."""
+        resolved = require_file(
+            resolve_relative(path_str, origin), "Sheet for '%s'" % section
+        )
+        sheet_path = resolved.resolve()
 
         rows: List[Dict[str, Any]] = []
         with resolved.open("r", newline="", encoding="utf-8-sig") as fh:
@@ -335,7 +308,7 @@ class CreateTask(Task):
                 normalized = self._normalize_row(section, raw_row)
                 if not any(val not in (None, "", "NaN") for val in normalized.values()):
                     continue
-                rows.append(normalized)
+                rows.append(self._resolve_row_paths(section, normalized, sheet_path))
 
         required = self._REQUIRED_COLUMNS.get(section)
         if required:
@@ -350,6 +323,19 @@ class CreateTask(Task):
                 )
 
         return rows
+
+    @staticmethod
+    def _resolve_row_paths(section: str, row: Dict[str, Any], sheet_path: Path) -> Dict[str, Any]:
+        """Resolve a sheet row's path columns against the sheet's directory.
+
+        Local ``fq_dir`` and construct ``nt_info`` are paths; a remote
+        ``fq_dir`` names a directory on another host and is left as written.
+        """
+        if section == "samples" and row.get("fq_dir") and normalize_source(row.get("fq_source")) == LOCAL:
+            row["fq_dir"] = resolve_relative(str(row["fq_dir"]), sheet_path)
+        if section == "construct" and row.get("nt_info"):
+            row["nt_info"] = resolve_relative(str(row["nt_info"]), sheet_path)
+        return row
 
     def _normalize_row(self, section: str, row: Dict[str, Any]) -> Dict[str, Any]:
         header_map = self._HEADER_MAPS.get(section, {})
@@ -486,8 +472,6 @@ class CreateTask(Task):
             if isinstance(derived_data, dict):
                 derived_data = [derived_data]
 
-            label_dir = Path(ctx.output_dir) / ctx.label
-
             with ctx.db: # Use the connection as a context manager for transactions
                 construct_entries: List[Dict[str, Any]] = []
                 if isinstance(construct_entries_raw, list):
@@ -502,10 +486,8 @@ class CreateTask(Task):
                         nt_info_rel_raw = payload.get("nt_info")
                         nt_info_rel = str(nt_info_rel_raw).strip() if nt_info_rel_raw not in (None, "") else ""
                         if nt_info_rel:
-                            configs_dir = label_dir / "configs"
+                            # prepare() resolved nt_info against its config or sheet.
                             nt_info_path = Path(nt_info_rel)
-                            if not nt_info_path.is_absolute():
-                                nt_info_path = configs_dir / nt_info_path
                             try:
                                 nt_rows: List[Dict[str, Any]] = db_api.prep_nt_rows(nt_info_path)
                                 payload = {**payload, "nt_rows": nt_rows}

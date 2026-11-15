@@ -534,8 +534,6 @@ class MutCountTask(Task):
         if not sample_names:
             return None
 
-        label_dir = (Path(ctx.output_dir) / ctx.label).resolve()
-
         def _nt_rows_for_construct(cid: int) -> List[Dict[str, Any]]:
             rows = ctx.db.execute(
                 "SELECT id, site, base, base_region FROM meta_nucleotides WHERE construct_id = ? ORDER BY id",
@@ -600,7 +598,7 @@ class MutCountTask(Task):
                 if source == LOCAL:
                     r1, r2 = local_fastq_paths(
                         str(parent_srow["fq_dir"]), str(parent_srow["r1_file"]),
-                        str(parent_srow["r2_file"]), label_dir,
+                        str(parent_srow["r2_file"]),
                     )
                 else:
                     alias = remote_alias(source)
@@ -830,11 +828,10 @@ class MutCountTask(Task):
         return list(dict.fromkeys(self._stage_out_extra)) if self._stage_out_extra else []
 
     def _resolve_fastqs(self, ctx: TaskContext, row) -> Tuple[Path, Path]:
-        label_dir = (Path(ctx.output_dir) / ctx.label).resolve()
         source = normalize_source(row["fq_source"])
         if source == LOCAL:
             return local_fastq_paths(
-                str(row["fq_dir"]), str(row["r1_file"]), str(row["r2_file"]), label_dir
+                str(row["fq_dir"]), str(row["r1_file"]), str(row["r2_file"])
             )
         if source == SRA:
             raise ValueError("SRA FASTQ pulling is not implemented yet.")

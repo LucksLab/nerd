@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import yaml
 
+from nerd.utils.config import require_file, resolve_relative
 from nerd.utils.logging import get_logger
 
 from .base import Task, TaskContext, TaskScope
@@ -63,11 +64,10 @@ class DropTask(Task):
                 raise TypeError("drop.samples_yaml must be a path or list of paths.")
 
             for raw_path in sources_iter:
-                path = Path(raw_path).expanduser()
-                if not path.is_absolute():
-                    path = Path.cwd() / path
-                if not path.is_file():
-                    raise FileNotFoundError(f"Samples config file not found: {path}")
+                path = require_file(
+                    resolve_relative(raw_path, getattr(cfg, "source_path", None)),
+                    "Samples config for drop",
+                )
                 loaded = self._load_samples_from_yaml(path)
                 sample_names.extend(loaded)
 

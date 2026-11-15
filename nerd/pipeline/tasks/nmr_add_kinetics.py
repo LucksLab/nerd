@@ -10,7 +10,6 @@ from ._nmr_common import (
     fetch_reactions,
     prepare_reaction_inputs,
     run_fit_for_reaction,
-    search_roots,
     write_result_artifact,
 )
 from .base import Task, TaskContext, TaskScope, TaskScopeMember
@@ -57,7 +56,6 @@ class NmrAddKineticsTask(Task):
 
         block["fit_params"] = dict(block.get("fit_params") or {})
         block["plugin_options"] = dict(block.get("plugin_options") or {})
-        block["search_roots"] = list(block.get("search_roots") or [])
 
         species_cfg = block.get("species")
         species_list: List[str] = []
@@ -101,7 +99,6 @@ class NmrAddKineticsTask(Task):
         if not reactions:
             raise ValueError("No NMR adduction reactions matched the provided filters.")
 
-        roots = search_roots(Path(ctx.output_dir) / ctx.label, inputs.get("search_roots", []))
         trace_map = db_api.fetch_nmr_trace_files(ctx.db, [row["id"] for row in reactions])
         plugin_name = str(inputs.get("plugin")).strip()
         plugin_options = inputs.get("plugin_options") or {}
@@ -137,7 +134,6 @@ class NmrAddKineticsTask(Task):
                 row,
                 reaction_traces,
                 inputs["trace_roles"],
-                roots,
                 run_dir,
                 metadata=metadata,
             )

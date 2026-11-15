@@ -10,7 +10,9 @@ from typing import Any, Dict, List, Optional
 from nerd.db import api as db_api
 from nerd.utils.logging import get_logger
 
-from ._nmr_common import search_roots
+from nerd.utils.config import resolve_relative
+
+from ._nmr_common import resolve_trace_path
 from .base import Task, TaskContext, TaskScope, TaskScopeMember
 
 log = get_logger(__name__)
@@ -55,6 +57,7 @@ class NmrCreateTask(Task):
         if not isinstance(reactions_raw, list):
             raise TypeError("nmr_create.reactions must be a list of reaction definitions.")
 
+        origin = getattr(cfg, "source_path", None)
         reactions: List[Dict[str, Any]] = []
         for idx, entry in enumerate(reactions_raw, start=1):
             if not isinstance(entry, dict):
@@ -62,10 +65,25 @@ class NmrCreateTask(Task):
             missing = [field for field in self.REQUIRED_FIELDS if entry.get(field) in (None, "")]
             if missing:
                 raise ValueError(f"Reaction entry {idx} missing required field(s): {', '.join(missing)}")
-            reactions.append(dict(entry))
+            reaction = dict(entry)
+            trace_files = reaction.get("trace_files")
+            if isinstance(trace_files, dict):
+                # Both forms, {role: path} and {role: {path: ...}}, resolve
+                # against the config file (load_config already did this for
+                # configs read from disk).
+                resolved: Dict[str, Any] = {}
+                for role, value in trace_files.items():
+                    if isinstance(value, dict):
+                        value = dict(value)
+                        if value.get("path") not in (None, ""):
+                            value["path"] = resolve_relative(value["path"], origin)
+                    elif value not in (None, ""):
+                        value = resolve_relative(value, origin)
+                    resolved[role] = value
+                reaction["trace_files"] = resolved
+            reactions.append(reaction)
 
         block["reactions"] = reactions
-        block["search_roots"] = list(block.get("search_roots") or [])
 
         return block, {}
 
@@ -80,9 +98,6 @@ class NmrCreateTask(Task):
         run_dir: Path,
         task_id: Optional[int] = None,
     ):
-        label_dir = Path(ctx.output_dir) / ctx.label
-        roots = search_roots(label_dir, inputs.get("search_roots") or [])
-
         # Validate every reaction before the first write. Each database helper
         # commits on its own, so a failure part-way through cannot be rolled
         # back and would leave reactions registered without their trace files,
@@ -102,9 +117,11 @@ class NmrCreateTask(Task):
             valid = True
             for role, info in trace_map.items():
                 try:
-                    self._resolve_trace_path(info["path"], roots)
-                except FileNotFoundError as exc:
-                    problems.append("%s, trace '%s': %s" % (name, role, exc))
+                    info["resolved"] = resolve_trace_path(
+                        info["path"], what="Trace file '%s'" % role
+                    )
+                except (FileNotFoundError, ValueError) as exc:
+                    problems.append("%s: %s" % (name, exc))
                     valid = False
             if valid:
                 prepared.append((record, trace_map))
@@ -124,13 +141,14 @@ class NmrCreateTask(Task):
                 raise RuntimeError(f"Failed to insert/update NMR reaction '{record['kinetic_data_dir']}'.")
 
             for role, info in trace_map.items():
-                path_value = info["path"]
-                resolved = self._resolve_trace_path(path_value, roots)
+                resolved = info["resolved"]
+                # The database stores the resolved absolute path, so fits
+                # never need to know where the config was.
                 db_api.register_nmr_trace_file(
                     ctx.db,
                     nmr_reaction_id=reaction_id,
                     role=role,
-                    path=str(path_value),
+                    path=str(resolved),
                     species=info.get("species"),
                     checksum=None,
                     task_id=task_id,
@@ -222,7 +240,7 @@ class NmrCreateTask(Task):
         if not isinstance(trace_files, dict):
             raise TypeError("trace_files must be a mapping of role → path.")
 
-        normalized: Dict[str, Dict[str, Optional[str]]] = {}
+        normalized: Dict[str, Dict[str, Any]] = {}
         for role, value in trace_files.items():
             role_str = str(role)
             species_val: Optional[str] = None
@@ -236,19 +254,8 @@ class NmrCreateTask(Task):
             if path_val in (None, ""):
                 raise ValueError(f"Trace role '{role_str}' is missing a path.")
             normalized[role_str] = {
-                "path": str(path_val),
+                "path": path_val if isinstance(path_val, str) else str(path_val),
                 "species": species_val,
             }
 
         return record, normalized
-
-    @staticmethod
-    def _resolve_trace_path(path_value: str, roots: List[Path]) -> Path:
-        candidate = Path(path_value)
-        if candidate.is_absolute() and candidate.exists():
-            return candidate
-        for root in roots:
-            potential = root / candidate
-            if potential.exists():
-                return potential
-        raise FileNotFoundError(f"Trace file '{path_value}' not found in search roots: {', '.join(str(r) for r in roots)}")

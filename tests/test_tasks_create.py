@@ -104,7 +104,7 @@ def test_sample_sheet_with_remote_fq_source_uses_csv_delimiter(tmp_path):
                 "done_by": "EKC",
             })
 
-    rows = CreateTask()._load_sheet_rows("samples", str(sheet_path), [tmp_path])
+    rows = CreateTask()._load_sheet_rows("samples", str(sheet_path))
 
     assert len(rows) == 14
     assert rows[0]["sample_name"] == "HIV_A27C_tp1_p"
@@ -257,3 +257,83 @@ def test_derived_sample_without_parent_raises(tmp_path):
         task.consume_outputs(ctx, inputs, {}, run_dir)
     assert "Could not resolve parent sample" in str(exc.value)
     ctx.db.close()
+
+
+SAMPLE_COLUMNS = [
+    "sample_name", "fq_dir", "r1_file", "r2_file", "reaction_group", "temperature",
+    "replicate", "reaction_time", "probe", "probe_concentration", "rt_protocol",
+    "treated", "buffer", "construct", "done_by",
+]
+
+
+def _write_csv(path: Path, header, rows) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(header)
+        writer.writerows(rows)
+
+
+def _create_project(tmp_path: Path, fq_dir: str = "../../fastq") -> Path:
+    """configs/create.yaml -> configs/sheets/*.csv; sheet paths relative to the sheet."""
+    fastq = tmp_path / "fastq"
+    fastq.mkdir()
+    (fastq / "s1_R1.fastq.gz").write_text("")
+    (fastq / "s1_R2.fastq.gz").write_text("")
+    nt = tmp_path / "configs" / "nt_info" / "wt.csv"
+    _write_csv(nt, ["site", "base", "base_region"], [[1, "a", 0]])
+    sheets = tmp_path / "configs" / "sheets"
+    _write_csv(sheets / "samples.csv", SAMPLE_COLUMNS, [[
+        "s1", fq_dir, "s1_R1.fastq.gz", "s1_R2.fastq.gz", "rg1", 25, 1, 30, "dms",
+        0.01, "MRT", 1, "buf", "wt", "EKC",
+    ]])
+    _write_csv(sheets / "constructs.csv",
+               ["family", "name", "version", "sequence", "disp_name", "nt_info_csv"],
+               [["fam", "WT", 1, "a", "wt", "../nt_info/wt.csv"]])
+    config = tmp_path / "configs" / "create.yaml"
+    config.write_text(
+        "run:\n  label: csv-relative\n  output_dir: %s\n"
+        "create:\n  samples: sheets/samples.csv\n  constructs: sheets/constructs.csv\n"
+        % (tmp_path / "out")
+    )
+    return config
+
+
+def test_sheet_fq_dir_and_nt_info_resolve_against_the_csv(tmp_path, monkeypatch):
+    from nerd.utils.config import load_config
+
+    config = _create_project(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)  # cwd must not matter
+
+    inputs, _ = CreateTask().prepare(load_config(config))
+
+    assert inputs["samples"][0]["fq_dir"] == str((tmp_path / "fastq").resolve())
+    assert inputs["construct"][0]["nt_info"] == str(
+        (tmp_path / "configs" / "nt_info" / "wt.csv").resolve()
+    )
+
+
+def test_missing_sheet_fq_dir_names_written_value_sheet_and_absolute_path(tmp_path):
+    from nerd.utils.config import load_config
+
+    config = _create_project(tmp_path, fq_dir="../fastq")  # one level short
+    with pytest.raises(FileNotFoundError) as excinfo:
+        CreateTask().prepare(load_config(config))
+    message = str(excinfo.value)
+    assert "'../fastq'" in message
+    assert str((tmp_path / "configs" / "sheets" / "samples.csv").resolve()) in message
+    assert str((tmp_path / "configs" / "fastq").resolve()) in message
+
+
+def test_missing_sheet_file_names_config_and_absolute_path(tmp_path):
+    from nerd.utils.config import load_config
+
+    config = tmp_path / "create.yaml"
+    config.write_text("run:\n  label: x\ncreate:\n  samples: to_import/absent.csv\n")
+    with pytest.raises(FileNotFoundError) as excinfo:
+        CreateTask().prepare(load_config(config))
+    message = str(excinfo.value)
+    assert "'to_import/absent.csv' in %s" % config.resolve() in message
+    assert str((tmp_path / "to_import" / "absent.csv").resolve()) in message
