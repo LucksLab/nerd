@@ -26,9 +26,12 @@ TOP_LEVEL_COMMANDS = {
     "ls",
     "webui",
     "export",
+    "query",
 }
 
-PUBLIC_COMMANDS = {"run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export"}
+PUBLIC_COMMANDS = {
+    "run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export", "query",
+}
 
 
 def test_top_level_help_and_command_inventory(cli_runner):

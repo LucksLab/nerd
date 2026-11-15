@@ -1124,6 +1124,138 @@ def database_migrate(
         typer.echo("%s: %s" % ("backup would be written to" if dry_run else "backup", report.backup_path))
 
 
+def _read_only_database(ctx: typer.Context, db: Optional[Path], project: Optional[Path], failure: str):
+    path = _resolved_existing_database(ctx, db, project)
+    try:
+        return path, db_api.connect(path, read_only=True)
+    except Exception as exc:
+        typer.echo("%s: %s" % (failure, exc), err=True)
+        raise typer.Exit(code=1)
+
+
+@db_app.command("schema")
+def database_schema(
+    ctx: typer.Context,
+    db: Optional[Path] = typer.Option(None, "--db", help="Existing database."),
+    project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
+):
+    """List tables and views with column types, meaning and units."""
+    from nerd.query.catalog import describe_schema
+
+    if json_output:
+        _set_json_logging(ctx)
+    path, conn = _read_only_database(ctx, db, project, "Database inspection failed")
+    try:
+        schema = describe_schema(conn)
+    except Exception as exc:
+        typer.echo("Database inspection failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    finally:
+        conn.close()
+    if json_output:
+        typer.echo(json.dumps({"path": str(path), **schema}, indent=2, ensure_ascii=False))
+        return
+    console = Console()
+    typer.echo("path: %s" % path)
+    typer.echo("schema_version: %s" % schema["schema_version"])
+    for kind in ("tables", "views"):
+        for item in schema[kind]:
+            table = Table("column", "type", "units", "meaning", title="%s (%s)" % (item["name"], kind[:-1]),
+                          title_justify="left")
+            for column in item["columns"]:
+                table.add_row(column["name"], column["type"], column["units"] or "", column["meaning"] or "")
+            console.print(table)
+    typer.echo("Fit parameter names, meaning and units: nerd db schema --json (fit_params).")
+
+
+@db_app.command("summary")
+def database_summary(
+    ctx: typer.Context,
+    db: Optional[Path] = typer.Option(None, "--db", help="Existing database."),
+    project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
+):
+    """Count results per domain, fits per kind, best fits per round and the latest task."""
+    from nerd.query.catalog import summarize
+
+    if json_output:
+        _set_json_logging(ctx)
+    path, conn = _read_only_database(ctx, db, project, "Database inspection failed")
+    try:
+        summary = summarize(conn)
+    except Exception as exc:
+        typer.echo("Database inspection failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    finally:
+        conn.close()
+    if json_output:
+        typer.echo(json.dumps({"path": str(path), **summary}, indent=2, ensure_ascii=False))
+        return
+    typer.echo("path: %s" % path)
+    typer.echo("schema_version: %s" % summary["schema_version"])
+    for domain in ("probe", "probe_timecourse", "nmr", "tempgrad", "tasks"):
+        typer.echo("%s:" % domain)
+        for key, value in summary[domain].items():
+            if isinstance(value, dict):
+                rendered = ", ".join("%s=%s" % item for item in value.items()) or "-"
+            else:
+                rendered = "-" if value is None else str(value)
+            typer.echo("  %s: %s" % (key, rendered))
+
+
+@app.command("query")
+def query(
+    ctx: typer.Context,
+    sql: str = typer.Argument(..., help="One SELECT or WITH statement."),
+    limit: int = typer.Option(1000, "--limit", min=1, help="Maximum rows to return."),
+    json_output: bool = typer.Option(False, "--json", help="Write rows as JSON to stdout."),
+    csv_output: bool = typer.Option(False, "--csv", help="Write rows as CSV to stdout."),
+    db: Optional[Path] = typer.Option(None, "--db", help="Existing database."),
+    project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+):
+    """Run one read-only SQL query against the project database.
+
+    Only a single SELECT or WITH statement is accepted. The database is opened
+    read-only and an authorizer refuses writes, ATTACH and PRAGMA. Start with
+    the v_* views; `nerd db schema` lists them with units.
+    """
+    from nerd.query.sql import UnsafeQueryError, run_query
+
+    if json_output and csv_output:
+        typer.echo("Choose at most one of --json and --csv.", err=True)
+        raise typer.Exit(code=2)
+    if json_output or csv_output:
+        _set_json_logging(ctx)
+    _, conn = _read_only_database(ctx, db, project, "Query failed")
+    try:
+        result = run_query(conn, sql, limit=limit)
+    except UnsafeQueryError as exc:
+        typer.echo("Query refused: %s" % exc, err=True)
+        raise typer.Exit(code=2)
+    except Exception as exc:
+        typer.echo("Query failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    finally:
+        conn.close()
+    if result.truncated:
+        typer.echo("Showing the first %d rows; raise --limit to see more." % result.limit, err=True)
+    if json_output:
+        typer.echo(json.dumps(result.to_dict(), indent=2, ensure_ascii=False, default=str))
+        return
+    if csv_output:
+        write_csv(result.rows, result.columns, None)
+        return
+    if not result.columns:
+        typer.echo("No columns returned.")
+        return
+    table = Table(*result.columns)
+    for row in result.rows:
+        table.add_row(*["" if row[name] is None else str(row[name]) for name in result.columns])
+    Console().print(table)
+    typer.echo("%d row(s)" % len(result.rows))
+
+
 @app.command("demo")
 def demo(
     path: Path = typer.Argument(Path("nerd-demo"), metavar="PATH", help="New directory for the demo project."),
