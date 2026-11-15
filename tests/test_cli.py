@@ -101,9 +101,9 @@ def test_cli_help_lists_commands(cli_runner):
     assert "durable tasks" in result.stdout
     commands = _listed_commands(result.stdout)
     assert {"run", "task"} <= commands
-    # submit/status live under `nerd task`, not at the top level.
+    # submit lives under `nerd task`; `nerd status` is the project QC matrix.
     assert "submit" not in commands
-    assert "status" not in commands
+    assert "status" in commands
 
 
 def test_cli_run_create_populates_database(cli_runner, tmp_path):

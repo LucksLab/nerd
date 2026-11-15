@@ -31,6 +31,7 @@ TOP_LEVEL_COMMANDS = {
 
 PUBLIC_COMMANDS = {
     "run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export", "query",
+    "status",
 }
 
 

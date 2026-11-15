@@ -1790,17 +1790,31 @@ def legacy_ls(
     _list_handler(ctx, label, None, None, 50, db, project)
 
 
-@app.command(hidden=True)
+@app.command("status")
 def status(
     ctx: typer.Context,
-    task_id: int = typer.Argument(..., min=1),
-    db: Optional[Path] = typer.Option(None, "--db"),
-    project: Optional[Path] = typer.Option(None, "--project"),
+    db: Optional[Path] = typer.Option(None, "--db", help="Existing project database."),
+    project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
 ):
-    """Deprecated compatibility wrapper for task show."""
-    from nerd.scheduler.service import reconcile
-    _deprecated("status", "task show")
-    _action_handler(ctx, task_id, db, project, reconcile, "Status", detailed=False)
+    """Show QC status: reaction groups by step, and NMR fits."""
+    from nerd.reporting.status import project_status, render_status
+
+    if json_output:
+        _set_json_logging(ctx)
+    conn = _open_existing(ctx, db, project, "Status")
+    try:
+        data = project_status(conn)
+        data["database"] = str(Path(conn.execute("PRAGMA database_list").fetchone()[2]).resolve())
+    except Exception as exc:
+        typer.echo("Status failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    finally:
+        conn.close()
+    if json_output:
+        typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
+    else:
+        typer.echo(render_status(data), nl=False)
 
 
 @app.command("logs", hidden=True)
