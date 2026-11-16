@@ -221,7 +221,7 @@ executors:
 
 mut_count:
   plugin: shapemapper
-  reaction_group: "<reaction-group>"
+  reaction_groups: ["<reaction-group>"]
   tool:
     execution: container
   params:

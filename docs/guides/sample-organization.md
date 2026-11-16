@@ -14,7 +14,7 @@ Think of the database as the canonical record of an experiment. CSVs define star
 
 Tables are grouped by function:
 
-- **core\_*** – task orchestration (`core_tasks`, `core_task_members`).
+- **core\_*** – task orchestration (`core_tasks`, `core_task_attempts`, `core_task_scope_members`).
 - **meta\_*** – reusable metadata (constructs, buffers, nucleotides).
 - **sample creation** – sequencing runs, samples, reaction groups, and probe reactions.
 - **probe\_fmod\*** – outputs from mutational counting pipelines (ShapeMapper, etc.).
@@ -31,8 +31,8 @@ The sections below sketch how each area fits together so you can quickly orient 
 | Table | Purpose |
 |-------|---------|
 | `core_tasks` | One row per CLI task execution (e.g., `create`, `mut_count`). Stores status, config hash, timestamps. |
-| `core_task_members` | Links a task to specific entities (sample IDs, reaction groups) to capture scope. |
-| `core_cached_tasks` | Records when a task reuses prior results via the caching mechanism. |
+| `core_task_scope_members` | Links a task to specific entities (sample IDs, reaction groups) to capture scope. |
+| `core_task_attempts` | One row per attempt of a task (command, log path); cache hits are `core_tasks` rows with `state='cached'`. |
 
 These tables are the audit trail. If the CLI reports that a run completed, you’ll see a matching row with `state='completed'`. Failures, reruns, and cached executions are all tracked here.
 
@@ -121,10 +121,11 @@ The workflow:
 
 | Table | Purpose |
 |-------|---------|
-| `tempgrad_fit_runs` | Top-level record for each Arrhenius or two-state fit execution. |
-| `tempgrad_series` | Series metadata (construct, buffer, probe) for individual fit curves. |
-| `tempgrad_series_params` | Parameters per series (activation energy, slopes, intercepts). |
-| `tempgrad_series_diagnostics` | Diagnostics like R², RMSE, weight usage. |
+| `tempgrad_fit_runs` | One record per fitted series of an Arrhenius or two-state fit (fit kind, data source, scope, target label, and the rg/tg/nt it describes). |
+| `tempgrad_fit_params` | Tall parameters and diagnostics per run (activation energy in kcal/mol, slope, intercept, R², RMSE). |
+| `probe_tempgrad_groups` | Temperature-gradient groups (`tg_id`): the reaction groups at each temperature that share construct, buffer, probe, probe concentration and RT protocol. |
+
+The `v_tempgrad_fits` view gives the latest run per target with unit-suffixed columns (`ea_kcal_per_mol`, `tm_c`, ...).
 
 Arrhenius runs use per-series regression; two-state fits may share baselines and store additional free energy estimates. Every series references the reaction group or source data so you can trace the input pipeline.
 
@@ -137,6 +138,6 @@ Open `nerd.sqlite` in your favorite viewer (DB Browser for SQLite, Datasette, Ta
 - **Start with `core_tasks`** to see what ran. Use `task_id` to jump to downstream artifacts (`nmr_fit_runs.task_id`, provenance logs under the run directory).
 - **Follow foreign keys**. Most tables use integer IDs with descriptive columns (`rg_label`, `sample_name`) for human readability.
 - **Tall parameter tables** (`*_fit_params`) include both numeric and text columns. Filter by `param_name` to extract specific values.
-- **JSON artifacts**. Tasks also dump companion JSON files in `run/output_dir/<label>/<task>/create___cfg-.../results`. The SQLite entries are designed to point back to those files via paths stored in metadata tables.
+- **JSON artifacts**. Tasks also dump companion JSON files in `<output_dir>/<label>/<task>__cfg-.../results`. The SQLite entries are designed to point back to those files via paths stored in metadata tables.
 
 With this structure your analyses are reproducible: rerunning a task updates entries, derived tables stay in sync, and every parameter ties back to the sample and construct that produced it. Use the CLI to orchestrate; use the database to audit, explore, and share.

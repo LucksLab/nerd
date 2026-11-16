@@ -4,9 +4,12 @@
 `to_drop = 1` are left out of downstream steps such as `mut_count` and
 `probe_timecourse` (unless those steps ask for dropped samples).
 
+Full key reference: [reference/drop.md](../reference/drop.md) (generated from the spec).
+Run `nerd run drop CONFIG --dry-run` to see which names are found before anything changes.
+
 ```yaml
 drop:
-  samples: [sample_A, sample_B]   # or sample_name / sample_names / samples_yaml
+  samples: [sample_A, sample_B]   # inline names; or samples_file: drop.yaml
   to_drop: 1                      # 1 = drop (default), 0 = keep
   on_missing: warn                # warn (default) | error | ignore
   replace_selection: false        # default; see below
@@ -30,5 +33,10 @@ reports how many were reset (`counts.reset`, and the
 ## Missing samples
 
 Names that are not in `sequencing_samples` are listed in
-`samples_not_found.txt`. With `on_missing: error` the run fails; note that
-the listed samples that were found have already been updated by then.
+`samples_not_found.txt`. With `on_missing: error` the run fails and nothing
+is changed.
+
+`samples_file` names one or more YAML files (relative to the config) that
+list sample names. The old keys `sample_name`, `sample_names`,
+`samples_yaml`, `samples_config`, `config`, `config_path` and `yaml` are
+errors that name `samples` or `samples_file`.

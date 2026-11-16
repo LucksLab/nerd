@@ -56,7 +56,7 @@ fail = 0.0   # PLACEHOLDER
 ```yaml
 # In a workflow config -- PLACEHOLDER values.
 probe_timecourse:
-  rg_ids: [3, 4, 5]
+  reaction_groups: [3, 4, 5]
   qc:
     kdeg_max:
       fail: 0.0   # PLACEHOLDER

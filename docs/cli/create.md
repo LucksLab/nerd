@@ -1,12 +1,15 @@
-# `nerd create`
+# `nerd run create`
 
-`nerd create` ingests metadata (constructs, buffers, sequencing runs, samples) into a NERD SQLite database. It is typically the first task you run when setting up a new analysis.
+`nerd run create` ingests metadata (constructs, buffers, sequencing runs, samples) into the project database. It is typically the first workflow you run when setting up a new analysis.
+
+Full key reference: [reference/create.md](../reference/create.md) (generated from the spec).
 
 ````bash
-nerd create --config PATH/TO/config.yaml --db PATH/TO/nerd.sqlite
+nerd run create PATH/TO/config.yaml
+nerd run create PATH/TO/config.yaml --dry-run   # show what would be imported; writes nothing
 ````
 
-If `--db` is omitted, the CLI creates/updates `nerd.sqlite` inside `run.output_dir`.
+The project database (`.nerd/nerd.sqlite`, found from the config's location) is used unless `--db` is given.
 
 ---
 
@@ -17,8 +20,6 @@ Every config has two top-level sections:
 ```yaml
 run:
   label: create_all_samples         # used in output paths
-  output_dir: examples              # base directory for logs & artifacts
-  backend: local                    # optional: slurm / ssh
 
 create:
   buffers: buffers.csv
@@ -29,7 +30,7 @@ create:
 ```
 
 - **`run` block** – standard NERD metadata (label, output directory, execution backend, resources).
-- **`create` block** – describes what to import. Values can be inline objects _or_ CSV filenames relative to the config. Paths inside a sheet (`fq_dir`, `nt_info`) are relative to the sheet.
+- **`create` block** – describes what to import, under the section keys `samples`, `constructs`, `buffers`, `sequencing_runs` and `derived_samples` (the singular spellings are errors). Values can be inline objects _or_ CSV filenames relative to the config. Paths inside a sheet (`fq_dir`, `nt_info`) are relative to the sheet.
 
 ### CSV Mode
 
@@ -95,27 +96,24 @@ Both summarize how many buffers, constructs, sequencing runs, and samples were c
 
 | Option | Description |
 |--------|-------------|
-| `--config` | Path to YAML file (required). |
-| `--db` | SQLite database path; defaults to `<run.output_dir>/nerd.sqlite`. |
+| `CONFIG_PATH` | Path to the YAML config (required). |
+| `--db` | SQLite database path; defaults to the project database. |
+| `--dry-run` | Validate and list what would be imported, without writing. |
 | `--verbose` | Enables DEBUG logging. |
 | `--log-file` | Write logs to a custom path. |
 
-Because `nerd create` runs inside the CLI’s task framework, you can also supply `--backend`, `--threads`, `--mem-gb`, etc., in the `run` section to scale the job.
+Because `nerd run create` runs inside the CLI’s task framework, you can also set `threads`, `mem_gb` and `time` in the `run` section to scale the job.
 
 ---
 
 ## Examples
 
 ````bash
-# Minimal inline config
-nerd create --config examples/create_minimal.yaml --db nerd.sqlite
+# Metadata (buffers, constructs, sequencing runs) from the demo project
+nerd run create 01_create_samples/configs/create_meta.yaml
 
-# Full CSV import (buffers, constructs, sequencing runs, samples)
-nerd create --config examples/create_all_samples/create_all.yaml --db nerd.sqlite
-
-# Separate probing sample import
-nerd create --config examples/create_all_samples/create_probing_samples.yaml \
-            --db nerd.sqlite
+# Probing samples from a sheet
+nerd run create 01_create_samples/configs/create_probing_samples.yaml
 ````
 
 Once metadata is ingested, you’re ready to run `nmr_*` or `probe_timecourse` tasks on the same database.

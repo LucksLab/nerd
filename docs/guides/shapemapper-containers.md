@@ -19,6 +19,7 @@ override remains available:
 ```yaml
 mut_count:
   plugin: shapemapper
+  reaction_groups: ["1"]
   tool:
     execution: container
     container:
@@ -40,6 +41,7 @@ An administrator-installed SIF remains an alternative:
 ```yaml
 mut_count:
   plugin: shapemapper
+  reaction_groups: ["1"]
   tool:
     execution: container
     container:

@@ -68,23 +68,23 @@ Each engine plugs into the same CLI interface, so swapping is as simple as chang
 ```yaml
 run:
   label: tc_fit_4U
-  output_dir: outputs
 
 probe_timecourse:
   engine: python_baseline
   rounds: [round1_free, round2_global, round3_constrained]
-  rg_ids: [42]             # Reaction group IDs from `create`
+  reaction_groups: [42]    # Reaction group ids or labels from `create`
   valtype: modrate         # or fmod, etc.
   min_points: 3            # Require at least three time points
   engine_options:
-    r2_threshold: 0.8      # Minimum R² to include in global round
+    global_filters:
+      r2_threshold: 0.8    # Minimum R² to include in global round
 ```
 
 **Key fields:**
 
-- `rg_ids`: which reaction groups to fit.
+- `reaction_groups`: which reaction groups to fit.
 - `valtype`: the reactivity metric to use. Defaults to `modrate`.
-- `engine_options.r2_threshold`: filter for global fits (Tuning this is important for challenging data).
+- `engine_options.global_filters.r2_threshold`: filter for global fits (Tuning this is important for challenging data).
 - `rounds`: any subset of `round1_free`, `round2_global`, `round3_constrained`.
 
 The task reads per-nucleotide time series from the database (loaded by `mut_count` and `create` tasks) and submits them to the engine.
@@ -121,7 +121,7 @@ Remember: the headline metric is **one \(k_{\text{obs}}\) per nucleotide per rea
 - Use derived samples (subsampling, filtering) to generate cleaner mutational profiles before fitting.
 - Inspect free-fit diagnostics (`r2`, `chisq`) to spot nucleotides with noisy or non-monotonic traces.
 - Provide prior knowledge when available:
-  - Seed `log_kdeg_initial` in the config if degradation rates are known.
+  - Seed `engine_options.initial_kdeg` (or `initial_log_kdeg`) if degradation rates are known, or `initialize_kdeg_arrhenius` from an earlier Arrhenius fit.
   - Restrict `nt_ids` or `valtype` to focus on specific bases.
 - Consider running alternate engines (Python vs R) to validate difficult datasets.
 

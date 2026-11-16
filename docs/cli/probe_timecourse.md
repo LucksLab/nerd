@@ -2,11 +2,14 @@
 
 `nerd run probe_timecourse` fits chemical probing time-course data stored in `probe_fmod_values`, producing per-nucleotide parameters (free fits, global deg fits, constrained refits). Results are written to `probe_tc_fit_runs`/`probe_tc_fit_params` and JSON artifacts for each reaction group.
 
+Full key reference: [reference/probe_timecourse.md](../reference/probe_timecourse.md) (generated from the spec).
+
 ```
-nerd run probe_timecourse PATH/TO/config.yaml --db PATH/TO/nerd.sqlite
+nerd run probe_timecourse PATH/TO/config.yaml
+nerd run probe_timecourse PATH/TO/config.yaml --dry-run   # groups, sites and points it would fit
 ```
 
-Omitting `--db` defaults to `<run.output_dir>/nerd.sqlite`.
+The project database (`.nerd/nerd.sqlite`, found from the config's location) is used unless `--db` is given.
 
 ---
 
@@ -15,7 +18,6 @@ Omitting `--db` defaults to `<run.output_dir>/nerd.sqlite`.
 ```yaml
 run:
   label: probe_tc_demo
-  output_dir: examples
 
 probe_timecourse:
   engine: python_baseline
@@ -23,7 +25,7 @@ probe_timecourse:
     - round1_free
     - round2_global
     - round3_constrained
-  rg_ids: [101, 102]
+  reaction_groups: [101, 102]   # ids or labels
   valtype:
     - modrate
     - GAmodrate
@@ -43,13 +45,14 @@ probe_timecourse:
 |-------|-------------|
 | `engine` | Registered timecourse engine (`python_baseline` is the default). |
 | `rounds` | Subset of the three-stage workflow (free, global, constrained). |
-| `rg_ids` | Reaction-group IDs to process; leave empty to process all. |
+| `reaction_groups` | Reaction groups (ids or labels) to process; or set `missing_only: true`. |
 | `valtype` | Which value type(s) to use. Provide a string for one, or a list (e.g., `[modrate, GAmodrate]`) to aggregate multiple. |
 | `min_points` | Minimum points required per nucleotide (default 3). |
 | `overwrite` | When true, existing fits in `probe_tc_fit_runs` are replaced. |
-| `engine_options` | Passed to the engine; e.g., global selection filters, initial guesses. |
+| `engine_options` | Engine options, checked against the engine's spec: `initial_kdeg`/`initial_log_kdeg`, `constrained_kdeg`, `global_selection`, `global_filters`, `initialize_kdeg_arrhenius`, and (python_baseline) the `global_profiled_bounds*` keys. |
+| `global_metadata` | Free-form notes stored with each fit (analyst, notes). Engine settings placed here are errors that name `engine_options`. |
 
-Additional filters: `nt_ids`, `species`, `buffer`, `construct`, `fit_kind`, etc. (ignored unless supported by the engine). See the example configs under `examples/probing_timecourse_fits/`.
+Additional selectors: `nt_ids`, `fmod_run_id`, `rt_protocol`, `done_by`, `outliers`, `include_dropped_samples`. The old keys `rg_ids`, `reaction_group_ids`, `rg`, `reaction_group` and `RT_protocol` are errors that name `reaction_groups` / `rt_protocol`. See the demo configs under `demo_folder/05_probe_tc_kinetics/`.
 
 ---
 
@@ -74,14 +77,11 @@ You can run any subset of rounds depending on the goal (e.g., skip global and on
 ## Examples
 
 ```bash
-# Full three-round fit for selected reaction groups
-nerd run probe_timecourse examples/probing_timecourse_fits/config.yaml --db examples/nerd.sqlite
+# Full three-round fit for the demo's reaction groups
+nerd run probe_timecourse 05_probe_tc_kinetics/config.yaml
 
-# Only run free fits
-nerd run probe_timecourse configs/probe_timecourse_free.yaml --db nerd.sqlite
-
-# Constrained refits using existing global kdeg
-nerd run probe_timecourse configs/probe_timecourse_constrained.yaml --db nerd.sqlite
+# Only run free fits (rounds: [round1_free])
+nerd run probe_timecourse configs/probe_timecourse_free.yaml
 ```
 
 Once fits are completed, downstream tasks (e.g., `tempgrad_fit` with `data_source: probe_tc`) can reuse the stored kinetics for Arrhenius analysis.

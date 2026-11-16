@@ -59,29 +59,32 @@ Derived definitions live in the `derived_samples` section of the `create` config
 ```yaml
 run:
   label: mutcount_run
-  output_dir: outputs
 
 mut_count:
+  plugin: shapemapper
   samples:
     - fourU_WT_65c_rep1_tp1
+  derived_samples:
     - fourU_WT_65c_rep1_tp1__subsample-n10000-s42
-  engine: shapemapper
-  engine_options:
-    shapemapper_path: /opt/shapemapper/bin/ShapeMapper.py
-    threads: 8
-  stage:
-    include_traces: false
-  filters:
-    reaction_groups: [65_1]
+  reaction_groups: ["65_1"]      # adds every sample of these groups
+  tool:
+    bin: /opt/shapemapper/shapemapper   # run natively; omit to use the pinned container
+  params:
+    n_proc: 8
+    dms_mode: true
 ```
 
 *Key fields*:
 
-- `samples`: parent or derived sample names.
-- `engine`: currently `shapemapper`; future values can point to other RT-MaP implementations.
-- `engine_options`: forwarded to the runner (binary path, threads, etc.).
-- `stage`: optional staging tweaks (e.g., include or skip trace outputs).
-- `filters`: constrain by reaction group, sample metadata, or derived-sample attributes.
+- `samples`: parent sample names; `derived_samples`: derived child names.
+- `reaction_groups`: reaction-group labels or ids whose samples to count.
+- `plugin`: currently `shapemapper`.
+- `tool`: which ShapeMapper binary or container to run.
+- `params`: ShapeMapper flags (`amplicon`, `dms_mode`, `output_N7`, `per_read_histograms`, `unpaired_mode`, `n_proc`, ...).
+
+Run `nerd run mut_count CONFIG --dry-run` to see the selected samples and the
+ShapeMapper command for each, without running anything. The full key list is
+in [reference/mut_count.md](../reference/mut_count.md).
 
 ---
 

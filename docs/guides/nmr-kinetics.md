@@ -56,11 +56,10 @@ k_{\text{deg}} = \frac{1}{\tau}
 ```yaml
 run:
   label: water_deg
-  output_dir: outputs
 
 nmr_kinetic_fit:
   fit_type: degradation
-  reaction_ids: [12]        # IDs from nmr_create
+  nmr_reactions: [12]       # IDs from nmr_create
   plugin: lmfit_deg
   species: dms              # Optional override; defaults to reaction probe
 ```
@@ -108,11 +107,10 @@ A scaling factor (`S_factor`) can rescale the DMS trace before fitting. The solv
 ```yaml
 run:
   label: ntp_adduct
-  output_dir: outputs
 
 nmr_kinetic_fit:
   fit_type: adduction
-  reaction_ids: [21]
+  nmr_reactions: [21]
   plugin: ode_lsq_ntp_add
   plugin_options:
     k_add_init: 0.003     # Optional initial guesses
