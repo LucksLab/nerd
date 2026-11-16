@@ -26,6 +26,18 @@ nav:
       - samples: cli/samples.md
       - doctor: cli/doctor.md
       - tempgrad_fit: cli/tempgrad_fit.md
+      - Database and query: cli/db-and-query.md
+      - Output contract: cli/output-contract.md
+  - Workflow Reference (generated):
+      - Overview: reference/index.md
+      - create: reference/create.md
+      - mut_count: reference/mut_count.md
+      - nmr_create: reference/nmr_create.md
+      - nmr_kinetic_fit: reference/nmr_kinetic_fit.md
+      - drop: reference/drop.md
+      - probe_timecourse: reference/probe_timecourse.md
+      - tempgrad_fit: reference/tempgrad_fit.md
+      - Engines: reference/engines.md
 theme:
   name: material
   palette:

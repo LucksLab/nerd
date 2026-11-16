@@ -1482,6 +1482,11 @@ def project_init(
         )
         project_cfg = load_project(project_file)
         project_cfg.output_dir.mkdir(parents=True, exist_ok=True)
+        agents_file = target / "AGENTS.md"
+        if not agents_file.exists():
+            from nerd.specs.agents import render_agents_md
+
+            agents_file.write_text(render_agents_md(project=True), encoding="utf-8")
         conn = db_api.connect(project_cfg.database)
         try:
             db_api.init_schema(conn)

@@ -144,7 +144,9 @@ def _cell(text: Any) -> str:
 def _table(model: Type[StrictModel], prefix: str = "") -> List[str]:
     rows = ["| Key | Type | Default | Units | Meaning |", "|---|---|---|---|---|"]
     nested: List[tuple] = []
-    for doc in field_docs(model):
+    docs = field_docs(model)
+    docs = [d for d in docs if d.name not in COMMON_KEYS] + [d for d in docs if d.name in COMMON_KEYS]
+    for doc in docs:
         default = "required" if doc.required else ("" if doc.default is None else "`%s`" % _yaml_value(doc.default))
         rows.append("| `%s%s` | %s | %s | %s | %s |" % (
             prefix, doc.name, _cell(doc.type), default, _cell(doc.units or ""), _cell(doc.meaning)))
@@ -201,7 +203,7 @@ def render_workflow_doc(workflow: str) -> str:
     if spec.options.__doc__:
         lines += [" ".join(spec.options.__doc__.split()), ""]
     lines += ["- Task: `%s`" % spec.task.replace(":", "."),
-              "- Requires: %s" % (", ".join(spec.requires) or "nothing"),
+              "- Requires: %s" % (", ".join(spec.requires).replace("|", " or ") or "nothing"),
               "- Produces: %s" % (", ".join(spec.produces) or "nothing"), "",
               "Run it with `nerd run %s CONFIG` (add `--dry-run` to see what it would select)." % workflow,
               "Start a config with `nerd config init %s`." % workflow, "",
@@ -252,7 +254,8 @@ def render_index_doc() -> str:
              "| Workflow | Summary | Requires | Produces |", "|---|---|---|---|"]
     for name, spec in WORKFLOW_SPECS.items():
         lines.append("| [`%s`](%s.md) | %s | %s | %s |" % (
-            name, name, spec.summary, ", ".join(spec.requires) or "-", ", ".join(spec.produces) or "-"))
+            name, name, spec.summary, ", ".join(spec.requires).replace("|", " or ") or "-",
+            ", ".join(spec.produces) or "-"))
     return "\n".join(lines) + "\n"
 
 
