@@ -53,3 +53,23 @@ def test_nerd_init_writes_a_project_agents_md(cli_runner, tmp_path):
     text = (root / "AGENTS.md").read_text()
     assert "this nerd project" in text and "--dry-run" in text
     assert "Developing nerd" not in text
+
+
+def test_hand_written_doc_examples_use_valid_keys():
+    import re
+
+    from nerd.specs import block_errors
+
+    problems = []
+    for path in [ROOT / "README.md"] + sorted((ROOT / "docs").rglob("*.md")):
+        if "reference" in path.parts:
+            continue
+        for match in re.finditer(r"```ya?ml\n(.*?)```", path.read_text(), re.S):
+            data = yaml.safe_load(match.group(1))
+            if not isinstance(data, dict):
+                continue
+            for workflow in WORKFLOW_SPECS:
+                if isinstance(data.get(workflow), dict):
+                    problems += ["%s: %s" % (path.relative_to(ROOT), line)
+                                 for line in block_errors(workflow, data[workflow])]
+    assert problems == []
