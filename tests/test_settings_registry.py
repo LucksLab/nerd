@@ -66,8 +66,28 @@ def test_same_sequence_under_another_name_is_a_conflict(lab):
         registry.add_entry(lab, registry.construct_entry(name="other", sequence="acgt"), added_by="a")
     message = str(info.value)
     assert "name: 'WT' in the registry, 'other' here" in message
-    assert "sequence: 'ACGU' in the registry, 'acgt' here" in message
+    # The sequences match once normalized, so only the name is a difference.
+    assert "sequence" not in message
     assert "already registered as 'WT'" in info.value.hint
+
+
+def test_same_sequence_in_another_case_or_with_t_is_unchanged(lab):
+    first = registry.add_entry(lab, registry.construct_entry(name="WT", sequence="GGAUCC"),
+                               added_by="a", now="2026-01-01T00:00:00Z")
+    for spelling in ("ggaucc", "GGATCC", "gga tcc", "GgAuCc"):
+        again = registry.add_entry(lab, registry.construct_entry(name="WT", sequence=spelling),
+                                   added_by="b")
+        assert again.status == "unchanged" and again.id == first.id
+    stored = registry.read_entry(first.path)
+    assert stored["sequence"] == "GGAUCC" and stored["added_by"] == "a"
+
+
+def test_a_different_sequence_is_still_a_different_construct(lab):
+    first = registry.add_entry(lab, registry.construct_entry(name="WT", sequence="GGAUCC"),
+                               added_by="a")
+    other = registry.add_entry(lab, registry.construct_entry(name="WT", sequence="GGAUCA"),
+                               added_by="a")
+    assert other.status == "added" and other.id != first.id
 
 
 def test_fasta_with_several_records_is_refused(tmp_path):

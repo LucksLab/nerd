@@ -8,7 +8,9 @@ people who add the same thing get the same file:
 * a buffer, additive, probe or person's ID is a slug of its name (a
   person's of their NetID).
 
-Adding an entry that is already there with the same content does nothing.
+Adding an entry that is already there with the same content does nothing
+(a construct's sequence compares as its ID does, ignoring case, whitespace
+and U/T, and the stored spelling is kept).
 The same ID with different content is an error that shows the difference,
 since a registry entry other people use is never silently changed.
 
@@ -199,11 +201,24 @@ def _readable(key: str, value: Any) -> str:
     return repr(value)
 
 
+def _same(kind: str, key: str, stored: Any, new: Any) -> bool:
+    if kind == "construct" and key == "sequence":
+        # The ID already ignores case, whitespace and U/T, so a sequence that
+        # differs only in those is the same construct, not a conflict; the
+        # stored spelling is kept.
+        try:
+            return ids.normalize_sequence(stored) == ids.normalize_sequence(new)
+        except ids.IdError:
+            return stored == new
+    return stored == new
+
+
 def _differences(existing: Dict[str, Any], new: Dict[str, Any]) -> List[str]:
+    kind = str(new.get("type") or existing.get("type") or "")
     keys = list(dict.fromkeys(list(content(existing)) + list(content(new))))
     return ["%s: %s in the registry, %s here" % (
         key, _readable(key, existing.get(key)), _readable(key, new.get(key)))
-        for key in keys if existing.get(key) != new.get(key)]
+        for key in keys if not _same(kind, key, existing.get(key), new.get(key))]
 
 
 def read_entry(path: Path) -> Dict[str, Any]:
