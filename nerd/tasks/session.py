@@ -1,0 +1,163 @@
+"""Who runs a task, in which project: the stores a task reads and writes.
+
+A :class:`Session` names the project root, the person running the task
+(their results file is where results and task records go), the project
+owner (the only person who writes the inputs store) and the project's
+UUID. :func:`open_session` finds them: the project from ``.nerd/project.toml``
+(found from the config, or given), the person from the user config
+(``nerd setup``), and the UUID from the project file or, for a project
+made before 0.3, from its inputs store.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional, Union
+
+from nerd.errors import ConfigError
+from nerd.project import ProjectConfig, ProjectContext
+from nerd.steps.stores import Workspace, inputs_path, results_path
+from nerd.store import schema
+from nerd.store.connect import open_store, read_meta
+from nerd.store.errors import StoreError
+from nerd.tasks.records import StoreTaskRecords
+
+PathLike = Union[str, os.PathLike]
+
+
+@dataclass
+class Session:
+    """One person working in one project."""
+
+    root: Path
+    person: str
+    owner: str
+    project_uuid: str
+    project: Optional[ProjectConfig] = None
+    lease_options: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.root = Path(self.root).resolve()
+        self.person = schema.person_id(self.person)
+        self.owner = schema.person_id(self.owner)
+        self._workspace: Optional[Workspace] = None
+        self._records: Dict[str, StoreTaskRecords] = {}
+
+    @property
+    def is_owner(self) -> bool:
+        return self.person == self.owner
+
+    @property
+    def inputs_store(self) -> Path:
+        return inputs_path(self.root)
+
+    @property
+    def results_store(self) -> Path:
+        return results_path(self.root, self.person)
+
+    def workspace(self) -> Workspace:
+        """The steps' view of the project (inputs and every results file read-only)."""
+        if self._workspace is None:
+            if not self.inputs_store.is_file():
+                raise ConfigError("Project %s has no inputs yet (%s does not exist)." % (self.root, self.inputs_store),
+                                  hint="Import samples or NMR reactions with the create task first.")
+            self._workspace = Workspace(self.root, self.person, project_uuid=self.project_uuid,
+                                        lease_options=self.lease_options)
+        return self._workspace
+
+    def records(self, role: str = "results") -> StoreTaskRecords:
+        """Task records in this person's results file, or (``inputs``) in the inputs store."""
+        if role not in self._records:
+            if role == "inputs":
+                self._records[role] = StoreTaskRecords(self.inputs_store, "inputs", self.owner, self.project_uuid,
+                                                       lease_options=self.lease_options)
+            elif role == "results":
+                self._records[role] = StoreTaskRecords(self.results_store, "results", self.person,
+                                                       self.project_uuid, lease_options=self.lease_options)
+            else:
+                raise ValueError("Tasks are recorded in the inputs or a results store, not %r." % role)
+        return self._records[role]
+
+    def refresh(self) -> None:
+        """Forget open connections, so the next read sees files created meanwhile."""
+        if self._workspace is not None:
+            self._workspace.close()
+            self._workspace = None
+
+    def close(self) -> None:
+        self.refresh()
+        for records in self._records.values():
+            records.close()
+        self._records.clear()
+
+    def __enter__(self) -> "Session":
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        self.close()
+
+
+def _uuid_from_inputs(root: Path) -> Optional[str]:
+    path = inputs_path(root)
+    if not path.is_file():
+        return None
+    try:
+        conn = open_store(path, "inputs", read_only=True)
+    except StoreError:
+        return None
+    try:
+        return read_meta(conn).get("project_uuid")
+    finally:
+        conn.close()
+
+
+def _owner_from_inputs(root: Path) -> Optional[str]:
+    path = inputs_path(root)
+    if not path.is_file():
+        return None
+    try:
+        conn = open_store(path, "inputs", read_only=True)
+    except StoreError:
+        return None
+    try:
+        return read_meta(conn).get("owner")
+    finally:
+        conn.close()
+
+
+def open_session(
+    project: Optional[PathLike] = None,
+    person: Optional[str] = None,
+    *,
+    config_path: Optional[PathLike] = None,
+    project_config: Optional[ProjectConfig] = None,
+    lease_options: Optional[Mapping[str, Any]] = None,
+) -> Session:
+    """The session for ``person`` (default: you, from ``nerd setup``) in a project.
+
+    The project is ``project_config``, else the one at ``project``, else the
+    one containing ``config_path`` (or the working directory).
+    """
+    loaded = project_config
+    if loaded is None:
+        context = ProjectContext(project=Path(project) if project is not None else None)
+        loaded = context.resolve_project(config_path=Path(config_path) if config_path else None, required=True)
+    root = Path(loaded.root)
+    if person is None:
+        from nerd.settings.services import current_netid
+
+        person = current_netid()
+    owner = loaded.owner or _owner_from_inputs(root)
+    if not owner:
+        raise ConfigError("Project %s names no owner, so nerd cannot tell who writes its inputs." % root,
+                          hint="Add owner = \"<netid>\" under [project] in .nerd/project.toml.")
+    project_uuid = loaded.project_uuid or _uuid_from_inputs(root)
+    if not project_uuid:
+        raise ConfigError("Project %s has no project_uuid, so its stores cannot be created." % root,
+                          hint="Add project_uuid under [project] in .nerd/project.toml (nerd init writes one).")
+    return Session(root, person, owner, project_uuid, project=loaded, lease_options=dict(lease_options or {}))
+
+
+__all__ = ["Session", "open_session"]
