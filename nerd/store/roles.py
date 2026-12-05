@@ -135,7 +135,8 @@ def is_sealed(conn: sqlite3.Connection) -> bool:
 def seal(conn: sqlite3.Connection) -> None:
     """Make a saved store read-only: set ``sealed`` and add a refusing trigger on every table.
 
-    Foreign keys are checked first, so a sealed file is never missing a row
+    Sealing is the last write, so an open transaction is committed first.
+    Foreign keys are then checked, so a sealed file is never missing a row
     it refers to. Sealing an already sealed store does nothing.
     """
     row = conn.execute("SELECT value FROM nerd_meta WHERE key = 'role'").fetchone()
