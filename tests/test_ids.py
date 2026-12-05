@@ -54,3 +54,10 @@ def test_named_ids():
 @pytest.mark.parametrize("bad", ["", "smp", "xyz_123", "smp_123", "con_abc", "SMP_" + "0" * 32])
 def test_parse_id_rejects_malformed(bad):
     assert not ids.is_id(bad)
+
+
+def test_project_ids_are_uuid7():
+    value = ids.new_id("project")
+    assert value.startswith("prj_") and ids.kind_of(value) == "project"
+    assert ids.created_ms(value) > 0
+    assert "project" in ids.GENERATED_KINDS
