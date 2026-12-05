@@ -47,6 +47,13 @@ previous one. `nerd setup --lab PATH` does the same.
 Every project you open then uses the lab's executors, defaults and QC
 thresholds, below its own settings.
 
+If the lab folder later goes missing or cannot be read (for example,
+Dropbox has not synced it yet on a new computer), projects still load and
+workflows still run: nerd prints one warning naming the path and leaves out
+the lab's settings. A `lab.toml` that is there but invalid is an error. The
+commands that act on the lab (`lab add`, `lab registry list`) fail until it
+is back.
+
 ## `lab.toml`
 
 ```toml
@@ -136,7 +143,7 @@ nerd lab add probe --name DMS
 
 | Type | Options |
 |---|---|
-| construct | `--name` (required), `--disp-name` (default: the name), and the sequence from `--sequence` or `--fasta` (a file with one record). The sequence is stored as given, without whitespace, so the same sequence typed in another case or with U for T has the same ID but conflicts with the entry. |
+| construct | `--name` (required), `--disp-name` (default: the name), and the sequence from `--sequence` or `--fasta` (a file with one record). The sequence is stored as given, without whitespace. It compares as the ID does, so the same sequence typed in another case or with T for U is `unchanged` and the stored spelling is kept. |
 | buffer | `--name`, `--ph` (0–14), and `--component NAME=CONC`, repeatable. Concentrations take a unit of `M`, `mM` or `uM` (`µM` also works) and are stored in mol/L as `concentration_m`; components are sorted by name, so their order does not matter. |
 | additive | `--name`, `--kind ligand|metal|other`. |
 | probe | `--name`. |

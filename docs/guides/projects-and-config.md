@@ -20,8 +20,12 @@ credentials never belong in a settings file.
 | Project | `<project>/.nerd/project.toml` | name, owner, project ID, database and output paths, project-only overrides | `nerd project new` (= `nerd init`) |
 
 **Precedence, most specific first:** command-line flag, environment
-variable, project, user, lab, packaged preset. Ask nerd where any value
-came from:
+variable, project, user, lab, packaged preset. The exception is the executor
+fields that are yours (`host`, `netid`, `remote_base_dir`,
+`container_cache_dir`, `account`, `resources`): for those your user config
+comes before the project (flag, environment, user, project, lab, preset), so
+your SSH alias, `/scratch` and allocation apply in any project you open,
+including a labmate's. Ask nerd where any value came from:
 
 ```bash
 nerd config where executors.quest.remote_base_dir
@@ -38,8 +42,8 @@ How each kind of setting combines:
 - **Executors merge field by field.** `executors.quest.host` can come from
   your user config while `executors.quest.account` comes from the lab.
   `resources` (and `env`) merge key by key. An executor exists when the
-  project or the lab defines it; an entry in your user config only fills in
-  fields of one of those.
+  project or the lab defines it; an entry in your user config only sets your
+  personal fields of one of those.
 - **QC thresholds replace per check.** The lab's thresholds apply when the
   project sets none. A project's `[qc.mut_count.read_depth_median]` replaces
   the lab's whole entry for that check (both `warn` and `fail`); the lab's
@@ -65,7 +69,10 @@ lab at the same time). `nerd lab join` checks that the folder has a valid
 command prompts. See [setup](../cli/setup.md) and [lab](../cli/lab.md).
 
 nerd works without either: a missing user config is empty, and with no lab
-joined the lab layer is empty.
+joined the lab layer is empty. When the joined lab folder is missing or
+cannot be read (Dropbox has not synced it yet), loading a project prints one
+warning naming the path and goes on without the lab's executors, defaults
+and QC thresholds. A `lab.toml` that is there but invalid is an error.
 
 ## Create a project
 
@@ -195,9 +202,13 @@ host = "quest"  # an OpenSSH Host alias in ~/.ssh/config
 remote_base_dir = "/scratch/abc123/nerd-runs"
 ```
 
-These keep working. Because the project outranks the user config, its literal
-values win for everyone who opens it; replace a literal NetID with `{user}`,
-or remove the personal keys and let each person's user config supply them.
+These keep working, and nobody needs to edit them: personal fields in your
+user config beat the project's, so when you open a labmate's project your
+`[executors.quest]` `host`, `remote_base_dir` and `container_cache_dir` are
+used instead of theirs (`nerd executor show quest` shows each field's
+source). Fields your user config does not set keep the project's values.
+Replacing a literal NetID with `{user}`, or removing the personal keys, makes
+the project work for people who have no user config yet.
 
 Each `ssh_slurm` executor is also a FASTQ-location choice in the sample
 helper, for FASTQs already stored on Quest or another HPC. Test each alias
@@ -274,9 +285,13 @@ field, and an explicit `--profile` selects the final executor.
 Project identity, root, and database location are excluded from the scientific
 config hash, so moving a project does not cause arbitrary cache misses. The
 selected effective executor profile, `[defaults]` and container runtime
-settings remain in the hash/provenance inputs; `{user}` stays unfilled there,
-so the same config hashes the same whoever runs it. QC thresholds are not part
-of the hash: they judge results without changing them. Detached
+settings remain in the hash/provenance inputs, except the executor fields a
+person sets for themselves (`host`, `netid`, `remote_base_dir`,
+`container_cache_dir`, `account`, `resources`, and the
+`NERD_SSH_HOST_<NAME>` alias): they say where and on whose allocation a job
+runs, not what it computes, so two people running the same analysis get the
+same cache key. QC thresholds are not part of the hash either: they judge
+results without changing them. Detached
 submission writes a fully resolved YAML snapshot into the run directory, so
 retry and collection do not depend on the original working directory.
 

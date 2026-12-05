@@ -11,7 +11,7 @@ nerd doctor --json
 
 | Section | What is checked |
 |---|---|
-| settings | Your user config is valid and names you (`nerd setup`), and the lab it joined has a valid `lab.toml` (`nerd lab join`). Skipped, not failed, when you have not set either up. |
+| settings | Your user config is valid and names you (`nerd setup`), and the lab it joined has a valid `lab.toml` (`nerd lab join`). Skipped, not failed, when you have not set either up. A joined lab folder that is missing or unreadable (not synced yet) is a warning; an invalid `lab.toml` fails. |
 | project | `.nerd/project.toml` is found (from the working directory or `--project`) and valid. |
 | database | The database exists, opens read-only, and is at the latest schema. An older schema is a warning: run `nerd db migrate`. |
 | executors | Every executor profile in `project.toml`. `local` passes; `slurm` needs `sbatch`, `squeue`, `sacct` and `scancel`; `ssh_slurm` must accept an SSH connection (BatchMode, 10 s timeout) and then have the Slurm commands. |

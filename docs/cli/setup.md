@@ -77,9 +77,12 @@ that belongs in another file says so (`partition` is shared by the lab; `qc`
 and `defaults` belong in `lab.toml` or `project.toml`). Credentials are
 rejected everywhere: SSH logins stay in `~/.ssh/config` and `ssh-agent`.
 
-An `[executors.NAME]` entry only fills in fields of an executor that the lab
-or the project defines; on its own it defines nothing (`nerd executor show`
-notes such entries).
+An `[executors.NAME]` entry sets your fields of an executor that the lab or
+the project defines; on its own it defines nothing (`nerd executor show`
+notes such entries). Your values beat the project's, so they also apply in a
+labmate's project that has its own literal `host` or `/scratch` folders,
+without editing it. None of them enters the cache hash: two people running
+the same analysis share one cache key.
 
 nerd rewrites the file atomically and keeps your values, but not comments
 you add.
@@ -148,7 +151,9 @@ written: /scratch/{user}/nerd-runs
 ```
 
 Sources, most specific first: `flag`, `env`, `project`, `user`, `lab`,
-`preset` (and `ssh` for a `{user}` read from `ssh -G`). Keys are dotted:
+`preset` (and `ssh` for a `{user}` read from `ssh -G`), except that `user`
+comes before `project` for the executor fields the user config may set.
+Keys are dotted:
 `user.netid`, `lab.path`, `lab.name`, `project.owner`,
 `executors.NAME.FIELD` (`executors.quest.resources.cpus`),
 `qc.WORKFLOW.CHECK.LEVEL`, `defaults.WORKFLOW.KEY...`. An unknown key is an

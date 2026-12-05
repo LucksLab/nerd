@@ -18,6 +18,11 @@ nerd now reads settings from three levels. See
 - **Project:** `.nerd/project.toml`, as before.
 - Precedence, most specific first: flag, environment
   (`NERD_SSH_HOST_<NAME>`), project, user, lab, packaged preset.
+  - For the executor fields that are yours (`host`, `netid`,
+    `remote_base_dir`, `container_cache_dir`, `account`, `resources`), the
+    user config comes before the project: flag, environment, user, project,
+    lab, preset. Your alias, `/scratch` and allocation then apply in a
+    labmate's project, even one with literal values, without editing it.
   - Executors merge field by field, and `resources` and `env` key by key.
   - A project's `[qc.<workflow>.<check>]` replaces the lab's entry for that
     check.
@@ -43,7 +48,9 @@ nerd now reads settings from three levels. See
   join one.
 - `nerd lab add construct|buffer|additive|probe` adds entries to the lab
   registry, one YAML file per entry named by its global ID.
-  - Adding an identical entry again is a no-op.
+  - Adding an identical entry again is a no-op. A construct's sequence
+    compares as its ID does (case, whitespace and U/T ignored), keeping the
+    stored spelling.
   - The same ID with different content is an error listing the
     differences.
   - Each entry records `added_by`.
@@ -69,8 +76,17 @@ nerd now reads settings from three levels. See
   - It adds the project to the recent projects in your user config.
   - Projects without these keys load as before.
 - Loading a project also reads your user config and, if you joined one, the
-  lab. A user config or `lab.toml` that does not validate, or a lab folder
-  that is gone, is now an error when a project loads.
+  lab. A user config or `lab.toml` that does not validate is now an error
+  when a project loads. A joined lab folder that is missing or unreadable
+  (not synced yet) is one warning naming the path, and nerd goes on without
+  the lab's settings; `lab add` and `lab registry list` still fail.
+- The cache hash and task signature leave out the executor fields a person
+  sets for themselves (`host`, `netid`, `remote_base_dir`,
+  `container_cache_dir`, `account`, `resources`, and the
+  `NERD_SSH_HOST_<NAME>` alias), filled or not, so two people running the
+  same analysis share one cache key. Runs whose hash included any of these
+  (an `ssh_slurm` executor with a `host`, for example) miss the cache once
+  after upgrading.
 - `nerd.scheduler.profiles.load_executor_profile` takes
   `fill_user=True|False`. Validation passes `False`, so a missing NetID fails
   only when an executor is used. Profiles no longer pass `preset` or `netid`
