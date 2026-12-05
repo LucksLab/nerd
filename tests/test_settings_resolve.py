@@ -16,6 +16,7 @@ from nerd.settings.resolve import (
     Layer, Settings, fill, has_placeholder, parse_ssh_g_user, resolve_user,
 )
 from nerd.settings.user import load_user_config
+from nerd.utils.hashing import cache_key, config_hash
 
 
 def make_lab(root: Path, body: str = "") -> Path:
@@ -480,3 +481,57 @@ def test_a_malformed_lab_toml_is_still_an_error(tmp_path, settings_home):
 def test_a_missing_lab_named_by_a_flag_is_an_error(tmp_path, settings_home):
     with pytest.raises(SettingsFileUnavailable, match=r"does not exist \(lab from --lab\)\."):
         Settings.load(flags={"lab.path": str(tmp_path / "nowhere")})
+
+
+# ------------------------------------------------------------------ cache identity
+
+def test_two_people_running_the_same_analysis_share_one_cache_key(tmp_path, settings_home,
+                                                                 monkeypatch):
+    lab = make_lab(tmp_path / "lab", QUEST_LAB)
+    # A project written before 0.3, with its author's literal alias and /scratch.
+    root = make_project(tmp_path / "p", '\n[executors.quest]\nhost = "quest-old123"\n'
+                        'remote_base_dir = "/scratch/old123/nerd-runs"\n')
+    fit = root / "fit.yaml"
+    fit.write_text("run:\n  label: fit-01\n  executor: quest\n"
+                   "tempgrad_fit:\n  mode: arrhenius\n  data_source: nmr\n")
+    people = {
+        "ada": ('[user]\nname = "Ada"\nnetid = "ada123"\n\n[lab]\npath = "%s"\n\n'
+                '[executors.quest]\nhost = "quest-ada"\nnetid = "ada9"\n'
+                'remote_base_dir = "/scratch/{user}/runs"\n'
+                'container_cache_dir = "/scratch/ada123/cache"\naccount = "ada-acct"\n\n'
+                '[executors.quest.resources]\nmemory = "64G"\n' % lab),
+        "bob": '[user]\nname = "Bob"\nnetid = "bob456"\n\n[lab]\npath = "%s"\n' % lab,
+    }
+    seen = {}
+    for person, body in people.items():
+        config = write_user(tmp_path / person / "config.toml", body)
+        monkeypatch.setenv("NERD_CONFIG", str(config))
+        cfg, _ = resolve_config(fit)
+        profile = load_executor_profile(cfg, "quest")
+        seen[person] = (config_hash(cfg, length=64), cache_key(cfg, "input-rows", length=64),
+                        profile.options["host"], profile.options["remote_base_dir"])
+    monkeypatch.setenv("NERD_SSH_HOST_QUEST", "bobs-other-alias")
+    cfg, _ = resolve_config(fit)
+    seen["bob-env"] = (config_hash(cfg, length=64), cache_key(cfg, "input-rows", length=64),
+                       load_executor_profile(cfg, "quest").options["host"], None)
+
+    # Where the work runs differs per person...
+    assert seen["ada"][2:] == ("quest-ada", "/scratch/ada9/runs")
+    assert seen["bob"][2:] == ("quest-old123", "/scratch/old123/nerd-runs")
+    assert seen["bob-env"][2] == "bobs-other-alias"
+    # ...but the signature does not.
+    assert seen["ada"][:2] == seen["bob"][:2] == seen["bob-env"][:2]
+
+
+def test_personal_fields_leave_the_hash_filled_or_not_and_shared_ones_stay():
+    def cfg(**fields):
+        profile = dict({"type": "ssh_slurm", "container_runtime": "singularity"}, **fields)
+        return {"run": {"label": "x", "executors": {"q": dict(profile)}},
+                "executors": {"q": profile}}
+
+    plain = config_hash(cfg(), length=64)
+    assert config_hash(cfg(host="a", netid="a1", remote_base_dir="/scratch/{user}/r",
+                           container_cache_dir="/scratch/a1/c", account="acct-a",
+                           resources={"memory": "64G"}), length=64) == plain
+    assert config_hash(cfg(host="b", remote_base_dir="/scratch/b2/r"), length=64) == plain
+    assert config_hash(cfg(container_runtime="apptainer"), length=64) != plain

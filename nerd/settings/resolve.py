@@ -561,7 +561,8 @@ class Settings:
 
         The environment layer is left out: it is applied when an executor is
         used (:func:`nerd.scheduler.profiles.load_executor_profile`), as
-        before, so it never enters the scientific cache hash.
+        before. Personal fields are kept here, since executors need them,
+        and :func:`nerd.utils.hashing.config_hash` drops them.
         """
         merged: Dict[str, Dict[str, Any]] = {}
         for name in self.executor_names():

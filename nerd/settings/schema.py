@@ -15,7 +15,8 @@ Executor fields split by owner:
 
 ``remote_base_dir`` and ``container_cache_dir`` may be either: the lab can
 write ``/scratch/{user}/nerd-runs`` once for everyone, and a person can
-override it.
+override it. Whatever the user config may set (:data:`USER_EXECUTOR_FIELDS`)
+beats the project and stays out of the cache hash.
 """
 
 from __future__ import annotations
@@ -56,7 +57,12 @@ NESTED_EXECUTOR_FIELDS = ("resources", "env")
 
 RESOURCE_KEYS = ("account", "partition", "qos", "constraint", "time", "cpus", "memory")
 
-#: Fields the user config may set for an executor (the brief's personal half).
+#: Fields a person may set for an executor in their user config: where their
+#: work runs and on whose allocation, never what it computes. A person's
+#: value beats the project's (re-running in a labmate's project must use
+#: your SSH alias and /scratch without editing their project.toml), and
+#: these fields never enter the cache hash, so two people running the same
+#: analysis share one cache key.
 USER_EXECUTOR_FIELDS = ("host", "netid", "remote_base_dir", "container_cache_dir",
                         "account", "resources")
 #: Fields lab.toml may set: everything except what only a person knows.
