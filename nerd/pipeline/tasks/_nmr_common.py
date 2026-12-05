@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from nerd.db import api as db_api
 from nerd.pipeline.plugins.nmr_fit_kinetics import FitRequest, FitResult, load_nmr_fit_plugin
+from nerd.pipeline.plugins.nmr_fit_kinetics import qc as nmr_qc
 from nerd.utils.config import require_file, resolve_relative
 from nerd.utils.logging import get_logger
 
@@ -113,27 +114,7 @@ def run_fit_for_reaction(
         result = plugin.fit(request)
 
         if fit_run_id is not None:
-            entries = [
-                {"param_name": "k_value", "param_numeric": float(result.k_value)},
-            ]
-            if result.k_error is not None:
-                entries.append({"param_name": "k_error", "param_numeric": float(result.k_error)})
-            if result.r2 is not None:
-                entries.append({"param_name": "r2", "param_numeric": float(result.r2)})
-            if result.chisq is not None:
-                entries.append({"param_name": "chisq", "param_numeric": float(result.chisq)})
-            if species:
-                entries.append({"param_name": "species", "param_text": str(species)})
-            if model_name:
-                entries.append({"param_name": "model", "param_text": str(model_name)})
-            diagnostics = getattr(result, "diagnostics", {}) or {}
-            for key, value in diagnostics.items():
-                if value is None:
-                    continue
-                if isinstance(value, (int, float)):
-                    entries.append({"param_name": str(key), "param_numeric": float(value)})
-                else:
-                    entries.append({"param_name": str(key), "param_text": str(value)})
+            entries = nmr_qc.fit_param_entries(result, species=species, model=model_name)
 
             db_api.record_nmr_fit_params(ctx_db, fit_run_id=fit_run_id, entries=entries)
             db_api.finish_nmr_fit_run(ctx_db, fit_run_id, "completed")

@@ -7,8 +7,6 @@ Parent samples only (no derived materialization yet).
 from pathlib import Path
 from datetime import datetime
 import copy
-import math
-import re
 import shutil
 import sqlite3
 from typing import Any, Dict, Tuple, Optional, List, Set
@@ -18,6 +16,7 @@ from nerd.errors import ConfigError, SelectionError
 from .base import Selection, Task, TaskContext, TaskScope, TaskScopeMember, WorkUnit
 from nerd.utils.logging import get_logger
 from nerd.pipeline.runners.local import LocalRunner
+from nerd.pipeline.plugins.mutcount import outputs as mc_outputs
 from nerd.pipeline.tasks.derived import (
     DerivedMaterializer,
     SubsampleMaterializer,
@@ -971,28 +970,7 @@ class MutCountTask(Task):
         artifacts_dir.mkdir(parents=True, exist_ok=True)
 
         def _resolve_profile_path(sample_dir: Path, sample_name: str, ga: bool = False) -> Optional[Path]:
-            suffix = "_profile.txtga" if ga else "_profile.txt"
-            for root in (sample_dir, run_dir):
-                if not root.exists():
-                    continue
-                try:
-                    candidates = sorted(root.rglob(f"*{suffix}"))
-                except Exception:
-                    candidates = []
-                for candidate in candidates:
-                    posix = candidate.as_posix()
-                    if "shapemapper_temp" in posix:
-                        continue
-                    if ga:
-                        if not candidate.name.endswith("_profile.txtga"):
-                            continue
-                    else:
-                        if candidate.name.endswith(".txtga"):
-                            continue
-                    if sample_name not in candidate.name and root is run_dir:
-                        continue
-                    return candidate
-            return None
+            return mc_outputs.find_profile(sample_dir, run_dir, sample_name, ga=ga)
 
         found_profiles = 0
         ingested_runs = 0
@@ -1099,10 +1077,7 @@ class MutCountTask(Task):
             software_version = meta.get("software_version") or tool_cfg.get("version") or "unknown"
             run_args = meta.get("run_args") or ""
             untreated_arg = meta.get("untreated")
-            use_untreated_calc = bool(untreated_arg) and treated_flag == 0
-
-            value_column = "Untreated_rate" if use_untreated_calc else "Modified_rate"
-            depth_column = "Untreated_read_depth" if use_untreated_calc else "Modified_read_depth"
+            value_column, depth_column = mc_outputs.rate_columns(untreated_arg, treated_flag)
 
             run_data = {
                 "software_name": str(plugin_name or "unknown"),
@@ -1161,7 +1136,9 @@ class MutCountTask(Task):
                     continue
 
                 profile_rows = list(parsed_rows)
-                if len(profile_rows) != len(nt_rows):
+                matched = mc_outputs.match_profile(
+                    profile_rows, db_sequence_parts, value_column, depth_column)
+                if matched.problem == "length":
                     log.warning(
                         "Profile row count (%d) does not match nucleotide count (%d) for %s (%s); skipping.",
                         len(profile_rows),
@@ -1170,9 +1147,7 @@ class MutCountTask(Task):
                         valtype,
                     )
                     continue
-
-                profile_sequence = "".join((row.get("Sequence") or "") for row in profile_rows).upper().replace("T", "U")
-                if profile_sequence != db_sequence:
+                if matched.problem == "sequence":
                     sequence_mismatches += 1
                     log.warning(
                         "Sequence mismatch for %s when ingesting %s (profile vs construct). Skipping ingestion.",
@@ -1180,30 +1155,7 @@ class MutCountTask(Task):
                         valtype,
                     )
                     continue
-
-                records: List[Dict[str, Any]] = []
-                sequence_mismatch = False
-                for nt_info, row in zip(nt_rows, profile_rows):
-                    base_profile = str(row.get("Sequence") or "").strip().upper().replace("T", "U")
-                    base_db = str(nt_info.get("base", "")).strip().upper().replace("T", "U")
-                    if base_profile != base_db:
-                        sequence_mismatch = True
-                        break
-                    fmod_value = self._safe_float(row.get(value_column))
-                    depth_value = self._safe_float(row.get(depth_column))
-                    read_depth = int(round(depth_value)) if depth_value is not None else 0
-                    records.append(
-                        {
-                            "nt_id": nt_info["id"],
-                            "fmod_run_id": run_id,
-                            "fmod_val": fmod_value,
-                            "valtype": valtype,
-                            "read_depth": read_depth,
-                            "rxn_id": rxn_id,
-                        }
-                    )
-
-                if sequence_mismatch:
+                if matched.problem == "base":
                     sequence_mismatches += 1
                     log.warning(
                         "Per-nucleotide sequence mismatch detected for %s (%s); skipping ingestion.",
@@ -1211,6 +1163,18 @@ class MutCountTask(Task):
                         valtype,
                     )
                     continue
+
+                records: List[Dict[str, Any]] = [
+                    {
+                        "nt_id": nt_info["id"],
+                        "fmod_run_id": run_id,
+                        "fmod_val": fmod_value,
+                        "valtype": valtype,
+                        "read_depth": read_depth,
+                        "rxn_id": rxn_id,
+                    }
+                    for nt_info, (fmod_value, read_depth) in zip(nt_rows, matched.values)
+                ]
 
                 if not records:
                     log.warning("No probe_fmod_values generated for %s (%s); skipping.", name, valtype)
@@ -1371,19 +1335,8 @@ class MutCountTask(Task):
                 continue
             item = "sample %s" % name
             entity = ("sample", sample_ids.get(name, name))
-            observations.append(qc.observe("read_depth_median", qc.median(depths), item=item, entity=entity))
-            observations.append(qc.observe("read_depth_min", min(depths), item=item, entity=entity))
-            observations.append(qc.observe(
-                "zero_depth_fraction", sum(1 for d in depths if d <= 0) / len(depths),
-                item=item, entity=entity))
-            if floor is None:
-                observations.append(qc.observe(
-                    "below_depth_floor_fraction", None, item=item, entity=entity,
-                    message="Set below_depth_floor_fraction.floor to observe this fraction."))
-            else:
-                observations.append(qc.observe(
-                    "below_depth_floor_fraction", sum(1 for d in depths if d < floor) / len(depths),
-                    item=item, entity=entity))
+            observations.extend(mc_outputs.read_depth_observations(
+                depths, floor=floor, item=item, entity=entity))
             distributions["sample %s read_depth" % name] = {
                 "min": min(depths), "median": qc.median(depths), "max": max(depths), "n": len(depths),
             }
@@ -1472,173 +1425,22 @@ class MutCountTask(Task):
         return result
 
     def _find_shapemapper_log(self, run_dir: Path, sample_dir: Path, sample_name: str) -> Optional[Path]:
-        candidates = [
-            run_dir / f"{sample_name}_shapemapper_log.txt",
-            sample_dir / f"{sample_name}_shapemapper_log.txt",
-        ]
-        for cand in candidates:
-            if cand.exists():
-                return cand
-        matches = sorted(run_dir.glob(f"*{sample_name}*shapemapper_log*.txt"))
-        if matches:
-            return matches[0]
-        matches = sorted(sample_dir.glob("*shapemapper_log*.txt"))
-        if matches:
-            return matches[0]
-        return None
+        return mc_outputs.find_shapemapper_log(run_dir, sample_dir, sample_name)
 
     def _parse_shapemapper_log(self, log_path: Path) -> Dict[str, Any]:
-        if not log_path or not log_path.exists():
-            return {}
-        try:
-            lines = log_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-        except Exception:
-            return {}
-
-        indices = [i for i, line in enumerate(lines) if line.startswith("Started ShapeMapper")]
-        if not indices:
-            return {}
-        block = lines[indices[-1]:]
-        header = block[0].strip()
-        run_datetime = ""
-        software_version = ""
-        if " at " in header:
-            left, right = header.split(" at ", 1)
-            run_datetime = right.strip()
-            parts = left.split()
-            if len(parts) >= 3:
-                software_version = parts[2]
-        args_line = next((line for line in block if line.strip().startswith("args:")), "")
-        args_text = ""
-        if args_line:
-            args_text = args_line.split("args:", 1)[1].strip()
-        arg_map: Dict[str, Optional[str]] = {}
-        if args_text:
-            for chunk in args_text.split(" --"):
-                chunk = chunk.strip()
-                if not chunk:
-                    continue
-                if chunk.startswith("--"):
-                    chunk = chunk[2:]
-                if " " in chunk:
-                    flag, value = chunk.split(" ", 1)
-                    arg_map[flag] = value.strip()
-                else:
-                    arg_map[chunk] = None
-        histograms = self._extract_mutation_histograms(lines)
-        return {
-            "run_datetime": run_datetime,
-            "software_version": software_version,
-            "run_args": args_text,
-            "untreated": arg_map.get("untreated"),
-            "denatured": arg_map.get("denatured"),
-            "r1": arg_map.get("R1"),
-            "histograms": histograms,
-        }
+        return mc_outputs.parse_shapemapper_log(log_path)
 
     def _extract_mutation_histograms(self, lines: List[str]) -> Dict[str, List[Tuple[int, float]]]:
-        hist_data: Dict[str, List[Tuple[int, float]]] = {}
-        current: Optional[str] = None
-        collecting = False
-        header_skip = 0
-        buffer: List[str] = []
-
-        def _finalize() -> None:
-            nonlocal buffer, current
-            if current and buffer:
-                parsed = self._parse_histogram_records(buffer)
-                if parsed:
-                    hist_data[current] = parsed
-            buffer = []
-
-        for raw_line in lines:
-            line = raw_line.rstrip("\n")
-            if "MutationCounterGA_Modified" in line:
-                if collecting:
-                    _finalize()
-                current = "GAmodrate"
-                collecting = False
-                header_skip = 0
-                continue
-            if "MutationCounter_Modified" in line and "MutationCounterGA_Modified" not in line:
-                if collecting:
-                    _finalize()
-                current = "modrate"
-                collecting = False
-                header_skip = 0
-                continue
-            if current is None:
-                continue
-            stripped = line.strip()
-            if stripped.startswith("| Mutations per read"):
-                if collecting:
-                    _finalize()
-                collecting = True
-                header_skip = 0
-                buffer = []
-                continue
-            if not collecting:
-                continue
-            if stripped.startswith("| --------------------"):
-                if header_skip < 2:
-                    header_skip += 1
-                    continue
-                _finalize()
-                collecting = False
-                header_skip = 0
-                continue
-            if header_skip < 2:
-                header_skip += 1
-                continue
-            buffer.append(line)
-
-        if collecting and buffer:
-            _finalize()
-
-        return hist_data
+        return mc_outputs.extract_mutation_histograms(lines)
 
     @staticmethod
     def _parse_histogram_records(lines: List[str]) -> List[Tuple[int, float]]:
-        data: List[Tuple[int, float]] = []
-        for line in lines:
-            if "|" not in line:
-                continue
-            payload = line.split("|", 1)[1].strip()
-            if not payload:
-                continue
-            parts = re.split(r"\s+", payload)
-            if len(parts) < 2:
-                continue
-            try:
-                bin_left = int(parts[0])
-                frequency = float(parts[1])
-            except ValueError:
-                continue
-            data.append((bin_left, frequency))
-        return data
+        return mc_outputs.parse_histogram_records(lines)
 
     @staticmethod
     def _write_histogram_file(path: Path, data: List[Tuple[int, float]]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", encoding="utf-8") as handle:
-            handle.write("bin_left\tfrequency\n")
-            for bin_left, frequency in data:
-                handle.write(f"{bin_left}\t{frequency:.6f}\n")
+        mc_outputs.write_histogram_file(path, data)
 
     @staticmethod
     def _safe_float(value: Any) -> Optional[float]:
-        if value is None:
-            return None
-        if isinstance(value, str):
-            val = value.strip()
-            if not val or val.lower() == "nan":
-                return None
-        else:
-            val = value
-        try:
-            num = float(val)
-        except (TypeError, ValueError):
-            return None
-        if math.isnan(num):
-            return None
-        return num
+        return mc_outputs.safe_float(value)

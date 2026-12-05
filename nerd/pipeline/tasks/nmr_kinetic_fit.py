@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from nerd import qc
+from nerd.pipeline.plugins.nmr_fit_kinetics import qc as nmr_qc
 from nerd.reporting.summary import TaskIssue
 from nerd.utils.hashing import Fingerprint
 
@@ -93,12 +94,7 @@ class NmrKineticFitTask(Task):
             if chisq is not None:
                 chisq_values.append(chisq)
             k_value = qc.finite(result.k_value)
-            k_error = qc.finite(result.k_error)
-            rel = abs(k_error / k_value) if k_value and k_error is not None else None
-            observations.append(qc.observe("fit_r2", r2, item=label, entity=entity))
-            observations.append(qc.observe("k_rel_error", rel, item=label, entity=entity,
-                                           message=None if k_error is not None else
-                                           "The fit reported no k error."))
+            observations.extend(nmr_qc.fit_observations(result, item=label, entity=entity))
             temperature = qc.finite(item.temperature)
             if temperature is not None and k_value and k_value > 0:
                 rate_points.append([temperature, k_value])
