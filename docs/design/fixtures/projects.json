@@ -1,0 +1,51 @@
+{
+ "_note":"Example data for UI design. Inputs are the nerd demo project's real metadata; every reactivity, rate and fit value is synthetic. Shapes are a proposal for the wave 4.5b API. Regenerate with scripts/make_design_fixtures.py.",
+ "projects":[
+  {
+   "id":"EKC.07.00.001",
+   "name":"EKC.07.00.001",
+   "title":"fourU thermometer, DMS temperature series",
+   "owner":"ppl_ekc",
+   "path":"~/LucksLab Dropbox/EKC/EKC.07.00.001",
+   "last_activity":"2024-11-30T22:24:26Z",
+   "counts":{
+    "samples":84,
+    "reaction_groups":12,
+    "results":143
+   },
+   "running_tasks":1,
+   "picked_not_saved":9,
+   "this_fixture":true
+  },
+  {
+   "id":"SMF.03.002",
+   "name":"SMF.03.002",
+   "title":"ZTP riboswitch titration",
+   "owner":"ppl_smf",
+   "path":"~/LucksLab Dropbox/SMF/SMF.03.002",
+   "last_activity":"2024-11-28T16:02:00Z",
+   "counts":{
+    "samples":212,
+    "reaction_groups":24,
+    "results":260
+   },
+   "running_tasks":0,
+   "picked_not_saved":0
+  },
+  {
+   "id":"JDL.01.004",
+   "name":"JDL.01.004",
+   "title":"NMR NTP adduction kinetics",
+   "owner":"ppl_jdl",
+   "path":"~/LucksLab Dropbox/JDL/JDL.01.004",
+   "last_activity":"2024-11-20T10:44:00Z",
+   "counts":{
+    "samples":0,
+    "nmr_reactions":19,
+    "results":19
+   },
+   "running_tasks":0,
+   "picked_not_saved":3
+  }
+ ]
+}
