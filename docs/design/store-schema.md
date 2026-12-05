@@ -1,6 +1,6 @@
 # nerd stores: the 0.3 schema
 
-Status: written 2026-12-05 for wave 4.5a, task A1; updated by A3 (results) and A2 (inputs), whose schema changes and decisions are listed at the end. The code is in `nerd/store/`; `nerd/steps/` writes results files and `nerd/inputs/` the inputs file. Nothing in the pipeline uses it yet; A2 (inputs), A3 (results) and A4 (reading across files) port the pipeline onto it, and A6 (save to lab) builds saved stores. This page is their reference: what each file holds, the rules for versions and picks, and where every 0.2 table and column goes.
+Status: written 2026-12-05 for wave 4.5a, task A1; updated by A3 (results), A2 (inputs) and A4a (reading), whose schema changes and decisions are listed at the end. The code is in `nerd/store/`; `nerd/steps/` writes results files, `nerd/inputs/` the inputs file, and `nerd/read/` reads them together. Nothing in the pipeline uses it yet; A2 (inputs), A3 (results) and A4 (reading across files) port the pipeline onto it, and A6 (save to lab) builds saved stores. This page is their reference: what each file holds, the rules for versions and picks, and where every 0.2 table and column goes.
 
 ## Files and roles
 
@@ -505,14 +505,14 @@ The 0.2 view grouped tempgrad fits by `fit_name` (`request:fit_name`). In 0.3 `f
 
 ### Views and triggers (A4)
 
-The 0.2 views are rebuilt by A4 as `UNION ALL` across the attached stores, each row carrying `owner`, `version` and `result_id`:
+The 0.2 views are rebuilt by A4 as `UNION ALL` across the attached stores, each row carrying `owner`, `version` and `result_id`. They are TEMP views on a reader's connection, never stored in a file (see "A4a: reading across files"):
 
-| 0.2 view | Built from |
-|---|---|
-| `v_probe_site_rates` | `results` (timecourse), `timecourse_fits`, `timecourse_params`, `reaction_groups`, `nucleotides`, `constructs`, `buffers`, `probes` |
-| `v_probe_modrates` | `results` (mut_count), `mut_count_values`, `mut_count_details`, `samples`, `reaction_group_members`, `reaction_groups`, `nucleotides` |
-| `v_nmr_rates` | `results` (nmr_kinetic_fit), `nmr_fits`, `nmr_params`, `nmr_reactions`, `buffers`, `probes` |
-| `v_tempgrad_fits` | `results` (tempgrad), `tempgrad_fits`, `tempgrad_params`, `result_uses` |
+| 0.2 view | 0.3 view | Built from |
+|---|---|---|
+| `v_probe_site_rates` | `v_timecourse_rates` (old name kept) | `results` (timecourse), `timecourse_fits`, `timecourse_params`, `reaction_groups`, `nucleotides`, `constructs`, `buffers`, `probes` |
+| `v_probe_modrates` | `v_mut_count` (old name kept) | `results` (mut_count), `mut_count_values`, `mut_count_details`, `samples`, `reaction_group_members`, `reaction_groups`, `nucleotides` |
+| `v_nmr_rates` | `v_nmr_rates` | `results` (nmr_kinetic_fit), `nmr_fits`, `nmr_params`, `nmr_reactions`, `buffers`, `probes` |
+| `v_tempgrad_fits` | `v_tempgrad_fits`, `v_tempgrad_points` | `results` (tempgrad), `tempgrad_fits`, `tempgrad_params` |
 
 The 0.2 best-fit triggers (`trg_probe_tc_best_*`) go with `is_best`. The only triggers in a store are the role guards (`nerd_guard_*`) and the seal (`nerd_seal_*`).
 
@@ -585,6 +585,75 @@ Both touch only the registry and input tables of the inputs role, and the schema
 11. **Replicates are integers.** A letter maps a → 1, b → 2; reaction times stay floats.
 12. **Not in A2:** `derived_samples` (refused with `not_supported`; `nerd run create` still imports them) and a `core_tasks` row for the import. The CLI, wizard and web UI present `InputsReport`; `nerd run create` and `nerd run nmr_create` are unchanged.
 
+## A4a: reading across files
+
+A4a adds `nerd/read/`, the read side of a project: one read-only connection over every store, the views, the default selection, the status matrix, the exports, the reference check, and the schema and summary data. It is a package of its own, beside `nerd/store/` (one file at a time) and `nerd/steps/` (writing results), because it is the only code that reads many files at once. The CLI, web UI and `nerd query` are unchanged; A4c switches them to it. **No schema change:** no table, column, index or trigger changed, and the schema version stays 1.
+
+### Opening a project
+
+`nerd.read.open_project_reader(project_root, *, owners=None, attach_limit=None, merge_dir=None)` returns a `ProjectReader`, a `sqlite3.Connection` (rows are `sqlite3.Row`) over `.nerd/inputs.sqlite` and every results file. `owners` (NetIDs or people IDs) reads only those people's results.
+
+- **Which files.** A results file is read when it is a results store of the project named after its owner (A3's rule). Other `*.sqlite` files in `.nerd/results/` (sync conflict copies, stray copies, another project's files) are skipped and listed in `reader.skipped` with the reason. `nerd.read.files` repeats the rule instead of importing `nerd.steps`, which loads the fitting engines (over a second); a test pins the two to the same answer.
+- **Attached.** The connection's main database is in memory, and each store is attached with `mode=ro` as `inputs`, `results_<netid>` or (saved stores) `saved_<n>`. This is used when the files fit the connection's ATTACH limit (`SQLITE_LIMIT_ATTACHED`, read at run time; 10 unless SQLite was built otherwise).
+- **Merged.** With more files than that, every store's rows are copied into one temporary database: in memory, or a file in `merge_dir` that is deleted on close. Registry, input and task rows keep the first copy by primary key, with the inputs store first. Results rows are all copied, and a result ID in two results files is an error naming the file. Stores are copied by attaching one at a time, or through their own connection when the limit is 0. `attach_limit=` lowers the limit; the tests force the merged path with 2 and 0 and compare every public view with the attached path.
+- **Read-only.** Stores are opened `mode=ro`, so a reader takes no lock that writes a journal. The views are built first, then `PRAGMA query_only = ON` refuses every write, TEMP ones included. The tests compare each file's size, mtime and bytes before and after, and look for `-journal` and `-wal` files.
+- **Saved stores (A6).** Describe each with `nerd.read.files.store_file(path, "saved")` and pass them with the project's files to `nerd.read.open_reader(files, ...)`. A saved store is an inputs source (after the inputs store) and a results source whose rows have `source = 'saved'`. When a result is in both a results file and a saved store, the default selection takes the working copy. In merged mode saved results go to their own attached in-memory schema, so they keep their `source`.
+
+### Views
+
+Every view is TEMP, because SQLite lets only TEMP views refer to attached schemas. They are rebuilt on each connection from a `Layout` (the schemas holding inputs, results and tasks), so the attached and merged paths share one definition. Column names carry units (`_c`, `_s`, `_m`, `_per_s`, `ln_`, `_kcal_per_mol`, `_k`). `nerd.read.views.VIEW_DICTIONARY` gives the meaning and units of every column, and `nerd.read.describe_schema()` lists them.
+
+| View | Rows |
+|---|---|
+| store table names (`samples`, `results`, `timecourse_params`, ...) | One view per store table across files. Results tables are `UNION ALL`; registry, input and task tables keep the first copy per primary key. `meta_dictionary` comes from the inputs store. `nerd_meta` has no view; the TEMP table `nerd_files` lists the files and their schemas. |
+| `v_samples` | Samples and derived samples with conditions and names, additives (`name:conc unit`, joined by `;`), group labels and `done_by_person` (A2's rule). |
+| `v_reaction_groups` | Groups with their fixed conditions, `varies`, member counts, replicates, and additives when the treated members share them. |
+| `v_results` | Every result header from every file: `subject_label`, lineage (`latest_version`, `n_results` on the subject), `is_latest`, `n_uses`, `n_used_by`, `qc_warn`, `qc_fail`, `source`. |
+| `v_result_uses` | Every use, with the used result's step, owner, version, status and subject, a label, and `resolved`. |
+| `v_mut_count` | Per-nucleotide `fmod`, `read_depth` and `outlier`, with the sample's conditions. |
+| `v_timecourse_rates` | Each site's best fit (`timecourse_fits.is_best`): `best_fit_kind`, `best_round`, `reached_constrained`, `round_note`, and rates as `*_per_s` and `ln_*`. kdeg is shared as in 0.2: the site's own, else its round's group-level row, else the result's last group-level row with a kdeg error. |
+| `v_tempgrad_fits` | One row per Arrhenius or two-state curve: `ea_kcal_per_mol`, `slope_k`, `intercept_ln_per_s`, `dh_kcal_per_mol`, `tm_c` (each with `_err`), `r2`, the series key and source, the construct and the temperatures. |
+| `v_tempgrad_points` | The assembled points (`meta:points`), one row per temperature, with `value_units` and the result each point came from. |
+| `v_nmr_rates` | One row per NMR fit: `k_value`, `k_error`, `k_units`, `kdeg_per_s`, `r2`, `fit_status`, and the reaction's conditions. |
+| `v_probe_modrates`, `v_probe_site_rates` | The 0.2 names. `v_probe_modrates` is `v_mut_count` with one row per group membership (`rg_id`, `rg_label`). `v_probe_site_rates` is `v_timecourse_rates` with the 0.2 column names. Both use `probe_conc_m`. |
+
+Each value view has two forms. `v_<name>` keeps the default selection; `v_<name>_all` keeps every version and status. Every row carries `result_id`, `owner`, `version`, `status`, `pick`, `created_at`, `task_id` and `source`.
+
+Renames from 0.2:
+
+- `fit_run_id` and `fmod_run_id` become `result_id` (plus `fit_index` where a result holds several fits).
+- `nt_id` and `rxn_id` are gone: nucleotides are keyed by `(construct_id, site)`, and a sample is its reaction.
+- `to_drop` is gone: exclusion is a use with role `excluded`.
+- `rate_parameterization` is gone: 0.3 stores no legacy rows.
+- In `v_nmr_rates`, `status` is now the result's status; the fit's own is `fit_status`. `probe_conc_m` is `probe_concentration_m` in the new views.
+- In `v_tempgrad_fits`, `scope_kind`, `scope_id`, `rg_id` and `tg_id` become `series_key`. The points are in `v_tempgrad_points`.
+
+### The default selection
+
+For each (step, subject), a read uses the most recent usable result (`completed` or `completed_with_warnings`) across everyone. This is A3's rule, as `ResultsFiles.latest` applies it: each person's newest result (by `created_at`, then version), then the newest of those across people (by `created_at`, ties going to the larger result ID). The tests check that the reader and `ResultsFiles.latest` choose the same result for every subject, with and without an owner. Exports, the status matrix and the query helpers use it.
+
+`nerd.read.Selection.of(owner=, version=, result_id=, task_id=, include_all_versions=, statuses=)` changes it. The filters apply before "most recent" is decided, so `owner="smf"` gives smf's newest result even when someone else's is newer. One owner's results are ranked by version first, as A3 does. `result_id` alone means any status. `select_rows(conn, view, selection, where=, params=, order_by=, **filters)` reads a value view under a selection; `selected_results` and `latest_result` read the headers.
+
+### Status, exports, check, schema
+
+- `status_matrix(conn, selection=None, *, groups=None, **filters)` returns plain data; `to_dict()` is ready for JSON. Reaction groups have mut_count, timecourse and tempgrad cells, and NMR reactions have nmr_kinetic_fit and tempgrad cells. A cell is `done`, `partial`, `running`, `failed`, `not_run` or `n/a`, with counts, owners, the owners of the selected results, each owner's highest version, QC (`pass`, `warn` or `fail`) and the newest selected result.
+  - Timecourse cells add the round reached (C, G or F) and the sites per round, and say whether they are `stale`: the counts they used are no longer each sample's most recent.
+  - A group's tempgrad series are the series whose uses reach the group: a timecourse result of the group, or a mut_count result of a sample in a temperature-axis group.
+  - `render_status(matrix, console=None)` prints it with rich.
+- **Exports.** `mut_count_rows`, `timecourse_rows` (also named `probe_timecourse_rows`), `tempgrad_rows` and `nmr_rows`, plus `export_csv(conn, name, output, **options)` and `EXPORTS`. The 0.2 columns keep their names and order, with new columns added at the end: `owner`, `version` and `result_id`, and `rg_label` in the timecourse export, which can now cover several groups at one temperature and replicate. Each export takes exactly one selector: names, `all_*=True`, or `task_id`.
+- **`check_references(project_root)`** reads every file read-only and reports each reference that resolves in none of them, as structured `ReferenceIssue`s (severity, code, message, hint, file, table, column, row, ref_kind, ref_id):
+  - errors: `dangling_use`, `dangling_subject`, `dangling_task` (`results.task_id`, `nmr_trace_files.task_id`) and `duplicate_result`;
+  - warnings: `unknown_person` (`done_by`, `added_by`);
+  - info: `skipped_file`.
+- **Schema and summary.** `describe_schema(conn=None)` covers the store tables (from `nerd/store/dictionary.py`), the public views and the fit parameters; it needs no project. `summarize(conn)` counts inputs, results by step, status, owner and pick, the default selection per step, fits and tasks across every file.
+
+### Decisions made in A4a
+
+1. **Views are generated per results file.** Each value view is one `UNION ALL` arm per results file, joining the payload to its own header through the file's own indexes, with the default selection as a filter inside each arm. Inputs are joined through the store-table views.
+2. **No SQL math functions** (SQLite may be built without them). `nerd.read.complete_rates` fills the linear and log forms of the timecourse rates from each other, without 0.2's legacy branch.
+3. **The round constants** (`ROUNDS`, `ROUND_LETTERS`) are defined in `nerd.read.views`, so reading needs no fitting engine; a test pins them to `nerd.pipeline.plugins.timecourse`.
+4. **The task that wrote a claim records its `core_tasks` row** in the same results file. A claim whose task row is missing is a `dangling_task` error; the test project writes the row as the task layer will.
+
 ## Open questions for later tasks
 
 - **Registry IDs are slugs of the name.** `nerd/ids.py` makes buffer, additive and probe IDs from the name (`buf_schwalbe-bistris`), not from a hash of the normalized fields as the A1 plan text says. Two buffers with one name but different pH or composition get the same ID. A2 refuses the second with a `registry_conflict` and asks for another name; A5's `nerd lab add` does the same.
@@ -596,3 +665,6 @@ Both touch only the registry and input tables of the inputs role, and the schema
 - **Stale claims** (A4). A pending or running result left by a task that died is a cache hit for every later launch. The task system should mark such results failed, so they are retried in place.
 - **What a saved file copies** beyond the result and its inputs: tasks, container provenance and QC rows (A6).
 - **`nerd_version`** reads 0.2.0 until the release bump to 0.3.0 (CHANGELOG, at cutover).
+- **A result in a results file and a saved store** (A6). The default selection takes the working copy, but the `_all` views and `v_results` list both copies, each with its `source`. Whether they should show one copy is open.
+- **A result ID in two results files** can only come from a damaged project. The attached reader shows both copies, the merged reader refuses to open, and `check_references` reports `duplicate_result`.
+- **Stale tempgrad series** (A4a). The status matrix marks a timecourse whose counts are no longer the most recent. A tempgrad series whose points are no longer the most recent results is not marked yet.
