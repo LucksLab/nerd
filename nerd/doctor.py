@@ -3,6 +3,8 @@
 One pass over everything a run depends on, each reported as ok, warn, fail
 or skip:
 
+* settings: the user config and the joined lab are valid (skipped when
+  there is none);
 * project: ``.nerd/project.toml`` found and valid;
 * database: readable and at the latest schema;
 * executors: every profile in the project (Slurm commands present for
@@ -128,6 +130,40 @@ def default_runner(profile: ExecutorProfile) -> Any:
 def _first_line(text: str) -> str:
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     return lines[-1] if lines else ""
+
+
+# ---------------------------------------------------------------- settings
+
+def _check_settings(report: DoctorReport) -> None:
+    """The user config and the joined lab. Missing ones are skipped, not failed:
+    nerd runs without either."""
+    from nerd.settings.errors import SettingsError
+    from nerd.settings.lab import load_lab
+    from nerd.settings.user import load_user_config, user_config_path
+
+    try:
+        user = load_user_config()
+    except SettingsError as exc:
+        report.add("settings", "user config", FAIL, str(exc), exc.hint)
+        return
+    if not user.exists:
+        report.add("settings", "user config", SKIP, "none at %s" % user_config_path(),
+                   "Run `nerd setup --name NAME --netid NETID`.")
+    elif not user.netid:
+        # `nerd init` records recent projects without asking who you are.
+        report.add("settings", "user config", SKIP, "%s has no [user].netid" % user.path,
+                   "Run `nerd setup --name NAME --netid NETID`.")
+    else:
+        report.add("settings", "user config", OK, "%s (%s) in %s" % (user.name, user.netid, user.path))
+    if user.lab_path is None:
+        report.add("settings", "lab", SKIP, "no lab joined", "Run `nerd lab join PATH`.")
+        return
+    try:
+        lab = load_lab(user.lab_path)
+    except SettingsError as exc:
+        report.add("settings", "lab", FAIL, str(exc), exc.hint)
+        return
+    report.add("settings", "lab", OK, "%s at %s" % (lab.name, lab.root))
 
 
 # ---------------------------------------------------------------- project / db
@@ -522,6 +558,7 @@ def run_doctor(
 ) -> DoctorReport:
     report = DoctorReport()
     ssh_cache: Dict[str, Tuple[bool, str]] = {}
+    _check_settings(report)
     project = _check_project(report, context)
     conn = _check_database(report, context) if project is not None or context.db else None
     try:

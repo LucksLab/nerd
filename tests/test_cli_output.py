@@ -29,11 +29,12 @@ TOP_LEVEL_COMMANDS = {
     "query",
     "samples",
     "describe",
+    "setup", "lab", "project", "executor",
 }
 
 PUBLIC_COMMANDS = {
     "run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export", "query",
-    "status", "samples", "doctor", "describe",
+    "status", "samples", "doctor", "describe", "setup", "lab", "project", "executor",
 }
 
 

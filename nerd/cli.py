@@ -20,10 +20,7 @@ from rich.text import Text
 from nerd.db import api as db_api
 from nerd.specs import WORKFLOW_SPECS
 from nerd.pipeline.tasks import TASK_REGISTRY
-from nerd.project import (
-    ContextResolutionError, ProjectConfigError, ProjectContext,
-    load_project, render_project_toml, validate_project_name,
-)
+from nerd.project import ContextResolutionError, ProjectConfigError, ProjectContext
 from nerd.configuration import (
     ConfigValidationError, redact, resolve_config, resolved_view, validate_config,
     write_template,
@@ -1452,63 +1449,33 @@ def project_init(
     json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
 ):
     """Initialize a NERD project without overwriting an existing project."""
+    # `nerd project new` is this same command (registered in nerd.settings).
+    from nerd.settings.errors import SettingsError
+    from nerd.settings.services import project_new
+
     if json_output:
         _set_json_logging(ctx)
-    target = path.expanduser().resolve()
     try:
-        inferred = target.name or None
-        if name is None and inferred is None:
-            raise ProjectConfigError(
-                "Cannot infer a project name from directory %r. Pass --name NAME."
-                % target.name
-            )
-        project_name = validate_project_name(name if name is not None else inferred or "")
-        if target.exists() and not target.is_dir():
-            raise ProjectConfigError("Initialization target is not a directory: %s" % target)
-        if target.exists() and any(target.iterdir()) and not existing:
-            raise ProjectConfigError(
-                "%s is not empty. Re-run with --existing to add only NERD project assets safely." % target
-            )
-        project_file = target / ".nerd" / "project.toml"
-        if project_file.exists():
-            raise ProjectConfigError(
-                "A NERD project already exists at %s; refusing to overwrite it." % project_file
-            )
-        target.mkdir(parents=True, exist_ok=True)
-        project_file.parent.mkdir(parents=True, exist_ok=True)
-        project_file.write_text(
-            render_project_toml(project_name, database=database, output=output_dir),
-            encoding="utf-8",
-        )
-        project_cfg = load_project(project_file)
-        project_cfg.output_dir.mkdir(parents=True, exist_ok=True)
-        agents_file = target / "AGENTS.md"
-        if not agents_file.exists():
-            from nerd.specs.agents import render_agents_md
-
-            agents_file.write_text(render_agents_md(project=True), encoding="utf-8")
-        conn = db_api.connect(project_cfg.database)
-        try:
-            db_api.init_schema(conn)
-        finally:
-            conn.close()
-        payload = {
-            "schema_version": "1.0", "status": "initialized",
-            "project_id": project_cfg.name, "project_root": str(project_cfg.root),
-            "database": str(project_cfg.database), "output_directory": str(project_cfg.output_dir),
-            "next_command": "nerd config init create --output configs/create.yaml",
-        }
-        if json_output:
-            typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
-        else:
-            typer.echo("project_id: %s" % payload["project_id"])
-            typer.echo("project_root: %s" % payload["project_root"])
-            typer.echo("database: %s" % payload["database"])
-            typer.echo("output_directory: %s" % payload["output_directory"])
-            typer.echo("next: %s" % payload["next_command"])
-    except (ContextResolutionError, ProjectConfigError, OSError) as exc:
+        payload = project_new(path, name=name, existing=existing,
+                              output_dir=output_dir, database=database)
+    except (ContextResolutionError, ProjectConfigError, SettingsError, OSError) as exc:
         typer.echo("Initialization failed: %s" % exc, err=True)
+        if isinstance(exc, SettingsError) and exc.hint:
+            typer.echo("hint: %s" % exc.hint, err=True)
         raise typer.Exit(code=1)
+    if json_output:
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+    typer.echo("project_id: %s" % payload["project_id"])
+    typer.echo("project_root: %s" % payload["project_root"])
+    typer.echo("database: %s" % payload["database"])
+    typer.echo("output_directory: %s" % payload["output_directory"])
+    typer.echo("owner: %s%s" % (payload["owner"], "" if payload["owner_source"] == "user" else
+                                " (your OS login; run `nerd setup` to use your NetID)"))
+    typer.echo("project_uuid: %s" % payload["project_uuid"])
+    typer.echo("next: %s" % payload["next_command"])
+    for warning in payload.get("warnings") or []:
+        typer.echo("warning: %s" % warning, err=True)
 
 
 def _config_context(ctx: typer.Context, project: Optional[Path]) -> ProjectContext:
@@ -1947,6 +1914,11 @@ app.add_typer(db_app, name="db")
 app.add_typer(config_app, name="config")
 app.add_typer(export_app, name="export")
 app.add_typer(webui_app, name="webui")
+
+# Settings commands (wave 4.5a): setup, lab, project, config where, executor show.
+from nerd.settings.commands import register as _register_settings_commands  # noqa: E402
+
+_register_settings_commands(app, config_app, init_command=project_init)
 
 
 

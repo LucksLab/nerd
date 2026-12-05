@@ -1,0 +1,299 @@
+"""What the setup, lab, project, config-where and executor commands do.
+
+Each function takes plain arguments, never prompts, and returns a
+JSON-ready dict (or a dataclass with ``to_dict``). The CLI in
+:mod:`nerd.settings.commands` only parses flags and prints; the interactive
+prompts planned for wave 4.5b call these same functions.
+"""
+
+from __future__ import annotations
+
+import getpass
+from pathlib import Path
+from typing import Any, Dict, Iterable, Mapping, Optional
+
+from nerd.settings import registry
+from nerd.settings.errors import SettingsError
+from nerd.settings.lab import LabConfig, init_lab, load_lab
+from nerd.settings.resolve import Settings, Setting
+from nerd.settings.user import (
+    UserConfig, load_user_config, remember_project, save_user_config, update_identity,
+)
+
+
+def _lab_summary(lab: Optional[LabConfig]) -> Optional[Dict[str, Any]]:
+    return {"name": lab.name, "path": str(lab.root)} if lab else None
+
+
+def _register_person(lab: LabConfig, user: UserConfig) -> Optional[Dict[str, Any]]:
+    """Add the user to ``registry/people`` once; never fail a join over it.
+
+    A person entry that already exists (perhaps with an older spelling of
+    the name) is left as it is.
+    """
+    if not (user.netid and user.name):
+        return None
+    entry = registry.person_entry(name=user.name, netid=user.netid)
+    path = registry.entry_path(lab.root, "person", entry["id"])
+    if path.exists():
+        return {"status": "unchanged", "id": entry["id"], "path": str(path)}
+    result = registry.add_entry(lab.root, entry, added_by=user.netid)
+    return {"status": result.status, "id": result.id, "path": str(result.path)}
+
+
+# ------------------------------------------------------------------ setup
+
+def setup_user(*, name: str, netid: str, lab: Optional[Path] = None,
+               environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Write ``[user]`` (and ``[lab]`` when given) to the user config."""
+    lab_config = load_lab(lab) if lab is not None else None  # check before writing
+    config = update_identity(name=name, netid=netid,
+                             lab_path=lab_config.root if lab_config else None, environ=environ)
+    warnings = []
+    if lab_config is None and config.lab_path is not None:
+        try:
+            lab_config = load_lab(config.lab_path)
+        except SettingsError as exc:  # identity is saved; the lab can be fixed later
+            warnings.append("Joined lab is unreadable: %s" % exc)
+    person = _register_person(lab_config, config) if lab_config else None
+    payload = {
+        "schema_version": "1.0", "status": "saved", "user_config": str(config.path),
+        "name": config.name, "netid": config.netid, "lab": _lab_summary(lab_config),
+        "person": person,
+        "next_command": None if lab_config else "nerd lab join PATH",
+    }
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
+
+
+# ------------------------------------------------------------------ lab
+
+def lab_init(path: Path, *, name: str,
+             environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    user = load_user_config(environ=environ)
+    lab = init_lab(path, name=name, created_by=user.netid)
+    return {
+        "schema_version": "1.0", "status": "created", "name": lab.name,
+        "path": str(lab.root), "lab_file": str(lab.path),
+        "registry": str(lab.registry_dir), "saved": str(lab.saved_dir),
+        "next_command": "nerd lab join %s" % lab.root,
+    }
+
+
+def lab_join(path: Path, *, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Check the folder is a lab and record it in the user config."""
+    lab = load_lab(path)
+    config = load_user_config(environ=environ)
+    previous = config.lab_path
+    config.lab_path = lab.root
+    save_user_config(config)
+    person = _register_person(lab, config)
+    return {
+        "schema_version": "1.0", "status": "joined", "name": lab.name, "path": str(lab.root),
+        "previous_lab": str(previous) if previous and previous != lab.root else None,
+        "user_config": str(config.path), "person": person,
+        "next_command": None if config.netid else "nerd setup --name NAME --netid NETID",
+    }
+
+
+def current_lab(lab: Optional[Path] = None, *,
+                environ: Optional[Mapping[str, str]] = None) -> LabConfig:
+    """The lab from ``--lab``, else the user config; an error when there is none."""
+    settings = Settings.load(flags={"lab.path": str(lab)} if lab else None, environ=environ)
+    if settings.lab is None:
+        raise SettingsError("No lab joined on this computer.",
+                            hint="Run `nerd lab join PATH`, or pass --lab PATH.")
+    return settings.lab
+
+
+def current_netid(environ: Optional[Mapping[str, str]] = None) -> str:
+    config = load_user_config(environ=environ)
+    if not config.netid:
+        raise SettingsError("nerd does not know who you are, so it cannot record added_by.",
+                            hint="Run `nerd setup --name NAME --netid NETID` first.")
+    return config.netid
+
+
+def lab_add(entry_type: str, *, lab: Optional[Path] = None,
+            environ: Optional[Mapping[str, str]] = None,
+            **fields: Any) -> registry.RegistryResult:
+    """Add one registry entry. ``fields`` are the ``*_entry`` builder arguments."""
+    kind = registry.normalize_kind(entry_type)
+    builders = {
+        "construct": registry.construct_entry, "buffer": registry.buffer_entry,
+        "additive": registry.additive_entry, "probe": registry.probe_entry,
+    }
+    if kind not in builders:
+        raise SettingsError("`nerd lab add` takes construct, buffer, additive or probe, not %s."
+                            % kind, hint="People are added by `nerd lab join`.")
+    added_by = current_netid(environ)
+    lab_config = current_lab(lab, environ=environ)
+    entry = builders[kind](**fields)
+    return registry.add_entry(lab_config.root, entry, added_by=added_by)
+
+
+def construct_fields(*, name: str, disp_name: Optional[str], sequence: Optional[str],
+                     fasta: Optional[Path]) -> Dict[str, Any]:
+    """Arguments for :func:`registry.construct_entry` from --sequence or --fasta."""
+    if bool(sequence) == bool(fasta):
+        raise SettingsError("Give the construct's sequence with --sequence or --fasta (one of them).")
+    if fasta is not None:
+        _, sequence = registry.read_fasta(fasta)
+    return {"name": name, "disp_name": disp_name, "sequence": sequence}
+
+
+def registry_list(kind: Optional[str] = None, *, lab: Optional[Path] = None,
+                  environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    lab_config = current_lab(lab, environ=environ)
+    entries = registry.list_entries(lab_config.root, kind)
+    return {"schema_version": "1.0", "lab": _lab_summary(lab_config),
+            "type": registry.normalize_kind(kind) if kind else None,
+            "count": len(entries), "entries": entries}
+
+
+# ------------------------------------------------------------------ projects
+
+def _os_user() -> str:
+    try:
+        return getpass.getuser()
+    except Exception:  # no passwd entry (some containers)
+        return "unknown"
+
+
+def project_new(path: Path, *, name: Optional[str] = None, existing: bool = False,
+                output_dir: str = "outputs", database: str = ".nerd/nerd.sqlite",
+                environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Create a project folder: ``nerd project new`` and ``nerd init``.
+
+    Writes ``.nerd/project.toml`` (with ``owner`` and ``project_uuid``), the
+    output folder, AGENTS.md and the database, then lists the project first
+    in the user config's recent projects.
+    """
+    from nerd.db import api as db_api
+    from nerd.ids import new_id
+    from nerd.project import (
+        ProjectConfigError, load_project, render_project_toml, validate_project_name,
+    )
+    from nerd.settings.tomlio import atomic_write_text
+
+    target = Path(path).expanduser().resolve()
+    inferred = target.name or None
+    if name is None and inferred is None:
+        raise ProjectConfigError(
+            "Cannot infer a project name from directory %r. Pass --name NAME." % target.name)
+    project_name = validate_project_name(name if name is not None else inferred or "")
+    if target.exists() and not target.is_dir():
+        raise ProjectConfigError("Initialization target is not a directory: %s" % target)
+    if target.exists() and any(target.iterdir()) and not existing:
+        raise ProjectConfigError(
+            "%s is not empty. Re-run with --existing to add only NERD project assets safely." % target)
+    project_file = target / ".nerd" / "project.toml"
+    if project_file.exists():
+        raise ProjectConfigError(
+            "A NERD project already exists at %s; refusing to overwrite it." % project_file)
+    # Read the settings before writing anything, so a broken user config or
+    # lab stops here instead of leaving half a project.
+    settings = Settings.load(environ=environ)
+    owner = settings.user.netid or _os_user()
+    project_uuid = new_id("project")
+    target.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(project_file, render_project_toml(
+        project_name, database=database, output=output_dir,
+        owner=owner, project_uuid=project_uuid))
+    project_cfg = load_project(project_file)
+    project_cfg.output_dir.mkdir(parents=True, exist_ok=True)
+    agents_file = target / "AGENTS.md"
+    if not agents_file.exists():
+        from nerd.specs.agents import render_agents_md
+
+        agents_file.write_text(render_agents_md(project=True), encoding="utf-8")
+    conn = db_api.connect(project_cfg.database)
+    try:
+        db_api.init_schema(conn)
+    finally:
+        conn.close()
+    payload = {
+        "schema_version": "1.0", "status": "initialized",
+        "project_id": project_cfg.name, "project_root": str(project_cfg.root),
+        "database": str(project_cfg.database), "output_directory": str(project_cfg.output_dir),
+        "owner": owner, "owner_source": "user" if settings.user.netid else "os",
+        "project_uuid": project_uuid,
+        "next_command": "nerd config init create --output configs/create.yaml",
+    }
+    try:
+        remember_project(project_cfg.root, name=project_cfg.name, project_uuid=project_uuid,
+                         environ=environ)
+    except OSError as exc:  # the project is made; the recent list is a convenience
+        payload["warnings"] = ["Could not record the project in %s: %s"
+                               % (settings.user.path, exc)]
+    return payload
+
+
+def project_summary(project: Any) -> Dict[str, Any]:
+    settings = getattr(project, "settings", None)
+    return {
+        "name": project.name, "owner": project.owner, "project_uuid": project.project_uuid,
+        "root": str(project.root), "database": str(project.database),
+        "database_exists": Path(project.database).is_file(),
+        "output_directory": str(project.output_dir),
+        "default_executor": project.default_executor,
+        "executors": sorted(project.executors),
+        "lab": _lab_summary(settings.lab if settings else None),
+    }
+
+
+def project_open(path: Path, *, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Check a project loads, list it first in recent projects, and summarize it."""
+    from nerd.project import load_project
+
+    project = load_project(Path(path))
+    remember_project(project.root, name=project.name, project_uuid=project.project_uuid,
+                     environ=environ)
+    return dict({"schema_version": "1.0", "status": "opened"}, **project_summary(project))
+
+
+def project_list(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    config = load_user_config(environ=environ)
+    projects = []
+    for item in config.recent_projects:
+        entry = item.to_dict()
+        entry["exists"] = (Path(item.path) / ".nerd" / "project.toml").is_file()
+        projects.append(entry)
+    return {"schema_version": "1.0", "user_config": str(config.path), "projects": projects}
+
+
+# ------------------------------------------------------------------ where / executors
+
+def settings_for(project: Any = None, *, flags: Optional[Mapping[str, Any]] = None,
+                 environ: Optional[Mapping[str, str]] = None) -> Settings:
+    layer = getattr(getattr(project, "settings", None), "project_layer", None)
+    return Settings.load(project=layer, flags=flags, environ=environ)
+
+
+def config_where(key: str, *, project: Any = None, flags: Optional[Mapping[str, Any]] = None,
+                 environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """The resolved value of one dotted key, its source, and what it overrode."""
+    settings = settings_for(project, flags=flags, environ=environ)
+    setting: Setting = settings.where(key)
+    payload = dict({"schema_version": "1.0"}, **setting.to_dict())
+    parts = key.split(".")
+    if parts[0] == "executors" and len(parts) >= 3 and setting.has_placeholder:
+        resolved = settings.executor(parts[1])
+        payload["user"] = resolved.user.to_dict() if resolved.user else None
+        if resolved.user_error is not None:
+            payload["user_error"] = str(resolved.user_error)
+    return payload
+
+
+def executor_show(name: str, *, project: Any = None,
+                  environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    settings = settings_for(project, environ=environ)
+    payload = settings.executor(name).to_dict()
+    payload["user_only_executors"] = settings.user_only_executors()
+    return payload
+
+
+def known_executors(project: Any = None, *,
+                    environ: Optional[Mapping[str, str]] = None) -> Iterable[str]:
+    return settings_for(project, environ=environ).executor_names()
