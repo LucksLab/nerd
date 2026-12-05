@@ -122,7 +122,7 @@ The inputs file keeps a copy of every lab registry entry it uses, so a project i
 | `result_qc` | `result_id, check_name, item` | QC checks: status, observed value, comparator, warn and fail thresholds, message |
 | `mut_count_details` | `result_id` | software_name, software_version, run_args, run_datetime, output_dir |
 | `mut_count_values` | `result_id, valtype, site` | fmod, read_depth, outlier |
-| `timecourse_fits` | `result_id, fit_index` | one fit per round and site (site NULL for a group-level fit): fit_kind, site, valtype, model |
+| `timecourse_fits` | `result_id, fit_index` | one fit per round and site (site NULL for a group-level fit): fit_kind, site, valtype, model, is_best (the round chosen for the site, A3) |
 | `timecourse_params` | `result_id, fit_index, param_name` | tall parameters: param_numeric, param_text, units |
 | `tempgrad_fits` | `result_id, fit_index` | one fit per series in the result: fit_kind, data_source, target_label, site |
 | `tempgrad_params` | `result_id, fit_index, param_name` | tall parameters |
@@ -300,7 +300,7 @@ New input tables with no 0.2 source: `sample_additives`, `nmr_reaction_additives
 | `probe_tc_fit_runs.valtype` | `timecourse_fits.valtype` | |
 | `probe_tc_fit_runs.model` | `timecourse_fits.model` | |
 | `probe_tc_fit_runs.created_at` | `timecourse_fits.created_at` | |
-| `probe_tc_fit_runs.is_best` | dropped | within a result, A4 picks each site's best round with `nerd.db.best_fit`'s rank (constrained > global > free, finite kobs). Across results, the default is the most recent result (`latest()`), which replaces the "newest task" part of the 0.2 rule. |
+| `probe_tc_fit_runs.is_best` | `timecourse_fits.is_best` | set by the timecourse step when it records a result (A3): per site and valtype, the most advanced round with a finite kobs (constrained > global > free, as `nerd.db.best_fit` ranks them), ties going to the later fit. Across results, the default is the most recent result (`latest()`), which replaces the "newest task" part of the 0.2 rule. |
 | `probe_tc_fit_params.id` | dropped | the key is `(result_id, fit_index, param_name)` |
 | `probe_tc_fit_params.fit_run_id` | `timecourse_params.fit_index` | with `result_id` |
 | `probe_tc_fit_params.param_name` | `timecourse_params.param_name` | dictionary domain `probe_tc` is now `timecourse` |
@@ -523,7 +523,7 @@ The 0.2 best-fit triggers (`trg_probe_tc_best_*`) go with `is_best`. The only tr
 6. **Derived samples keep their own table** with `smp_` IDs. A mut_count result on one has `subject_kind = 'derived_sample'`.
 7. **A temperature series has no table.** A tempgrad result's subject is `('series', <key>)`, and its points are its uses. A3 chooses how the key is built; the fixtures use `construct|buffer|probe|range`, for example `4U_wt|pH6.5_A|dms|10-80C`. `probe_tempgrad_groups`, which 0.2 never wrote, is dropped.
 8. **Payload rows are keyed `(result_id, fit_index)`.** One result holds many fits: rounds × sites for timecourse, series for tempgrad, plugin × species for NMR. This mirrors the 0.2 fit-run plus tall-params layout, so A3's port is mechanical.
-9. **`is_best` is dropped.** The within-result round choice moves into the views (A4); across results the default is the most recent.
+9. **`is_best` is dropped.** The within-result round choice moves into the views (A4); across results the default is the most recent. *Revised in A3:* the timecourse step stores the round choice in `timecourse_fits.is_best` when it records a result, so a saved result keeps the choice it was made with (see "Decisions made in A3").
 10. **Failed results are retried in place, and `force=True` versions an unchanged re-run.** Every other status, including pending and running, is a cache hit.
 11. **`latest()` defaults to usable results** (`completed`, `completed_with_warnings`). Ties on `created_at` (same millisecond) fall back to insertion order within the file, because UUIDv7s are random within a millisecond.
 12. **Units are in the NMR column names:** `time_per_read_min`, `total_kinetic_time_s`, `substrate_concentration_m`. The units come from the 0.2 spec reference (`docs/reference/nmr_create.md`) and the demo (60 reads × 10 min = 36000 s).
@@ -533,6 +533,10 @@ The 0.2 best-fit triggers (`trg_probe_tc_best_*`) go with `is_best`. The only tr
 16. **Timestamps** are ISO 8601 UTC with milliseconds and `Z` (`2026-12-05T10:00:00.123Z`), from SQL defaults or `nerd.store.schema.utc_now()`.
 17. **Write opens check ownership.** Only the recorded owner may open a store for writing; anyone may read it.
 18. **The lease identity is host plus pid.** A dead pid on the same host is taken over at once. Defaults are 300 s to stale and a 30 s heartbeat.
+
+## Decisions made in A3
+
+1. **Schema change: `timecourse_fits.is_best`** (`INTEGER NOT NULL DEFAULT 0`, 0 or 1). It is the only schema change in A3. The timecourse step sets it when it records a result: per site and valtype, among the per-site fits with a finite `kobs`, the most advanced round (constrained > global or global_profiled > free), ties going to the later fit. Group-level rows are always 0. Storing it keeps the round a result was made with, also in a saved file, instead of leaving each reader to recompute it (this revises A1 decision 9). Across results the default is the most recent result.
 
 ## Open questions for later tasks
 

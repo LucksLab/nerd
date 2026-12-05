@@ -300,6 +300,9 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "site": ("Nucleotide position; NULL for a group-level (global) fit.", None, None),
         "valtype": ("Value type fitted.", None, None),
         "model": ("Fit model.", None, None),
+        "is_best": ("1 on the round chosen for this site and valtype within the result: the most "
+                    "advanced round (constrained > global > free) with a finite kobs; 0 otherwise "
+                    "and on group-level rows.", None, _BOOL),
         "created_at": _CREATED,
     },
     "timecourse_params": _tall_params("timecourse"),

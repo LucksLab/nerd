@@ -391,6 +391,7 @@ CREATE TABLE timecourse_fits (
     site INTEGER,
     valtype TEXT,
     model TEXT,
+    is_best INTEGER NOT NULL DEFAULT 0 CHECK (is_best IN (0, 1)),
     created_at TEXT NOT NULL DEFAULT %(now)s,
     PRIMARY KEY (result_id, fit_index)
 ) WITHOUT ROWID"""),
