@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from nerd.read import check_references
 from nerd.tasks import service
 from tests.tasks_store_helpers import (
     FakeCluster, import_demo, mut_count_config, new_project, query, results_file, statuses, stub_on_path,
@@ -136,6 +137,9 @@ def test_two_groups_fan_out_into_parallel_local_jobs(tmp_path, monkeypatch):
     owners = {r[0] for r in query(results_file(root), "SELECT DISTINCT task_id FROM results")}
     assert owners == {row["id"] for row in query(results_file(root),
                                                   "SELECT id FROM core_tasks WHERE parent_task_id IS NOT NULL")}
+
+    check = check_references(root)
+    assert check.ok, [issue.message for issue in check.errors]
 
     again = service.submit_task("mut_count", config, project=root, person="ekc", executor="local")
     assert again.status == "completed"  # every unit a cache hit: the batch is done at once

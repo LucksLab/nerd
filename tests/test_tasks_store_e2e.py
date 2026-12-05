@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from nerd.read import check_references
 from nerd.tasks import service
 from tests.tasks_store_helpers import (
     MELTED, import_demo, mut_count_config, new_project, query, results_file, statuses, stub_on_path, write_config,
@@ -83,6 +84,9 @@ def test_probing_chain_from_the_demo_sheet(demo):
     orphans = query(results_file(root), "SELECT COUNT(*) FROM results WHERE task_id NOT IN "
                                         "(SELECT id FROM core_tasks)")
     assert orphans[0][0] == 0
+    # The read layer agrees: every use, subject and task a result names resolves in some file.
+    check = check_references(root)
+    assert check.ok, [issue.message for issue in check.errors]
 
 
 def test_nmr_degradation_fit_and_its_arrhenius(demo):
