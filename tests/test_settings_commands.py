@@ -257,6 +257,13 @@ def test_config_where_reports_value_source_and_user(cli_runner, lab, tmp_path, m
     assert missing.exit_code == 1 and "Did you mean 'account'" in missing.output
 
 
+def test_config_where_prints_booleans_as_the_files_spell_them(cli_runner, lab):
+    with (lab / "lab.toml").open("a") as handle:
+        handle.write('\n[defaults.mut_count.params]\ndms_mode = true\n')
+    human = ok(run(cli_runner, "config", "where", "defaults.mut_count.params.dms_mode")).output
+    assert "defaults.mut_count.params.dms_mode = true" in human
+
+
 def test_executor_show_lists_every_field_with_its_source(cli_runner, lab, tmp_path, monkeypatch, settings_home):
     _quest_project(cli_runner, lab, tmp_path, monkeypatch)
     with settings_home.open("a") as handle:

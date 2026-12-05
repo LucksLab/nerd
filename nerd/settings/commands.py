@@ -60,7 +60,8 @@ def _emit(payload: Dict[str, Any], json_output: bool, human: Callable[[Dict[str,
 def _show(value: Any) -> str:
     if value is None:
         return "-"
-    if isinstance(value, (dict, list)):
+    # Booleans as the files spell them (true, not Python's True).
+    if isinstance(value, (dict, list, bool)):
         return json.dumps(value, ensure_ascii=False)
     return str(value)
 
