@@ -25,6 +25,31 @@ SAMPLE_COLUMNS: List[str] = [
     "probe_concentration", "RT", "treated", "buffer", "construct", "done_by",
 ]
 
+# Optional columns, read by the 0.3 inputs import (nerd.inputs) and ignored
+# by `nerd run create`:
+#   additives  each additive and its concentration, e.g. ZTP:1mM;MgCl2:10mM
+#   varies     the condition the row's reaction group varies: time,
+#              temperature, probe_concentration or additive:<name>
+# They are kept out of SAMPLE_COLUMNS so a sheet that does not use them
+# reads, exports and shows exactly as before; columns_for() adds them only
+# when a row has a value.
+OPTIONAL_COLUMNS: List[str] = ["additives", "varies"]
+ALL_COLUMNS: List[str] = SAMPLE_COLUMNS + OPTIONAL_COLUMNS
+# Other headers a sheet may use for the optional columns (lower case).
+OPTIONAL_ALIASES: Dict[str, str] = {
+    "additives": "additives", "additive": "additives",
+    "varies": "varies", "group_varies": "varies",
+}
+
+
+def columns_for(rows: Iterable["Row"]) -> List[str]:
+    """SAMPLE_COLUMNS, then each optional column some row has a value in."""
+    rows = list(rows)
+    extra = [column for column in OPTIONAL_COLUMNS
+             if any(str(row.values.get(column) or "").strip() for row in rows)]
+    return SAMPLE_COLUMNS + extra
+
+
 # Columns create.py refuses to ingest when empty. Note sequencing_run_name
 # is NOT among them -- it is empty in all 1131 rows of the demo sheet -- and
 # neither is fq_source, which create defaults to "local" when blank.
@@ -85,10 +110,11 @@ class Row:
         return True
 
     def to_dict(self) -> Dict[str, Any]:
+        columns = columns_for([self])
         return {
             "uid": self.uid,
-            "values": {c: self.values.get(c, "") for c in SAMPLE_COLUMNS},
-            "origins": {c: self.origins.get(c, EMPTY) for c in SAMPLE_COLUMNS},
+            "values": {c: self.values.get(c, "") for c in columns},
+            "origins": {c: self.origins.get(c, EMPTY) for c in columns},
             "context": dict(self.context),
             "unmatched": self.unmatched,
         }
@@ -129,7 +155,7 @@ class Sheet:
             row.values[column] = ""
             row.origins[column] = EMPTY
         for column, value in (values or {}).items():
-            if column in SAMPLE_COLUMNS:
+            if column in ALL_COLUMNS:
                 row.set(column, value, origin, force=True)
         self.rows.append(row)
         return row

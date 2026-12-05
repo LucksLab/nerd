@@ -9,7 +9,8 @@ The same steps the web UI's create flow takes, without its session:
 3. set constant columns (``batch_fill``, from ``--set col=val``);
 4. derive reaction groups and, with a ladder, reaction times from the
    timepoint index (``GroupSet.derive``/``apply``);
-5. write the CSV with ``SAMPLE_COLUMNS``. A local ``fq_dir`` is written
+5. write the CSV with ``SAMPLE_COLUMNS`` (plus ``additives`` or ``varies``
+   when ``--set`` fills them). A local ``fq_dir`` is written
    relative to the output CSV, because that is what it resolves against.
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ from nerd.fastq_sources import (
 from nerd.sheetbuilder import fillers
 from nerd.sheetbuilder.export import _write_csv
 from nerd.sheetbuilder.groups import GroupSet, parse_ladder_text
-from nerd.sheetbuilder.model import SAMPLE_COLUMNS, Sheet
+from nerd.sheetbuilder.model import ALL_COLUMNS, Sheet, columns_for
 from nerd.sheetbuilder.pattern import TokenRegistry, compile_pattern, parse_name
 from nerd.sheetbuilder.pattern.compile import PatternError
 
@@ -64,7 +65,7 @@ def parse_sets(items: Sequence[str]) -> List[Tuple[str, str]]:
         if column is None:
             raise InferError(
                 "--set: unknown column %r. Sample columns: %s."
-                % (key.strip(), ", ".join(SAMPLE_COLUMNS))
+                % (key.strip(), ", ".join(ALL_COLUMNS))
             )
         parsed.append((column, value.strip()))
     return parsed
@@ -171,8 +172,9 @@ def infer_sheet(
     applied = groups.apply(sheet, write_times=bool(points))
 
     if write:
-        rows = [{column: row.get(column) for column in SAMPLE_COLUMNS} for row in sheet.rows]
-        _write_csv(output_path, SAMPLE_COLUMNS, rows)
+        columns = columns_for(sheet.rows)
+        rows = [{column: row.get(column) for column in columns} for row in sheet.rows]
+        _write_csv(output_path, columns, rows)
 
     return {
         "schema_version": "1.0",

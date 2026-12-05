@@ -59,6 +59,7 @@ def validate(
     executors: Optional[Dict[str, Any]] = None,
     sheet_path: Optional[str] = None,
     reference_severity: Optional[str] = ERROR,
+    optional_severity: str = ERROR,
 ) -> Dict[str, Any]:
     """Check a sheet the way create.py would, collecting every issue.
 
@@ -70,6 +71,10 @@ def validate(
     ``reference_severity`` is the severity of a construct, buffer or
     sequencing run that the catalog cannot resolve (``None`` skips the
     check), for callers that know another config may create it first.
+
+    ``optional_severity`` is the severity of a malformed ``additives`` or
+    ``varies`` cell: an error for the inputs import, which reads them, and
+    a warning for ``nerd run create``, which ignores them.
     """
     issues: List[Issue] = []
 
@@ -101,6 +106,10 @@ def validate(
                     "%s must be numeric, got %r." % (column, value),
                     row_uid=row.uid, column=column, value=value,
                 ))
+
+    # --- optional columns: additives and varies (syntax only; the inputs
+    # import resolves additive names and checks each group's conditions) ---
+    issues.extend(_optional_column_issues(sheet, optional_severity))
 
     # --- duplicate sample_name ---
     seen: Dict[str, int] = {}
@@ -199,6 +208,42 @@ def validate(
             ))
 
     return _summarize(issues)
+
+
+def _optional_column_issues(sheet: Sheet, severity: str) -> List[Issue]:
+    """Malformed additives or varies cells, and groups whose rows disagree on varies."""
+    from nerd.inputs.conditions import parse_additives, parse_varies
+
+    issues: List[Issue] = []
+    varies_by_group: Dict[str, Dict[str, int]] = {}
+    for row in sheet.rows:
+        additives = _text(row.get("additives"))
+        if additives:
+            try:
+                parse_additives(additives)
+            except ValueError as exc:
+                issues.append(Issue(severity, "bad_additives", str(exc), row_uid=row.uid,
+                                    column="additives", value=additives))
+        varies = _text(row.get("varies"))
+        if not varies:
+            continue
+        try:
+            value = parse_varies(varies)
+        except ValueError as exc:
+            issues.append(Issue(severity, "bad_varies", str(exc), row_uid=row.uid, column="varies",
+                                value=varies))
+            continue
+        for label in _text(row.get("reaction_group")).split(";"):
+            if label.strip():
+                varies_by_group.setdefault(label.strip(), {}).setdefault(value.lower(), row.uid)
+    for label, values in varies_by_group.items():
+        if len(values) > 1:
+            issues.append(Issue(
+                severity, "varies_conflict",
+                "Reaction group %r has rows with different varies: %s." % (label, ", ".join(sorted(values))),
+                row_uid=sorted(values.values())[-1], column="varies", value=label,
+            ))
+    return issues
 
 
 def _summarize(issues: List[Issue]) -> Dict[str, Any]:

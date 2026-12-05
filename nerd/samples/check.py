@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 from nerd.sheetbuilder.catalog import EntityCatalog
-from nerd.sheetbuilder.model import EMPTY, MANUAL, SAMPLE_COLUMNS, Row, Sheet
+from nerd.sheetbuilder.model import (
+    EMPTY, MANUAL, OPTIONAL_ALIASES, OPTIONAL_COLUMNS, SAMPLE_COLUMNS, Row, Sheet,
+)
 from nerd.sheetbuilder.validate import ERROR, WARNING, validate
 from nerd.utils.logging import get_logger
 
@@ -39,6 +41,10 @@ def sheet_column(header: str) -> Optional[str]:
         return None
     if key in SAMPLE_COLUMNS:
         return key
+    # additives and varies are read only by the 0.3 inputs import; create's
+    # header map does not know them.
+    if key.lower() in OPTIONAL_ALIASES:
+        return OPTIONAL_ALIASES[key.lower()]
     aliases = _samples_header_map()
     canonical = aliases.get(key.lower(), aliases.get(key))
     if canonical is None:
@@ -65,8 +71,11 @@ def load_sheet(path: Union[str, Path]) -> Tuple[Sheet, Dict[str, Any]]:
             continue
         mapping.setdefault(name, column)
     rows: List[Row] = []
+    # Optional columns join a row only when the sheet has them, so a sheet
+    # without them loads exactly as before.
+    columns = SAMPLE_COLUMNS + [c for c in OPTIONAL_COLUMNS if c in mapping.values()]
     for line, raw in raw_rows:
-        values = {column: "" for column in SAMPLE_COLUMNS}
+        values = {column: "" for column in columns}
         for key, value in raw.items():
             if key is None:
                 continue
@@ -80,7 +89,7 @@ def load_sheet(path: Union[str, Path]) -> Tuple[Sheet, Dict[str, Any]]:
             continue
         if not values["fq_source"]:
             values["fq_source"] = "local"
-        origins = {column: (MANUAL if values[column] else EMPTY) for column in SAMPLE_COLUMNS}
+        origins = {column: (MANUAL if values[column] else EMPTY) for column in columns}
         rows.append(Row(uid=line, values=values, origins=origins))
     present = sorted(set(mapping.values()))
     return Sheet(rows=rows), {"header": header, "columns": present, "unknown_columns": unknown}
@@ -144,12 +153,13 @@ def check_sheet(
     executors: Optional[Mapping[str, Any]] = None,
     check_files: bool = True,
     reference_severity: Optional[str] = ERROR,
+    optional_severity: str = ERROR,
 ) -> Dict[str, Any]:
     """Check one samples sheet; return the ``validate`` report plus context.
 
     With no catalog the construct/buffer/sequencing-run references cannot be
     checked; that is reported as a single warning instead of one error per
-    value.
+    value. ``optional_severity`` is passed to ``validate``.
     """
     sheet_path = Path(path).expanduser().resolve()
     sheet, info = load_sheet(sheet_path)
@@ -158,6 +168,7 @@ def check_sheet(
         sheet, catalog or EntityCatalog(), check_files=check_files,
         executors=dict(executors or {}), sheet_path=str(sheet_path),
         reference_severity=reference_severity if catalog is not None else None,
+        optional_severity=optional_severity,
     )
     extra: List[Dict[str, Any]] = []
     if catalog is None and reference_severity is not None:
@@ -173,6 +184,15 @@ def check_sheet(
             "message": "Column %r is not a create sample column and will be ignored." % name,
             "row_uid": None, "column": name, "value": None,
         })
+    # Before 0.3 these were unknown columns; say plainly that `nerd run
+    # create` still ignores them, so nobody expects it to store additives.
+    for name in OPTIONAL_COLUMNS:
+        if name in info["columns"]:
+            extra.append({
+                "severity": WARNING, "code": "inputs_only_column",
+                "message": "Column %r is read by the 0.3 inputs import; `nerd run create` ignores it." % name,
+                "row_uid": None, "column": name, "value": None,
+            })
     if extra:
         report["issues"] = report["issues"] + extra
         report["warning_count"] += len(extra)
@@ -269,8 +289,10 @@ def check_config_sheets(cfg: Mapping[str, Any], workflow: str) -> None:
         value = block.get(key)
         if not isinstance(value, str) or not Path(value).is_file():
             continue
+        # `nerd run create` ignores additives and varies, so a bad cell there
+        # does not stop it.
         report = check_sheet(value, catalog=catalog, executors=cfg.get("executors") or {},
-                             reference_severity=WARNING)
+                             reference_severity=WARNING, optional_severity=WARNING)
         name = Path(value).name
         problems = [i for i in report["issues"] if i["severity"] == ERROR]
         if report["error_count"]:

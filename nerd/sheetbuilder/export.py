@@ -23,7 +23,7 @@ from nerd.db.api import generate_nt_rows_default
 from nerd.project import ProjectConfig
 
 from .catalog import EntityCatalog
-from .model import SAMPLE_COLUMNS, SAMPLES_SHEET, Sheet
+from .model import SAMPLES_SHEET, Sheet, columns_for
 
 HYBRID = "hybrid"
 CSV_ONLY = "csv"
@@ -134,10 +134,12 @@ def export(
     buffers = [dict(r) for r in catalog.staged.get("buffer", [])]
     seqruns = [dict(r) for r in catalog.staged.get("sequencing_run", [])]
 
-    rows = [{c: row.get(c) for c in SAMPLE_COLUMNS} for row in sheet.rows]
+    # The optional additives and varies columns are written only when a row uses them.
+    columns = columns_for(sheet.rows)
+    rows = [{c: row.get(c) for c in columns} for row in sheet.rows]
 
     samples_csv = project / SAMPLES_SHEET
-    _write_csv(samples_csv, SAMPLE_COLUMNS, rows)
+    _write_csv(samples_csv, columns, rows)
     written.append(str(samples_csv))
 
     # Phase 4 owns output/executor defaults in project.toml. Omitting them

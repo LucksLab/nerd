@@ -18,7 +18,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from .model import BATCH, FASTQ, MANUAL, PATTERN, SAMPLE_COLUMNS, Row, Sheet
+from .model import ALL_COLUMNS, BATCH, FASTQ, MANUAL, PATTERN, SAMPLE_COLUMNS, Row, Sheet
 from .pattern import CompiledPattern, TokenRegistry, compile_pattern, parse_name
 
 FASTQ_SUFFIXES = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
@@ -237,7 +237,7 @@ def batch_fill(
     in real sheets have only a handful of distinct values across
     thousands of rows.
     """
-    if column not in SAMPLE_COLUMNS:
+    if column not in ALL_COLUMNS:
         raise ValueError("Unknown column: %s" % column)
     targets = set(uids) if uids is not None else None
     written = 0
