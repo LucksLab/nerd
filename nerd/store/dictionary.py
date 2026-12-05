@@ -94,9 +94,9 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
     # --- registry copies ---
     "constructs": {
         "id": ("Construct ID: con_ + hash of the normalized sequence.", None, None),
-        "family": ("Construct family.", None, None),
+        "family": ("Construct family, or NULL when the registry entry gives none.", None, None),
         "name": ("Construct name.", None, None),
-        "version": ("Construct version.", None, None),
+        "version": ("Construct version, or NULL when the registry entry gives none.", None, None),
         "sequence": ("Sequence as entered (case marks primer flanks).", None, None),
         "disp_name": ("Display name.", None, None),
         "added_by": _ADDED_BY,
@@ -151,11 +151,12 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "created_at": _CREATED,
     },
     "samples": {
-        "id": ("Sample ID (UUIDv7). One probing reaction and its FASTQ pair.", None, None),
+        "id": ("Sample ID (UUIDv7). One probing reaction and its FASTQ pair; unique per sequencing run "
+               "and sample_name.", None, None),
         "sample_name": ("Sample name.", None, None),
         "sequencing_run_id": ("sequencing_runs.id.", None, None),
-        "fq_source": ("Where the FASTQ files live: 'local' or an executor profile name.", None, None),
-        "fq_dir": ("Directory holding the FASTQ files.", None, None),
+        "fq_source": ("Where the FASTQ files live: 'local', 'remote_hpc:<executor>' or 'sra'.", None, None),
+        "fq_dir": ("Directory holding the FASTQ files: absolute for local, as written for remote.", None, None),
         "r1_file": ("Read-1 FASTQ file name.", None, None),
         "r2_file": ("Read-2 FASTQ file name.", None, None),
         "construct_id": ("constructs.id.", None, None),
@@ -190,14 +191,14 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
             "probe_concentration, or additive:<additives.id>.", None,
             list(schema.VARIES) + [schema.VARIES_ADDITIVE_PREFIX + "<additive id>"],
         ),
-        "construct_id": ("constructs.id shared by every member, else NULL.", None, None),
-        "buffer_id": ("buffers.id shared by every member, else NULL.", None, None),
-        "probe_id": ("probes.id shared by every member, else NULL.", None, None),
+        "construct_id": ("constructs.id every member shares (it never varies within a group).", None, None),
+        "buffer_id": ("buffers.id every member shares (it never varies within a group).", None, None),
+        "probe_id": ("probes.id shared by every treated member (untreated controls may differ).", None, None),
         "temperature_c": ("Reaction temperature shared by every member; NULL when it varies.", CELSIUS, None),
         "probe_concentration_m": (
             "Probe concentration shared by every treated member; NULL when it varies.", MOLAR, None),
         "reaction_time_s": ("Reaction time shared by every treated member; NULL when it varies.", SECONDS, None),
-        "rt_protocol": ("Reverse-transcription protocol shared by every member, else NULL.", None, None),
+        "rt_protocol": ("Reverse-transcription protocol every member shares.", None, None),
         "created_at": _CREATED,
     },
     "reaction_group_members": {

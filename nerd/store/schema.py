@@ -150,9 +150,9 @@ CREATE TABLE meta_param_dictionary (
     ("constructs", REGISTRY, """
 CREATE TABLE constructs (
     id TEXT PRIMARY KEY %(construct)s,
-    family TEXT NOT NULL,
+    family TEXT,
     name TEXT NOT NULL,
-    version TEXT NOT NULL,
+    version TEXT,
     sequence TEXT NOT NULL,
     disp_name TEXT NOT NULL,
     added_by TEXT
@@ -237,7 +237,7 @@ CREATE TABLE samples (
     rt_protocol TEXT NOT NULL,
     done_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT %(now)s,
-    UNIQUE (sequencing_run_id, sample_name, fq_source, fq_dir)
+    UNIQUE (sequencing_run_id, sample_name)
 )"""),
     ("sample_additives", INPUTS, """
 CREATE TABLE sample_additives (
