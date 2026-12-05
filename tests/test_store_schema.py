@@ -1,11 +1,14 @@
 """The 0.3 store schema: one DDL for every role, global IDs, dictionaries."""
 
+import re
 import sqlite3
 import uuid
+from pathlib import Path
 
 import pytest
 
 from nerd import ids
+from nerd.db import api as db_api
 from nerd.db import dictionary as old_dictionary
 from nerd.store import dictionary, open_store, read_meta, schema
 
@@ -181,3 +184,62 @@ def test_utc_now_matches_the_sql_default(tmp_path):
     sql_now = conn.execute("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')").fetchone()[0]
     assert len(schema.utc_now()) == len(sql_now) == len("2026-12-05T10:00:00.123Z")
     conn.close()
+
+
+# --- docs/design/store-schema.md stays complete ----------------------------------
+
+DESIGN_DOC = Path(__file__).resolve().parents[1] / "docs" / "design" / "store-schema.md"
+
+
+def _doc_section(heading):
+    text = DESIGN_DOC.read_text(encoding="utf-8")
+    start = text.index("\n## %s\n" % heading)
+    end = text.find("\n## ", start + 1)
+    return text[start:end if end != -1 else len(text)]
+
+
+def _mapping_rows():
+    rows = []
+    for line in _doc_section("Mapping from the 0.2 schema").splitlines():
+        match = re.match(r"^\| `(\w+)\.(\w+)` \| (.+?) \|", line)
+        if match:
+            rows.append((match.group(1), match.group(2), match.group(3)))
+    return rows
+
+
+def test_design_doc_maps_every_0_2_column(tmp_path):
+    conn = db_api.connect(tmp_path / "old.sqlite")
+    db_api.init_schema(conn)
+    old = {
+        (table, row[1])
+        for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
+                                     "AND name NOT LIKE 'sqlite_%'").fetchall()
+        for row in conn.execute("PRAGMA table_info(%s)" % table)
+    }
+    conn.close()
+    mapped = {(table, column) for table, column, _ in _mapping_rows()}
+    assert old - mapped == set(), "0.2 columns missing from the mapping"
+    assert mapped - old == set(), "mapping names columns 0.2 does not have"
+
+
+def test_design_doc_mapping_targets_exist(tmp_path):
+    conn = _create(tmp_path, "saved")
+    new = {(t, row[1]) for t in schema.TABLE_NAMES for row in conn.execute("PRAGMA table_info(%s)" % t)}
+    conn.close()
+    for table, column, home in _mapping_rows():
+        if home.strip() == "dropped":
+            continue
+        target = re.fullmatch(r"`(\w+)\.(\w+)`", home.strip())
+        assert target, "%s.%s: home must be `table.column` or dropped, not %r" % (table, column, home)
+        assert target.groups() in new, "%s.%s maps to missing %s" % (table, column, home)
+
+
+def test_design_doc_lists_every_store_table_by_role():
+    section = _doc_section("Tables by role")
+    listed = set(re.findall(r"^\| `(\w+)` \|", section, re.M))
+    assert listed == set(schema.TABLE_NAMES)
+
+
+def test_design_doc_has_no_yaml_blocks():
+    # tests/test_generated_docs.py validates ```yaml blocks as workflow configs.
+    assert "```yaml" not in DESIGN_DOC.read_text(encoding="utf-8")
