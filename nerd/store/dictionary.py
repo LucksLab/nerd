@@ -173,7 +173,8 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "treated": ("1 for probe-treated, 0 for untreated control.", None, _BOOL),
         "replicate": ("Replicate number.", None, None),
         "rt_protocol": ("Reverse-transcription protocol.", None, None),
-        "done_by": ("Person who ran the reaction.", None, None),
+        "done_by": ("Person who ran the reaction, as written; a people row exists when it names a NetID, "
+                    "people.id or a registry name.", None, None),
         "created_at": _CREATED,
     },
     "sample_additives": _additive_link("samples", "sample_id"),

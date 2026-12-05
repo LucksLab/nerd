@@ -16,7 +16,8 @@ probes), sequencing runs, samples, reaction groups and NMR reactions. It
 
 Local paths are stored relative to the project root (``project:...``, see
 :mod:`nerd.inputs.paths`), so the project works from every labmate's copy
-of the synced folder.
+of the synced folder. The store gets a ``people`` row for the owner and for
+everyone its rows name who resolves to a NetID.
 
 Importing the same rows again is a no-op. A sample is the same sample when
 its sequencing run and name match; one whose values changed is an issue,
@@ -140,6 +141,53 @@ class _NmrRow:
 
 
 @dataclass
+class _Person:
+    id: str
+    name: Optional[str]
+    status: str = "new"
+
+    @property
+    def netid(self) -> str:
+        return self.id[len("ppl_"):]
+
+
+class _People:
+    """Whom a ``done_by`` or ``added_by`` can name: the owner, the lab's
+    person entries and the project's people rows, by NetID, ID or name
+    (case-insensitive). A name two people share resolves to nobody."""
+
+    def __init__(self, owner_id: str, owner_name: Optional[str], lab: Sequence[Mapping[str, Any]]):
+        self.owner_id = owner_id
+        self.names: Dict[str, Optional[str]] = {}
+        self._index: Dict[str, Optional[str]] = {}
+        # The lab's name for a person wins over the user config's.
+        for person in lab:
+            self.add(person["id"], person.get("name"))
+        self.add(owner_id, owner_name)
+
+    def add(self, person_id: str, name: Optional[str]) -> None:
+        if name and not self.names.get(person_id):
+            self.names[person_id] = name
+        self.names.setdefault(person_id, None)
+        for key in (person_id, person_id[len("ppl_"):], name):
+            if not key:
+                continue
+            key = str(key).strip().lower()
+            if self._index.get(key, person_id) != person_id:
+                self._index[key] = None  # two people answer to it
+            else:
+                self._index.setdefault(key, person_id)
+
+    def lookup(self, text: Optional[str]) -> Optional[str]:
+        value = str(text or "").strip()
+        if not value:
+            return None
+        if ids.is_id(value, "person"):
+            return value
+        return self._index.get(value.lower())
+
+
+@dataclass
 class _Plan:
     issues: Issues
     registry: Dict[Tuple[str, str], reg.Resolved] = field(default_factory=dict)
@@ -149,6 +197,7 @@ class _Plan:
     memberships: List[Tuple[str, str]] = field(default_factory=list)
     memberships_existing: int = 0
     nmr: List[_NmrRow] = field(default_factory=list)
+    people: List[_Person] = field(default_factory=list)
 
 
 @dataclass
@@ -230,7 +279,9 @@ def create_inputs(
     _store_paths(read, root, issues)
     lab_config = _lab(lab, issues)
     report.lab = str(lab_config.root) if lab_config is not None else None
-    lab_list = reg.lab_entries(lab_config.root if lab_config is not None else None, issues)
+    lab_root = lab_config.root if lab_config is not None else None
+    lab_list = reg.lab_entries(lab_root, issues)
+    people = _People(owner_id, _owner_name(owner_id), reg.lab_people(lab_root, issues))
     if lab_config is None and read.definitions:
         issues.warning("no_lab", "No lab is joined, so the %d registry entr%s defined here %s kept in "
                        "this project only." % (len(read.definitions), "y" if len(read.definitions) == 1 else "ies",
@@ -239,7 +290,7 @@ def create_inputs(
 
     conn = _open_read_only(store, owner_id)
     try:
-        plan = _plan(conn, read, lab_list, lab_config is not None, owner_id)
+        plan = _plan(conn, read, lab_list, lab_config is not None, people)
     finally:
         if conn is not None:
             conn.close()
@@ -271,7 +322,7 @@ def create_inputs(
             with transaction(conn):
                 # Plan again inside the transaction: the store may have changed
                 # since the read-only pass, and this plan is the one written.
-                final = _plan(conn, read, lab_list, lab_config is not None, owner_id)
+                final = _plan(conn, read, lab_list, lab_config is not None, people)
                 if final.issues.has_errors:
                     conn.rollback()
                     issues.extend(i for i in final.issues.items if i.is_error)
@@ -363,6 +414,19 @@ def _store_paths(read: _Read, root: Path, issues: Issues) -> None:
             trace.path = stored(trace.path, reaction.where, "trace_files.%s" % trace.role)
 
 
+def _owner_name(owner_id: str) -> Optional[str]:
+    """The owner's name from the user config, when the config is the owner's."""
+    try:
+        config = load_user_config()
+    except SettingsError:
+        return None
+    try:
+        mine = bool(config.netid) and schema.person_id(config.netid) == owner_id
+    except ids.IdError:
+        return None
+    return config.name if mine and config.name else None
+
+
 def _lab(lab: LabArg, issues: Issues):
     """The lab to resolve against, or None (with a warning when a joined lab is missing)."""
     if lab is False:
@@ -397,7 +461,7 @@ def _open_read_only(store: Path, owner_id: str) -> Optional[sqlite3.Connection]:
 # ------------------------------------------------------------------ planning
 
 def _plan(conn: Optional[sqlite3.Connection], read: _Read, lab_list: Sequence[reg.Entry],
-          lab_joined: bool, owner_id: str) -> _Plan:
+          lab_joined: bool, people: _People) -> _Plan:
     issues = Issues()
     plan = _Plan(issues)
     view = reg.RegistryView(definitions=read.definitions, store=reg.store_entries(conn), lab=lab_list,
@@ -494,7 +558,32 @@ def _plan(conn: Optional[sqlite3.Connection], read: _Read, lab_list: Sequence[re
                              if row is None or row.rejected for label in sample.groups)
     _plan_groups(conn, plan, read.groups, declared, unresolved_labels, names)
     _plan_nmr(conn, nmr_rows, plan, names)
+    _plan_people(conn, plan, people)
     return plan
+
+
+def _plan_people(conn, plan: _Plan, people: _People) -> None:
+    """A people row for the owner and for every added_by and done_by that resolves to a NetID."""
+    stored: Dict[str, Optional[str]] = {}
+    if conn is not None:
+        stored = {row["id"]: row["name"] for row in conn.execute("SELECT id, name FROM people")}
+    for person, name in stored.items():
+        people.add(person, name)
+    wanted: List[str] = [people.owner_id]
+    for resolved in plan.registry.values():
+        person = reg.added_by_id(resolved.entry, people.owner_id)
+        if person is not None:
+            wanted.append(person)
+    for row in plan.samples:
+        person = people.lookup(row.source.done_by)
+        if person is not None:
+            wanted.append(person)
+    for person in dict.fromkeys(wanted):
+        if person in stored:
+            # Never changed once written, like every other row of the store.
+            plan.people.append(_Person(person, stored[person], "unchanged"))
+        else:
+            plan.people.append(_Person(person, people.names.get(person), "new"))
 
 
 def _plan_runs(conn, runs: Sequence[normalize.SequencingRun], plan: _Plan) -> Dict[str, str]:
@@ -839,10 +928,13 @@ def _has_changes(plan: _Plan) -> bool:
         or any(row.status == "new" for row in plan.samples)
         or any(status == "new" for _, _, status, _ in plan.groups)
         or plan.memberships
-        or any(row.status == "new" or row.new_traces for row in plan.nmr))
+        or any(row.status == "new" or row.new_traces for row in plan.nmr)
+        or any(person.status == "new" for person in plan.people))
 
 
 def _write(conn: sqlite3.Connection, plan: _Plan, owner_id: str) -> None:
+    conn.executemany("INSERT INTO people (id, netid, name) VALUES (?, ?, ?)",
+                     [(p.id, p.netid, p.name) for p in plan.people if p.status == "new"])
     for resolved in plan.registry.values():
         if not resolved.in_store:
             reg.write_copy(conn, resolved.entry, owner_id)
@@ -938,7 +1030,9 @@ def _fill(report: InputsReport, plan: _Plan, issues: Issues) -> None:
         "reaction_group_members": {"new": len(plan.memberships), "unchanged": plan.memberships_existing},
         "nmr_reactions": _count(row.status for row in plan.nmr),
         "nmr_trace_files": {"new": sum(len(row.new_traces) for row in plan.nmr)},
+        "people": _count(person.status for person in plan.people),
     }
+    report.people = [{"id": p.id, "netid": p.netid, "name": p.name, "status": p.status} for p in plan.people]
 
 
 __all__ = ["create_inputs", "inputs_store_path", "SECTIONS", "INPUTS_STORE"]

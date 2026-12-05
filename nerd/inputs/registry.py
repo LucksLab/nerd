@@ -397,6 +397,37 @@ def lab_entries(lab_root: Optional[Path], issues: Issues) -> List[Entry]:
     return found
 
 
+def lab_people(lab_root: Optional[Path], issues: Issues) -> List[Dict[str, Optional[str]]]:
+    """The lab's person entries as ``{"id", "name"}`` (IDs are ``ppl_<netid>``)."""
+    if lab_root is None:
+        return []
+    from nerd.settings import registry as lab_registry
+
+    found = []
+    for raw in lab_registry.list_entries(Path(lab_root), "person"):
+        if raw.get("error") or not raw.get("netid"):
+            issues.warning("registry_unreadable", "Lab registry entry %s could not be read, so nobody "
+                           "can be resolved to it: %s" % (raw.get("path"), raw.get("error") or "it has no netid"),
+                           kind="person", name=raw.get("id"), hint="Fix or remove the file by hand.")
+            continue
+        try:
+            person = schema.person_id(str(raw["netid"]))
+        except ids.IdError:
+            continue
+        found.append({"id": person, "name": str(raw["name"]).strip() if _present(raw.get("name")) else None})
+    return found
+
+
+def added_by_id(entry: Entry, owner_id: str) -> Optional[str]:
+    """The people ID a project copy records as having added ``entry``."""
+    if entry.added_by:
+        try:
+            return schema.person_id(entry.added_by)
+        except ids.IdError:
+            return None
+    return owner_id if entry.source == "import" else None
+
+
 def store_entries(conn: Optional[sqlite3.Connection]) -> List[Entry]:
     """The registry copies already in an inputs store, in the lab's YAML form."""
     if conn is None:
@@ -611,8 +642,7 @@ def lab_entry(entry: Entry) -> Dict[str, Any]:
 def write_copy(conn: sqlite3.Connection, entry: Entry, owner_id: str) -> None:
     """Insert one registry entry (and its nucleotides or components) into a store."""
     content = entry.content
-    added_by = schema.person_id(entry.added_by) if entry.added_by else (
-        owner_id if entry.source == "import" else None)
+    added_by = added_by_id(entry, owner_id)
     if entry.kind == "construct":
         conn.execute(
             "INSERT INTO constructs (id, family, name, version, sequence, disp_name, added_by) "

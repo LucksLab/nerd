@@ -154,6 +154,7 @@ class InputsReport:
     samples: List[Dict[str, Any]] = field(default_factory=list)
     reaction_groups: List[Dict[str, Any]] = field(default_factory=list)
     nmr_reactions: List[Dict[str, Any]] = field(default_factory=list)
+    people: List[Dict[str, Any]] = field(default_factory=list)
 
     @property
     def errors(self) -> List[Issue]:
@@ -184,6 +185,7 @@ class InputsReport:
             "samples": self.samples,
             "reaction_groups": self.reaction_groups,
             "nmr_reactions": self.nmr_reactions,
+            "people": self.people,
             "issues": [issue.to_dict() for issue in self.issues],
         }
 
