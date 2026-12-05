@@ -124,7 +124,7 @@ The inputs file keeps a copy of every lab registry entry it uses, so a project i
 | `mut_count_values` | `result_id, valtype, site` | fmod, read_depth, outlier |
 | `timecourse_fits` | `result_id, fit_index` | one fit per round and site (site NULL for a group-level fit): fit_kind, site, valtype, model, is_best (the round chosen for the site, A3) |
 | `timecourse_params` | `result_id, fit_index, param_name` | tall parameters: param_numeric, param_text, units |
-| `tempgrad_fits` | `result_id, fit_index` | one fit per series in the result: fit_kind, data_source, target_label, site |
+| `tempgrad_fits` | `result_id, fit_index` | per view and site of the series: its assembled points (fit_kind `data`), then each engine fit (fit_kind `arrhenius` or `two_state_melt`); data_source (the view), target_label, site |
 | `tempgrad_params` | `result_id, fit_index, param_name` | tall parameters |
 | `nmr_fits` | `result_id, fit_index` | one fit per plugin and species: plugin, model, species, params_json, status, message, started_at, finished_at |
 | `nmr_params` | `result_id, fit_index, param_name` | tall parameters |
@@ -179,6 +179,7 @@ A task lives in the file of the person who ran it; the owner's `create` tasks ar
 | `''` | the subject itself (a mut_count result uses its sample; an nmr_kinetic_fit result its reaction) |
 | `counts` | a mut_count result a timecourse result fits |
 | `point:<T> C` | a temperature point of a tempgrad series, such as `point:37 C` |
+| `background:<T> C` | an untreated control subtracted from an endpoint tempgrad series (A3) |
 | `excluded` | a sample left out on purpose (replaces `drop`) |
 
 ## Mapping from the 0.2 schema
@@ -314,13 +315,13 @@ New input tables with no 0.2 source: `sample_additives`, `nmr_reaction_additives
 | 0.2 column | 0.3 home | Notes |
 |---|---|---|
 | `tempgrad_fit_runs.id` | `tempgrad_fits.result_id` | with `fit_index`; one tempgrad result per temperature series, one fit per series label (and site) inside it |
-| `tempgrad_fit_runs.fit_kind` | `tempgrad_fits.fit_kind` | `arrhenius` or `two_state_melt` |
+| `tempgrad_fit_runs.fit_kind` | `tempgrad_fits.fit_kind` | `arrhenius` or `two_state_melt`; new in A3, `data` rows hold the assembled points (`meta:points`) whether or not a fit ran |
 | `tempgrad_fit_runs.task_id` | `results.task_id` | |
 | `tempgrad_fit_runs.scope_kind` | `results.subject_kind` | `series` |
 | `tempgrad_fit_runs.scope_id` | `results.subject_id` | the series key |
-| `tempgrad_fit_runs.data_source` | `tempgrad_fits.data_source` | |
-| `tempgrad_fit_runs.target_label` | `tempgrad_fits.target_label` | |
-| `tempgrad_fit_runs.rg_id` | `result_uses.used_id` | the timecourse or mut_count results used, role `point:<T> C` |
+| `tempgrad_fit_runs.data_source` | `tempgrad_fits.data_source` | the view: `timecourse_kobs`, `endpoint_reactivity`, `endpoint_rate` or `nmr_k` (A3) |
+| `tempgrad_fit_runs.target_label` | `tempgrad_fits.target_label` | `<view>\|<valtype>\|site<N>`, or `nmr_k\|<species>` (A3) |
+| `tempgrad_fit_runs.rg_id` | `result_uses.used_id` | the timecourse, mut_count or nmr_kinetic_fit results used, role `point:<T> C` (endpoint controls `background:<T> C`) |
 | `tempgrad_fit_runs.tg_id` | `results.subject_id` | |
 | `tempgrad_fit_runs.nt_id` | `tempgrad_fits.site` | NULL for series without a site (NMR, config series) |
 | `tempgrad_fit_runs.created_at` | `tempgrad_fits.created_at` | |
@@ -521,7 +522,7 @@ The 0.2 best-fit triggers (`trg_probe_tc_best_*`) go with `is_best`. The only tr
 4. **A sample merges `sequencing_samples` and `probe_reactions`.** Group membership is many-to-many (`reaction_group_members`), so a shared control can sit in several groups.
 5. **Reaction groups store their fixed conditions as nullable columns** next to `varies`. Additive concentrations stay on the samples, which are the source of truth.
 6. **Derived samples keep their own table** with `smp_` IDs. A mut_count result on one has `subject_kind = 'derived_sample'`.
-7. **A temperature series has no table.** A tempgrad result's subject is `('series', <key>)`, and its points are its uses. A3 chooses how the key is built; the fixtures use `construct|buffer|probe|range`, for example `4U_wt|pH6.5_A|dms|10-80C`. `probe_tempgrad_groups`, which 0.2 never wrote, is dropped.
+7. **A temperature series has no table.** A tempgrad result's subject is `('series', <key>)`, and its points are its uses. A3 chooses how the key is built; the fixtures use `construct|buffer|probe|range`, for example `4U_wt|pH6.5_A|dms|10-80C`. `probe_tempgrad_groups`, which 0.2 never wrote, is dropped. *Settled in A3:* see "The series key" below.
 8. **Payload rows are keyed `(result_id, fit_index)`.** One result holds many fits: rounds × sites for timecourse, series for tempgrad, plugin × species for NMR. This mirrors the 0.2 fit-run plus tall-params layout, so A3's port is mechanical.
 9. **`is_best` is dropped.** The within-result round choice moves into the views (A4); across results the default is the most recent. *Revised in A3:* the timecourse step stores the round choice in `timecourse_fits.is_best` when it records a result, so a saved result keeps the choice it was made with (see "Decisions made in A3").
 10. **Failed results are retried in place, and `force=True` versions an unchanged re-run.** Every other status, including pending and running, is a cache hit.
@@ -536,12 +537,33 @@ The 0.2 best-fit triggers (`trg_probe_tc_best_*`) go with `is_best`. The only tr
 
 ## Decisions made in A3
 
+A3 adds `nerd/steps/`: one module per step (`mut_count`, `timecourse`, `tempgrad`, `nmr_kinetic_fit`), shared selection and recording code (`common`), and how a step opens a project's stores (`stores`). The old pipeline is unchanged.
+
 1. **Schema change: `timecourse_fits.is_best`** (`INTEGER NOT NULL DEFAULT 0`, 0 or 1). It is the only schema change in A3. The timecourse step sets it when it records a result: per site and valtype, among the per-site fits with a finite `kobs`, the most advanced round (constrained > global or global_profiled > free), ties going to the later fit. Group-level rows are always 0. Storing it keeps the round a result was made with, also in a saved file, instead of leaving each reader to recompute it (this revises A1 decision 9). Across results the default is the most recent result.
+2. **Every round gets a group-level row.** As in 0.2's `update_probe_tc_best`, a round without global parameters or QC metrics gets a group-level row holding its `status` and `note`, so a reader can say why a site's best fit stopped before the constrained round.
+3. **The series key.** `results.subject_id` of a tempgrad result is built by `nerd.steps.tempgrad.series_key`: fields joined by `|` (a `|` inside a value becomes `/`), numbers with up to 6 significant digits.
+
+   ```
+   timecourse|<construct>|<buffer id>|<probe id>@<conc>M|<rt protocol>|<additives>|rep<r>[+<r>...]|<T1>,<T2>,...C
+   endpoint|<construct>|<buffer id>|<probe id>@<conc>M|<rt protocol>|<additives>|t<time>s|rep...|<temps>C
+   nmr|<reaction type>|<substrate>@<conc>M|<buffer id>|<probe id>@<conc>M|<additives>|rep...|<temps>C
+   ```
+
+   The construct is `<display name>=<construct id>` (readable, and unique), additives are `<additive id>@<conc><unit>` joined by `+` (`-` for none), and the temperatures are the distinct temperatures in ascending order. For example `timecourse|4U_wt=con_0123456789abcdef|buf_schwalbe-bistris|prb_dms@0.0158527M|MRT|-|rep1|25,37,45C`. The same conditions over another set of temperatures are another series. Every point must share the conditions, or select stops naming the field that differs. The fits (mode, view, engine) are settings, not part of the key, so refitting a series is a new version of the same series.
+4. **Three tempgrad sources.** `timecourse`: one timecourse result per time-axis group, each site's `is_best` kobs (or one named round). `endpoint`: the mut_count results of one temperature-axis group, stored as two views, reactivity f and rate `-ln(1 - f) / t` at the group's time; the untreated control at the same temperature (else the group's only control temperature) is subtracted from f first, and controls at other temperatures only are an error. `nmr`: one nmr_kinetic_fit result per reaction. Each point defaults to the most recent completed result from anyone and can be overridden by result ID.
+5. **Assembled data is always stored; fits run only when asked.** Each view and site gets a `tempgrad_fits` row with `fit_kind = 'data'` and its points (values and the results they came from) in `meta:points`. A fit is listed explicitly (`mode`, `view`, `engine`, `engine_options`, `model`); endpoint series may have none, timecourse and NMR series need one, as 0.2 needed a mode. Points whose value is not finite and positive are stored but not fitted, and a site with fewer than `min_points` usable temperatures is dropped from the fit (`series_dropped` QC).
+6. **Engine contracts.** Arrhenius gets y = k with `weights` = sigma of ln k (`log_kobs_err`, or `k_error / k` for NMR) only when every point has one; otherwise it runs unweighted, so points are never dropped silently. The two-state melt gets y = ln(value), with sigma in `metadata.log_kobs_err`.
+7. **Exclusion replaces `drop`.** A timecourse or endpoint tempgrad result lists each sample it leaves out as a use with role `excluded`, so excluding a sample is a new version, not a flag on the sample.
+8. **Writers hold the lease only around a write transaction** (`nerd.steps.stores.ResultsWriter.write`). Selecting and running engines take no lease, so a detached worker and the CLI on one computer conflict only for the length of one transaction.
+9. **Reading everyone's results.** `ResultsFiles` lists `.nerd/results/*.sqlite` again on each lookup and reads only files named after their owner (`<netid>.sqlite`); Dropbox conflicted copies are skipped with a warning. Across files "most recent" is by `created_at`, ties going to the larger result ID.
+10. **Claims.** `nerd.steps.common.claim` writes pending headers before the engine runs, so a second launch is a cache hit; `record` with the same `task_id` fills the claimed result instead of versioning it.
+11. **Settings.** mut_count stores the plugin, version and options with defaults filled in, without `n_proc` (it does not change the counts). Engine options are stored as given, without null values.
 
 ## Open questions for later tasks
 
 - **Registry IDs are slugs of the name.** `nerd/ids.py` makes buffer, additive and probe IDs from the name (`buf_schwalbe-bistris`), not from a hash of the normalized fields as the A1 plan text says. Two buffers with one name but different pH or composition get the same ID. A2 and A5 must refuse that or ask for a new name.
-- **Leases and detached tasks.** A detached worker and the CLI on one computer are different pids, so they conflict while both hold the lease. Writers should take the lease only around their write transactions, not for a whole Slurm run (A3/A4). If that proves awkward, the lease could become per-host.
-- **The series key recipe** for tempgrad subjects (A3), and which fit to apply to endpoint data (open on the science side).
+- **Leases and detached tasks.** A detached worker and the CLI on one computer are different pids, so they conflict while both hold the lease. *A3:* the steps take the lease only around each write transaction. If writes still collide, the lease could become per-host.
+- **Which fit to apply to endpoint data** (open on the science side). A3 stores both views and fits only what a config names.
+- **Stale claims** (A4). A pending or running result left by a task that died is a cache hit for every later launch. The task system should mark such results failed, so they are retried in place.
 - **What a saved file copies** beyond the result and its inputs: tasks, container provenance and QC rows (A6).
 - **`nerd_version`** reads 0.2.0 until the release bump to 0.3.0 (CHANGELOG, at cutover).
