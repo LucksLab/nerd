@@ -60,8 +60,18 @@ def resolve_config(
     project = (context or ProjectContext()).resolve_project(config_path=source.source_path)
     merged: Dict[str, Any] = dict(source)
     inherited: Dict[str, Any] = {}
+    defaults_used: Dict[str, Dict[str, Any]] = {}
     if project is not None:
         inherited = project.analysis_defaults()
+        # [defaults.<workflow>] (lab, then project) applies only to the
+        # workflow this YAML selects; adding other workflow sections would
+        # make the config select several.
+        for workflow, block in (getattr(project, "defaults", None) or {}).items():
+            if workflow in source and isinstance(source.get(workflow) or {}, dict):
+                defaults_used[workflow] = block
+                inherited[workflow] = deepcopy(block)
+                if source.get(workflow) is None:
+                    merged[workflow] = {}
         merged = _deep_merge(inherited, merged)
     if executor:
         run_block = merged.setdefault("run", {})
@@ -73,6 +83,14 @@ def resolve_config(
     # settings, not project name/root/database metadata.
     resolved.hash_data = deepcopy(source.hash_data)
     resolved.authored = deepcopy(source.hash_data)
+    if defaults_used:
+        # Defaults change what runs, so they are part of the cache identity,
+        # as written (not as resolved on this computer).
+        from nerd.settings.defaults import merge, written
+
+        for workflow, block in defaults_used.items():
+            resolved.hash_data[workflow] = merge(
+                written(block), resolved.hash_data.get(workflow) or {})
     if project is not None:
         effective_run = merged.get("run", {}) or {}
         effective_profiles = merged.get("executors", {}) or {}
@@ -190,7 +208,9 @@ def validate_config(
     profiles = cfg.get("executors") or run.get("executors") or {}
     for name in profiles:
         try:
-            load_executor_profile(dict(cfg), str(name))
+            # Only the selected profile (below) needs {user}; the others may
+            # never run on this computer.
+            load_executor_profile(dict(cfg), str(name), fill_user=False)
         except ValueError as exc:
             raise ConfigValidationError(str(exc)) from exc
     try:

@@ -54,8 +54,18 @@ class ProjectConfig:
     default_executor: Optional[str] = None
     executors: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     containers: Dict[str, Any] = field(default_factory=dict)
-    #: QC thresholds from ``[qc]``: workflow -> check -> {warn, fail, ...}.
+    #: QC thresholds: workflow -> check -> {warn, fail, ...}. The lab's
+    #: ``[qc]``, with each check the project sets replacing the lab's.
     qc: Dict[str, Dict[str, Dict[str, float]]] = field(default_factory=dict)
+    #: Who owns the project (a NetID), and its global ID (``prj_...``).
+    #: Both are None for a project created before 0.3.
+    owner: Optional[str] = None
+    project_uuid: Optional[str] = None
+    #: ``[defaults.<workflow>]`` from the lab and the project, merged key by
+    #: key (the project wins), with relative paths resolved.
+    defaults: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    #: The settings layers this project was resolved with (nerd.settings).
+    settings: Any = field(default=None, compare=False, repr=False)
 
     def analysis_defaults(self) -> Dict[str, Any]:
         run: Dict[str, Any] = {"output_dir": str(self.output_dir)}
@@ -122,7 +132,7 @@ def load_project(value: Path) -> ProjectConfig:
         raise ProjectConfigError("Malformed TOML in %s: %s" % (source, exc)) from exc
     except OSError as exc:
         raise ProjectConfigError("Could not read %s: %s" % (source, exc)) from exc
-    unknown = set(raw) - {"project", "paths", "executors", "containers", "qc"}
+    unknown = set(raw) - {"project", "paths", "executors", "containers", "qc", "defaults"}
     if unknown:
         raise ProjectConfigError(
             "%s has unknown top-level section(s): %s." % (source, ", ".join(sorted(unknown)))
@@ -135,12 +145,23 @@ def load_project(value: Path) -> ProjectConfig:
                          ("executors", executors), ("containers", containers)):
         if not isinstance(table, dict):
             raise ProjectConfigError("%s [%s] must be a table." % (source, label))
-    unknown_project = set(project) - {"name", "default_executor"}
+    unknown_project = set(project) - {"name", "default_executor", "owner", "project_uuid"}
     unknown_paths = set(paths) - {"database", "output"}
     if unknown_project or unknown_paths:
         bad = sorted(unknown_project | unknown_paths)
         raise ProjectConfigError("%s has unknown project setting(s): %s." % (source, ", ".join(bad)))
     name = validate_project_name(project.get("name", ""))
+    owner = project.get("owner")
+    if owner is not None and (not isinstance(owner, str) or not owner.strip()):
+        raise ProjectConfigError("%s [project].owner must be a non-empty string." % source)
+    project_uuid = project.get("project_uuid")
+    if project_uuid is not None:
+        from nerd.ids import is_id
+
+        if not isinstance(project_uuid, str) or not is_id(project_uuid, "project"):
+            raise ProjectConfigError(
+                "%s [project].project_uuid %r is not a project ID (prj_ + 32 hex digits)."
+                % (source, project_uuid))
     root = source.parent.parent.resolve()
     database = _resolve_from_root(paths.get("database", ".nerd/nerd.sqlite"), root, "paths.database")
     output = _resolve_from_root(paths.get("output", "outputs"), root, "paths.output")
@@ -174,34 +195,54 @@ def load_project(value: Path) -> ProjectConfig:
             ))
     _reject_credentials(normalized_containers, "containers")
     _reject_credentials(normalized_executors)
+    from nerd.qc import QCConfigError, validate_project_qc
+    try:
+        qc_thresholds = validate_project_qc(raw.get("qc"), "%s [qc]" % source)
+    except QCConfigError as exc:
+        raise ProjectConfigError(str(exc)) from exc
+    # Executors, QC thresholds and defaults merge with the user config and
+    # the joined lab (nerd.settings). Project paths are root-relative, so
+    # project defaults resolve against the root too.
+    from nerd.settings.errors import SettingsError
+    from nerd.settings.defaults import validate_defaults
+    from nerd.settings.resolve import Layer, Settings
+    try:
+        project_defaults = validate_defaults(raw.get("defaults"), "%s [defaults]" % source, root)
+        settings = Settings.load(project=Layer("project", str(source), {
+            "project": dict(project), "paths": dict(paths),
+            "executors": normalized_executors, "containers": normalized_containers,
+            "qc": qc_thresholds, "defaults": project_defaults,
+        }))
+        merged_executors = settings.merged_executors()
+        merged_qc = settings.merged_qc()
+        merged_defaults = settings.merged_defaults()
+    except SettingsError as exc:
+        raise ProjectConfigError(str(exc), hint=exc.hint) from exc
     default_executor = project.get("default_executor")
     if default_executor is not None:
         default_executor = str(default_executor)
-        if default_executor not in normalized_executors and default_executor not in {
+        if default_executor not in merged_executors and default_executor not in {
             "local", "process", "local_process", "slurm", "local_slurm",
             "ssh_slurm", "remote_slurm",
         }:
             raise ProjectConfigError(
                 "Default executor %r is not defined in [executors]." % default_executor
             )
-    if normalized_executors:
+    if merged_executors:
         try:
             from nerd.scheduler.profiles import load_executor_profile
-            cfg = {"executors": normalized_executors}
-            for profile_name in normalized_executors:
-                load_executor_profile(cfg, profile_name)
+            cfg = {"executors": merged_executors}
+            for profile_name in merged_executors:
+                # {user} is filled when a profile is used, not on every load.
+                load_executor_profile(cfg, profile_name, fill_user=False)
         except ValueError as exc:
             raise ProjectConfigError(str(exc)) from exc
-    from nerd.qc import QCConfigError, validate_project_qc
-    try:
-        qc_thresholds = validate_project_qc(raw.get("qc"), "%s [qc]" % source)
-    except QCConfigError as exc:
-        raise ProjectConfigError(str(exc)) from exc
     return ProjectConfig(
         name=name, root=root, source_path=source, database=database,
         output_dir=output, default_executor=default_executor,
-        executors=normalized_executors, containers=normalized_containers,
-        qc=qc_thresholds,
+        executors=merged_executors, containers=normalized_containers,
+        qc=merged_qc, owner=owner, project_uuid=project_uuid,
+        defaults=merged_defaults, settings=settings,
     )
 
 
@@ -346,10 +387,15 @@ def _legacy_database_for_project(project: Path) -> Path:
 def render_project_toml(
     name: str, *, database: str = ".nerd/nerd.sqlite",
     output: str = "outputs", default_executor: Optional[str] = "local",
+    owner: Optional[str] = None, project_uuid: Optional[str] = None,
 ) -> str:
     """Deterministically render the small project file controlled by ``nerd init``."""
     name = validate_project_name(name)
     lines = ["[project]", "name = %s" % json.dumps(name, ensure_ascii=False)]
+    if owner:
+        lines.append("owner = %s" % json.dumps(owner, ensure_ascii=False))
+    if project_uuid:
+        lines.append("project_uuid = %s" % json.dumps(project_uuid, ensure_ascii=False))
     if default_executor:
         lines.append("default_executor = %s" % json.dumps(default_executor, ensure_ascii=False))
     lines.extend([
