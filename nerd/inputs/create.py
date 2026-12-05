@@ -343,8 +343,9 @@ def _read(inputs: Mapping[str, Any], issues: Issues, origin: Optional[Path]) -> 
         raise TypeError("create_inputs takes a mapping of sections, not %s." % type(inputs).__name__)
     for key in inputs:
         if key == "derived_samples":
-            issues.error("not_supported", "derived_samples are not imported into the new inputs store yet.",
-                         hint="Leave them out here; `nerd run create` still imports them.", field=key)
+            issues.error("not_supported", "create_inputs does not import derived_samples.",
+                         hint="Import them with nerd.inputs.import_derived_samples after the samples "
+                              "(the 0.3 create task does both).", field=key)
         elif key not in SECTIONS:
             issues.error("unknown_key", "inputs have no section %r.%s" % (key, suggest(str(key), SECTIONS)),
                          hint="Sections: %s." % ", ".join(SECTIONS), field=str(key))

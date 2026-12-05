@@ -17,6 +17,7 @@ counts, so it is passed to :func:`mut_count_command` instead.
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from dataclasses import dataclass
@@ -24,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from nerd import qc
+from nerd import ids, qc
 from nerd.errors import ConfigError, NerdUserError, SelectionError
 from nerd.fastq_sources import LOCAL, local_fastq_paths, normalize_source
 from nerd.inputs.paths import resolve_input_path
@@ -64,6 +65,10 @@ class MutCountInput:
     fq_dir: str
     r1_file: str
     r2_file: str
+    #: For a derived sample (``sample_id`` is its ``smp_`` ID and ``sample_name``
+    #: its child_name; the FASTQs are its parent's): kind, tool, cmd_template,
+    #: params, parent_sample_id and parent_sample_name.
+    derived: Optional[Dict[str, Any]] = None
 
 
 def mut_count_settings(plugin: str = DEFAULT_PLUGIN, params: Optional[Mapping[str, Any]] = None,
@@ -124,6 +129,62 @@ def select_mut_count(
         )
         unit = Unit(STEP, "sample", sample_id, str(row["sample_name"]), settings,
                     (R.Use("sample", sample_id, ""),), data)
+        units.append(mark_existing(ws, unit))
+    return units
+
+
+def select_derived_mut_count(
+    ws: Workspace,
+    derived_samples: Iterable[str],
+    *,
+    plugin: str = DEFAULT_PLUGIN,
+    params: Optional[Mapping[str, Any]] = None,
+    version: Optional[str] = None,
+) -> List[Unit]:
+    """One unit per derived sample (by child_name or ``smp_`` ID).
+
+    A derived sample is counted from FASTQs made in the job from its
+    parent's (see :mod:`nerd.tasks.derived`); its result's subject is the
+    derived sample, and the parent's construct gives the nucleotides.
+    """
+    settings = mut_count_settings(plugin, params, version)
+    units: List[Unit] = []
+    nt_cache: Dict[str, Tuple[Dict[str, Any], ...]] = {}
+    seen = set()
+    for ref in derived_samples:
+        text = str(ref).strip()
+        column = "d.id" if ids.is_id(text, "sample") else "d.child_name"
+        row = ws.inputs.execute(
+            "SELECT d.id AS derived_id, d.child_name, d.kind, d.tool, d.cmd_template, d.params_json, s.* "
+            "FROM derived_samples d JOIN samples s ON s.id = d.parent_sample_id WHERE %s = ?" % column,
+            (text,)).fetchone()
+        if row is None:
+            names = [r[0] for r in ws.inputs.execute("SELECT child_name FROM derived_samples")]
+            raise SelectionError("No derived sample %r in the inputs.%s" % (text, suggest(text, names)),
+                                 hint="Import it in a create config's derived_samples section first.")
+        if str(row["derived_id"]) in seen:
+            continue
+        seen.add(str(row["derived_id"]))
+        construct_id = str(row["construct_id"])
+        if construct_id not in nt_cache:
+            nt_cache[construct_id] = tuple(nucleotides(ws.inputs, construct_id))
+        fq_dir = str(row["fq_dir"])
+        if normalize_source(row["fq_source"]) == LOCAL:
+            fq_dir = str(resolve_input_path(ws.project, fq_dir))
+        try:
+            derived_params = json.loads(row["params_json"]) if row["params_json"] else {}
+        except ValueError:
+            derived_params = {}
+        data = MutCountInput(
+            sample_id=str(row["derived_id"]), sample_name=str(row["child_name"]), construct_id=construct_id,
+            treated=bool(row["treated"]), nucleotides=nt_cache[construct_id], fq_source=str(row["fq_source"]),
+            fq_dir=fq_dir, r1_file=str(row["r1_file"]), r2_file=str(row["r2_file"]),
+            derived={"kind": str(row["kind"]), "tool": str(row["tool"]), "cmd_template": str(row["cmd_template"]),
+                     "params": derived_params, "parent_sample_id": str(row["id"]),
+                     "parent_sample_name": str(row["sample_name"])},
+        )
+        unit = Unit(STEP, "derived_sample", data.sample_id, data.sample_name, settings,
+                    (R.Use("derived_sample", data.sample_id, ""),), data)
         units.append(mark_existing(ws, unit))
     return units
 
@@ -317,5 +378,6 @@ def record_mut_count(
 
 __all__ = [
     "STEP", "QC_WORKFLOW", "DEFAULT_PLUGIN", "MutCountInput", "mut_count_settings", "select_mut_count",
+    "select_derived_mut_count",
     "write_target_fasta", "fastq_paths", "mut_count_command", "mut_count_argv", "record_mut_count",
 ]
