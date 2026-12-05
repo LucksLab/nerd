@@ -1,5 +1,83 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+### Settings levels: lab, user, project
+
+nerd now reads settings from three levels. See
+[Projects and configuration](docs/guides/projects-and-config.md#three-levels-of-settings),
+[setup](docs/cli/setup.md) and [lab](docs/cli/lab.md).
+
+- **Lab:** `<lab>/lab.toml` in a synced lab folder holds shared executor
+  fields, `[defaults.<workflow>]` and `[qc.<workflow>.<check>]`, beside the
+  lab `registry/` and `saved/` folders.
+- **User:** `$NERD_CONFIG`, else `$XDG_CONFIG_HOME/nerd/config.toml`, else
+  `~/.config/nerd/config.toml`. It holds `[user]` name and NetID, the
+  `[lab]` path, personal executor fields (`host`, `netid`, your own
+  `/scratch` folders, `account`, `resources`) and your recent projects.
+- **Project:** `.nerd/project.toml`, as before.
+- Precedence, most specific first: flag, environment
+  (`NERD_SSH_HOST_<NAME>`), project, user, lab, packaged preset.
+  - Executors merge field by field, and `resources` and `env` key by key.
+  - A project's `[qc.<workflow>.<check>]` replaces the lab's entry for that
+    check.
+  - `[defaults.<workflow>]` (lab, then project) is merged under each analysis
+    YAML's block for that workflow. The YAML wins, and the defaults count in
+    the cache hash.
+- `{user}` in an executor field becomes the NetID when the executor is used.
+  nerd reads it from your user config's `[executors.NAME].netid`, then
+  `[user].netid`, then the `User` that `ssh -G HOST` reports. `${user}` is
+  left alone, and the cache hash keeps `{user}` as written.
+- `preset = "quest"` fills Quest's `type`, `host`, `/scratch/{user}/...`
+  folders, container runtime and module preamble. A preset applies only
+  where it is named.
+- Every settings file is strict, with did-you-mean for unknown keys. A key
+  written in the wrong file says where it belongs: `netid` is personal, and
+  `partition` is shared by the lab.
+
+### Added
+
+- `nerd setup --name NAME --netid NETID [--lab PATH]` writes the user
+  config.
+- `nerd lab init PATH --name NAME` and `nerd lab join PATH` create a lab and
+  join one.
+- `nerd lab add construct|buffer|additive|probe` adds entries to the lab
+  registry, one YAML file per entry named by its global ID.
+  - Adding an identical entry again is a no-op.
+  - The same ID with different content is an error listing the
+    differences.
+  - Each entry records `added_by`.
+- `nerd lab registry list [TYPE]` lists the registry.
+- `nerd project new` is `nerd init`. `nerd project open [PATH]` checks that a
+  project loads and lists it in recent projects; `nerd project list` shows
+  recent projects.
+- `nerd config where KEY` prints a setting's value, its source and file, and
+  what it overrode.
+- `nerd executor show NAME` prints every resolved field of an executor with
+  its source.
+- `nerd doctor` has a settings section that checks the user config and the
+  lab.
+- `project.toml` accepts `[project] owner` and `project_uuid`, and a
+  `[defaults.<workflow>]` table.
+- `nerd.ids` has a `project` kind (`prj_` + UUIDv7).
+- Every settings command is non-interactive and takes `--json`.
+
+### Changed
+
+- `nerd init` (`nerd project new`) writes `owner` and `project_uuid`.
+  - `owner` is your NetID, or your computer login before `nerd setup`.
+  - It adds the project to the recent projects in your user config.
+  - Projects without these keys load as before.
+- Loading a project also reads your user config and, if you joined one, the
+  lab. A user config or `lab.toml` that does not validate, or a lab folder
+  that is gone, is now an error when a project loads.
+- `nerd.scheduler.profiles.load_executor_profile` takes
+  `fill_user=True|False`. Validation passes `False`, so a missing NetID fails
+  only when an executor is used. Profiles no longer pass `preset` or `netid`
+  to the executor as options.
+- The test suite never reads or writes the real home directory: `conftest.py`
+  points `HOME` and `NERD_CONFIG` at temporary folders and stubs `ssh -G`.
+
 ## 0.2.0 (2026-11-15)
 
 This release is a hard break. Configs, scripts and databases written for

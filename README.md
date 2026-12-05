@@ -49,10 +49,18 @@ Every command follows the same pattern:
 nerd run <step> path/to/config.yaml
 ```
 
-Initialize stable project context once, using the lab experiment identifier:
+Once per computer, tell nerd who you are and join your lab's shared folder
+(a lab maintainer creates it once with `nerd lab init PATH --name NAME`):
 
 ```bash
-nerd init EKC.07.00.000
+nerd setup --name "Ada Lovelace" --netid abc123
+nerd lab join ~/Dropbox/LucksLab/nerd-lab
+```
+
+Then create a project, using the lab experiment identifier:
+
+```bash
+nerd project new EKC.07.00.000      # the same command as `nerd init`
 cd EKC.07.00.000
 nerd config init create --output configs/create.yaml
 nerd config validate configs/create.yaml
@@ -60,9 +68,16 @@ nerd config validate configs/create.yaml
 
 The directory name supplies the project name by default; use `--name` to
 override it. Any non-empty name is accepted, while Lucks Lab members are
-encouraged to follow the `XXX.00.00.000` convention. NERD discovers
-`.nerd/project.toml` from nested directories, so `run` and `task` commands use
-the same database without repeating `--db`.
+encouraged to follow the `XXX.00.00.000` convention. The project records you
+as its owner and gets a global ID; `nerd project list` shows your recent
+projects. NERD discovers `.nerd/project.toml` from nested directories, so
+`run` and `task` commands use the same database without repeating `--db`.
+
+Settings come from three levels: the lab's `lab.toml` (shared executor
+settings such as the Quest allocation, analysis defaults, QC thresholds), your
+user config (NetID, SSH alias, your own `/scratch` folders) and the project.
+`nerd config where KEY` and `nerd executor show NAME` show each value and which
+level it came from. See [setup](docs/cli/setup.md) and [lab](docs/cli/lab.md).
 
 Long-running commands can instead be submitted to a durable executor and
 reconciled by later CLI invocations:

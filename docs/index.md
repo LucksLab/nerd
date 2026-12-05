@@ -12,8 +12,12 @@ source .venv/bin/activate
 # install NERD
 pip install nerd-pipeline
 
-# initialize stable project context
-nerd init EKC.07.00.000
+# once per computer: who you are, and your lab's shared folder
+nerd setup --name "Ada Lovelace" --netid abc123
+nerd lab join ~/Dropbox/LucksLab/nerd-lab
+
+# create a project (the same command as `nerd init`)
+nerd project new EKC.07.00.000
 cd EKC.07.00.000
 
 # generate and validate a starter analysis config
@@ -38,7 +42,8 @@ nerd run probe_timecourse demo_folder/05_probe_tc_kinetics/configs/probe_tc.yaml
 ## Documentation Map
 
 - **Getting Started**: [Sample organization & database layout](guides/sample-organization.md)
-- **Projects & configuration**: [Initialization, discovery, and config resolution](guides/projects-and-config.md)
+- **Projects & configuration**: [Settings levels, projects, discovery, and config resolution](guides/projects-and-config.md)
+- **Setup and the lab**: [`nerd setup`, projects, `config where`](cli/setup.md) and [`nerd lab`](cli/lab.md)
 - **Guides**:
   - [Probe timecourse workflow](guides/probe-timecourse.md)
   - [NMR kinetics workflow](guides/nmr-kinetics.md)
