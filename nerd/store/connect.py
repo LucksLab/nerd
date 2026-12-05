@@ -27,8 +27,9 @@ from __future__ import annotations
 import hashlib
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Dict, Optional, Union
+from typing import Dict, Iterator, Optional, Union
 
 from nerd.store import dictionary, roles, schema
 from nerd.store.errors import LegacyDatabaseError, RoleError, StoreError
@@ -282,4 +283,31 @@ def store_role(conn: sqlite3.Connection) -> Optional[str]:
     return read_meta(conn).get("role")
 
 
-__all__ = ["open_store", "read_meta", "store_role", "derived_fingerprint", "LEGACY_TABLES", "BUSY_TIMEOUT_MS"]
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """One short write transaction (``BEGIN IMMEDIATE``), or join the caller's.
+
+    ``with conn:`` alone does not begin a transaction in Python's sqlite3, so
+    a result header and its payload written under it would commit separately.
+    Write them under this instead::
+
+        with transaction(conn):
+            result_id, version, cached = new_result(conn, ...)
+            conn.executemany("INSERT INTO mut_count_values ...", rows)
+    """
+    if conn.in_transaction:
+        yield conn
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.rollback()
+        raise
+    conn.commit()
+
+
+__all__ = [
+    "open_store", "read_meta", "store_role", "transaction", "derived_fingerprint",
+    "LEGACY_TABLES", "BUSY_TIMEOUT_MS",
+]
