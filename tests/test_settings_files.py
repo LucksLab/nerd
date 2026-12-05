@@ -9,7 +9,7 @@ import tomllib
 
 import pytest
 
-from nerd.settings.errors import SettingsError
+from nerd.settings.errors import SettingsError, SettingsFileUnavailable
 from nerd.settings.lab import init_lab, load_lab
 from nerd.settings.tomlio import atomic_write_text, dumps, write_toml
 from nerd.settings.user import (
@@ -150,9 +150,12 @@ def test_lab_needs_a_name_and_a_lab_toml(tmp_path):
     write(tmp_path / "lab" / "lab.toml", "[lab]\n")
     with pytest.raises(SettingsError, match=r"\[lab\].name is required"):
         load_lab(tmp_path / "lab")
-    with pytest.raises(SettingsError, match="not a nerd lab folder") as info:
+    with pytest.raises(SettingsFileUnavailable, match="does not exist") as info:
         load_lab(tmp_path / "nowhere")
     assert "nerd lab init" in info.value.hint
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(SettingsFileUnavailable, match="not a nerd lab folder"):
+        load_lab(tmp_path / "empty")
 
 
 def test_defaults_may_leave_out_required_keys(tmp_path):

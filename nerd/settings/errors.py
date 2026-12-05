@@ -13,3 +13,13 @@ class SettingsError(NerdUserError):
     """
 
     hint = "See docs/cli/setup.md and docs/cli/lab.md."
+
+
+class SettingsFileUnavailable(SettingsError):
+    """A settings file that is missing or cannot be read, as opposed to one
+    that is wrong.
+
+    A joined lab lives in a synced folder that may not have synced yet, so
+    loading a project treats this as a warning; a lab.toml that is there
+    but malformed stays a plain SettingsError.
+    """

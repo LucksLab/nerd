@@ -59,7 +59,7 @@ def test_setup_rejects_bad_input_without_writing(cli_runner, settings_home, tmp_
     assert result.exit_code == 1
     assert "Setup failed:" in result.output and "hint: A NetID is lower-case" in result.output
     result = run(cli_runner, "setup", "--name", "Ada", "--netid", "abc123", "--lab", tmp_path / "none")
-    assert result.exit_code == 1 and "not a nerd lab folder" in result.output
+    assert result.exit_code == 1 and "does not exist" in result.output
     assert not settings_home.exists()
     failed = as_json(run(cli_runner, "setup", "--name", "Ada", "--netid", "BAD", "--json"))
     assert failed["status"] == "failed" and "NetID" in failed["error"] and failed["hint"]
@@ -293,6 +293,34 @@ def test_doctor_reports_the_user_config_and_lab(cli_runner, lab, tmp_path, monke
     settings = {c["name"]: c for c in payload["checks"] if c["section"] == "settings"}
     assert settings["user config"]["status"] == "ok" and "abc123" in settings["user config"]["message"]
     assert settings["lab"]["status"] == "ok" and "Test Lab" in settings["lab"]["message"]
+
+
+def test_a_joined_lab_that_has_not_synced_is_a_warning_for_projects(cli_runner, lab, tmp_path,
+                                                                    monkeypatch):
+    shutil.move(str(lab), str(tmp_path / "elsewhere"))  # as if Dropbox has not synced it yet
+    root = tmp_path / "p"
+    created = ok(run(cli_runner, "project", "new", root))
+    assert created.stderr.count("warning: the joined lab is not available") == 1
+    assert str(lab) in created.stderr
+    opened = as_json(ok(run(cli_runner, "project", "open", root, "--json")))
+    assert opened["lab"] is None and str(lab) in opened["lab_warning"]
+    monkeypatch.chdir(root)
+    payload = json.loads(run(cli_runner, "doctor", "--offline", "--json").stdout)
+    checks = {c["name"]: c for c in payload["checks"] if c["section"] == "settings"}
+    assert checks["lab"]["status"] == "warn" and "does not exist" in checks["lab"]["message"]
+
+
+def test_lab_commands_fail_when_the_joined_lab_is_missing(cli_runner, lab, tmp_path):
+    shutil.move(str(lab), str(tmp_path / "elsewhere"))
+    added = run(cli_runner, "lab", "add", "probe", "--name", "DMS")
+    assert added.exit_code == 1
+    assert "does not exist" in added.output and "[lab].path" in added.output
+    listed = run(cli_runner, "lab", "registry", "list", "--json")
+    assert listed.exit_code == 1 and as_json(listed)["status"] == "failed"
+    joined = run(cli_runner, "lab", "join", lab)
+    assert joined.exit_code == 1 and "does not exist" in joined.output
+    flagged = run(cli_runner, "config", "where", "lab.name", "--lab", lab)
+    assert flagged.exit_code == 1 and "--lab" in flagged.output
 
 
 def test_doctor_skips_settings_nobody_set_up(cli_runner, settings_home, tmp_path, monkeypatch):

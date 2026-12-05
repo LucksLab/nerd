@@ -23,7 +23,7 @@ import re
 import tomllib
 from typing import Any, Dict, List, Mapping, Optional
 
-from nerd.settings.errors import SettingsError
+from nerd.settings.errors import SettingsError, SettingsFileUnavailable
 
 _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -34,12 +34,12 @@ def read_toml(path: Path, what: str) -> Dict[str, Any]:
         with Path(path).open("rb") as handle:
             return tomllib.load(handle)
     except FileNotFoundError:
-        raise SettingsError("%s not found: %s" % (what, path)) from None
+        raise SettingsFileUnavailable("%s not found: %s" % (what, path)) from None
     except tomllib.TOMLDecodeError as exc:
         raise SettingsError("Malformed TOML in %s %s: %s" % (what, path, exc),
                             hint="Fix the file by hand; nerd will not overwrite it.") from exc
     except OSError as exc:
-        raise SettingsError("Could not read %s %s: %s" % (what, path, exc)) from exc
+        raise SettingsFileUnavailable("Could not read %s %s: %s" % (what, path, exc)) from exc
 
 
 def _key(key: Any) -> str:

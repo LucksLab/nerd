@@ -99,12 +99,22 @@ def lab_join(path: Path, *, environ: Optional[Mapping[str, str]] = None) -> Dict
 
 def current_lab(lab: Optional[Path] = None, *,
                 environ: Optional[Mapping[str, str]] = None) -> LabConfig:
-    """The lab from ``--lab``, else the user config; an error when there is none."""
-    settings = Settings.load(flags={"lab.path": str(lab)} if lab else None, environ=environ)
-    if settings.lab is None:
+    """The lab from ``--lab``, else the user config; an error when there is none.
+
+    Unlike loading a project, these commands act on the lab, so a joined lab
+    that is missing (not synced yet) is an error here, not a warning.
+    """
+    if lab is not None:
+        return load_lab(lab)
+    config = load_user_config(environ=environ)
+    if config.lab_path is None:
         raise SettingsError("No lab joined on this computer.",
                             hint="Run `nerd lab join PATH`, or pass --lab PATH.")
-    return settings.lab
+    try:
+        return load_lab(config.lab_path)
+    except SettingsError as exc:
+        raise type(exc)("%s (lab from %s [lab].path)." % (str(exc).rstrip("."), config.path),
+                        hint=exc.hint) from exc
 
 
 def current_netid(environ: Optional[Mapping[str, str]] = None) -> str:
@@ -240,6 +250,7 @@ def project_summary(project: Any) -> Dict[str, Any]:
         "default_executor": project.default_executor,
         "executors": sorted(project.executors),
         "lab": _lab_summary(settings.lab if settings else None),
+        "lab_warning": settings.lab_warning if settings else None,
     }
 
 
@@ -277,6 +288,7 @@ def config_where(key: str, *, project: Any = None, flags: Optional[Mapping[str, 
     settings = settings_for(project, flags=flags, environ=environ)
     setting: Setting = settings.where(key)
     payload = dict({"schema_version": "1.0"}, **setting.to_dict())
+    payload["lab_warning"] = settings.lab_warning
     parts = key.split(".")
     if parts[0] == "executors" and len(parts) >= 3 and setting.has_placeholder:
         resolved = settings.executor(parts[1])
@@ -291,6 +303,7 @@ def executor_show(name: str, *, project: Any = None,
     settings = settings_for(project, environ=environ)
     payload = settings.executor(name).to_dict()
     payload["user_only_executors"] = settings.user_only_executors()
+    payload["lab_warning"] = settings.lab_warning
     return payload
 
 

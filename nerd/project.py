@@ -221,10 +221,14 @@ def load_project(value: Path) -> ProjectConfig:
     default_executor = project.get("default_executor")
     if default_executor is not None:
         default_executor = str(default_executor)
-        if default_executor not in merged_executors and default_executor not in {
+        defined = default_executor in merged_executors or default_executor in {
             "local", "process", "local_process", "slurm", "local_slurm",
             "ssh_slurm", "remote_slurm",
-        }:
+        }
+        # When the joined lab has not synced, a default executor it defines
+        # is missing too. The project still loads (status, queries, local
+        # runs); using that executor fails then, after the lab warning.
+        if not defined and settings.lab_warning is None:
             raise ProjectConfigError(
                 "Default executor %r is not defined in [executors]." % default_executor
             )

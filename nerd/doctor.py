@@ -137,7 +137,7 @@ def _first_line(text: str) -> str:
 def _check_settings(report: DoctorReport) -> None:
     """The user config and the joined lab. Missing ones are skipped, not failed:
     nerd runs without either."""
-    from nerd.settings.errors import SettingsError
+    from nerd.settings.errors import SettingsError, SettingsFileUnavailable
     from nerd.settings.lab import load_lab
     from nerd.settings.user import load_user_config, user_config_path
 
@@ -160,6 +160,11 @@ def _check_settings(report: DoctorReport) -> None:
         return
     try:
         lab = load_lab(user.lab_path)
+    except SettingsFileUnavailable as exc:
+        # Often a synced folder that has not arrived yet; projects still
+        # load, without the lab's settings.
+        report.add("settings", "lab", WARN, str(exc), exc.hint)
+        return
     except SettingsError as exc:
         report.add("settings", "lab", FAIL, str(exc), exc.hint)
         return

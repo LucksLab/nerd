@@ -11,7 +11,7 @@ from nerd.errors import ContextError
 from nerd.project import load_project, render_project_toml
 from nerd.qc import thresholds_for
 from nerd.scheduler.profiles import load_executor_profile
-from nerd.settings.errors import SettingsError
+from nerd.settings.errors import SettingsError, SettingsFileUnavailable
 from nerd.settings.resolve import (
     Layer, Settings, fill, has_placeholder, parse_ssh_g_user, resolve_user,
 )
@@ -387,3 +387,58 @@ def test_settings_from_layers_without_files():
     settings.lab_layer = lab_like
     assert settings.merged_qc() == {"mut_count": {"read_depth_min": {"warn": 1.0}}}
     assert settings.merged_executors() == {"x": {"type": "local"}}
+
+
+# ------------------------------------------------------------------ a lab that is not there
+
+def test_a_missing_joined_lab_is_one_warning_and_projects_still_load(tmp_path, settings_home, capsys):
+    missing = tmp_path / "not-synced"
+    write_user(settings_home, '[lab]\npath = "%s"\n' % missing)
+    root = make_project(tmp_path / "p")
+    project = load_project(root)
+    load_project(root)
+    assert project.settings.lab is None and str(missing) in project.settings.lab_warning
+    err = capsys.readouterr().err
+    assert err.count("warning: the joined lab is not available") == 1 and str(missing) in err
+    # Running a workflow goes on too, without the lab's layers.
+    fit = root / "fit.yaml"
+    fit.write_text("run:\n  label: fit-01\ntempgrad_fit:\n  mode: arrhenius\n  data_source: nmr\n")
+    cfg, _ = resolve_config(fit)
+    assert validate_config(cfg, check_inputs=False) == "tempgrad_fit"
+
+
+def test_a_default_executor_from_a_missing_lab_fails_only_when_used(tmp_path, settings_home,
+                                                                    monkeypatch):
+    root = _layered(tmp_path, settings_home, monkeypatch, default_executor="quest")
+    (tmp_path / "lab").rename(tmp_path / "lab-not-synced")
+    project = load_project(root)
+    assert project.default_executor == "quest" and "quest" not in project.executors
+    with pytest.raises(ValueError, match="'quest' is not defined"):
+        load_executor_profile({"executors": project.executors}, "quest")
+
+
+def test_a_lab_folder_without_lab_toml_yet_is_a_warning(tmp_path, settings_home, capsys):
+    (tmp_path / "half-synced").mkdir()
+    write_user(settings_home, '[lab]\npath = "%s"\n' % (tmp_path / "half-synced"))
+    project = load_project(make_project(tmp_path / "p"))
+    assert project.settings.lab is None
+    assert "has not synced yet" in capsys.readouterr().err
+
+
+def test_a_malformed_lab_toml_is_still_an_error(tmp_path, settings_home):
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / "lab.toml").write_text("[lab\n")
+    write_user(settings_home, '[lab]\npath = "%s"\n' % lab)
+    make_project(tmp_path / "p")
+    with pytest.raises(ContextError, match="Malformed TOML"):
+        load_project(tmp_path / "p")
+    make_lab(tmp_path / "lab2", '[executors.quest]\nnetid = "abc123"\n')
+    write_user(settings_home, '[lab]\npath = "%s"\n' % (tmp_path / "lab2"))
+    with pytest.raises(ContextError, match="personal"):
+        load_project(tmp_path / "p")
+
+
+def test_a_missing_lab_named_by_a_flag_is_an_error(tmp_path, settings_home):
+    with pytest.raises(SettingsFileUnavailable, match=r"does not exist \(lab from --lab\)\."):
+        Settings.load(flags={"lab.path": str(tmp_path / "nowhere")})

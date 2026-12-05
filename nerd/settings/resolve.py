@@ -39,12 +39,13 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from nerd.settings.errors import SettingsError
+from nerd.settings.errors import SettingsError, SettingsFileUnavailable
 from nerd.settings.lab import LabConfig, load_lab
 from nerd.settings.presets import preset as packaged_preset
-from nerd.settings.schema import EXECUTOR_FIELDS, NESTED_EXECUTOR_FIELDS
+from nerd.settings.schema import EXECUTOR_FIELDS, NESTED_EXECUTOR_FIELDS, USER_EXECUTOR_FIELDS
 from nerd.settings.user import UserConfig, load_user_config, user_config_path
 from nerd.specs.base import suggest
 
@@ -316,6 +317,23 @@ def _field_order(names: Iterable[str]) -> List[str]:
 
 # ------------------------------------------------------------------ settings
 
+_WARNED: set = set()
+
+
+def _warn_once(message: str) -> None:
+    """One stderr line per message per process.
+
+    A project is loaded several times in one command (discovery, then the
+    run), and the same missing lab should not be reported each time.
+    stderr keeps ``--json`` output on stdout clean.
+    """
+    if message in _WARNED:
+        return
+    _WARNED.add(message)
+    sys.stderr.write("warning: %s\n" % message)
+    sys.stderr.flush()
+
+
 class Settings:
     """The layers for one invocation, and the resolution rules over them."""
 
@@ -326,6 +344,8 @@ class Settings:
         self.environ = os.environ if environ is None else environ
         self.user = user if user is not None else UserConfig(path=user_config_path(self.environ))
         self.lab = lab
+        #: Set by :meth:`load` when the joined lab could not be read.
+        self.lab_warning: Optional[str] = None
         self.flags = dict(flags or {})
         self._ssh_user = ssh_user
         self.flag_layer = Layer("flag", "command-line flag", _unflatten(self.flags))
@@ -337,19 +357,34 @@ class Settings:
     def load(cls, *, project: Optional[Layer] = None, flags: Optional[Mapping[str, Any]] = None,
              environ: Optional[Mapping[str, str]] = None, user: Optional[UserConfig] = None,
              ssh_user: Optional[SshUserLookup] = None) -> "Settings":
-        """Read the user config and the lab it names (or ``flags['lab.path']``)."""
+        """Read the user config and the lab it names (or ``flags['lab.path']``).
+
+        A joined lab that is missing or unreadable (a synced folder that has
+        not arrived yet) is one warning, and nerd goes on without the lab's
+        layer. A ``--lab`` flag is explicit, so there it is an error, as is a
+        lab.toml that is present but wrong.
+        """
         user = user if user is not None else load_user_config(environ=environ)
         flags = dict(flags or {})
         lab_path = flags.get("lab.path") or user.lab_path
         lab = None
+        lab_warning = None
         if lab_path:
+            where = "--lab" if flags.get("lab.path") else "%s [lab].path" % user.path
             try:
                 lab = load_lab(Path(lab_path))
             except SettingsError as exc:
-                where = "--lab" if flags.get("lab.path") else "%s [lab].path" % user.path
-                raise SettingsError("%s (lab from %s)" % (exc, where), hint=exc.hint) from exc
-        return cls(project=project, user=user, lab=lab, flags=flags, environ=environ,
-                   ssh_user=ssh_user)
+                reason = str(exc).rstrip(".")
+                if not isinstance(exc, SettingsFileUnavailable) or flags.get("lab.path"):
+                    raise type(exc)("%s (lab from %s)." % (reason, where), hint=exc.hint) from exc
+                lab_warning = ("the joined lab is not available: %s. Continuing without its "
+                               "executors, defaults and QC thresholds (lab from %s)."
+                               % (reason, where))
+                _warn_once(lab_warning)
+        settings = cls(project=project, user=user, lab=lab, flags=flags, environ=environ,
+                       ssh_user=ssh_user)
+        settings.lab_warning = lab_warning
+        return settings
 
     # -- generic keys
 

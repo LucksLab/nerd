@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from nerd.settings.defaults import validate_defaults
-from nerd.settings.errors import SettingsError
+from nerd.settings.errors import SettingsError, SettingsFileUnavailable
 from nerd.settings.schema import (
     LAB_EXECUTOR_FIELDS, check_executor_table, check_keys, require_string, require_table,
 )
@@ -136,10 +136,19 @@ class LabConfig:
 def load_lab(path: Path) -> LabConfig:
     """Read and validate a lab folder's lab.toml."""
     source = lab_file_for(path)
+    # Missing is not the same as wrong: a synced lab folder may simply not
+    # have arrived yet, and callers that can go on without the lab do.
+    if not source.parent.is_dir():
+        raise SettingsFileUnavailable(
+            "Lab folder %s does not exist." % source.parent,
+            hint="If it is a synced folder, wait for it to sync; otherwise check the path, "
+                 "or create a lab with `nerd lab init PATH --name NAME`.")
     if not source.is_file():
-        raise SettingsError(
-            "No lab.toml in %s; it is not a nerd lab folder." % source.parent,
-            hint="Check the path, or create a lab there with `nerd lab init PATH --name NAME`.")
+        raise SettingsFileUnavailable(
+            "No lab.toml in %s; it is not a nerd lab folder (or has not synced yet)."
+            % source.parent,
+            hint="Check the path, wait for the folder to sync, or create a lab there "
+                 "with `nerd lab init PATH --name NAME`.")
     hint = "Fix %s by hand (it is shared: tell your lab)." % source
     raw = read_toml(source, "lab file")
     check_keys(raw, _TOP_LEVEL, str(source), hint=hint, elsewhere=_ELSEWHERE)
