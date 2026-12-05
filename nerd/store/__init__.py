@@ -12,10 +12,11 @@ The table-by-table design and its mapping from the 0.2 tables are in
 
 from nerd.store.connect import open_store, read_meta
 from nerd.store.errors import LeaseError, LegacyDatabaseError, PickError, RoleError, StoreError
+from nerd.store.lease import WriterLease
 from nerd.store.roles import seal
 from nerd.store.schema import ROLES, SCHEMA_VERSION
 
 __all__ = [
-    "open_store", "read_meta", "seal", "ROLES", "SCHEMA_VERSION",
+    "open_store", "read_meta", "seal", "WriterLease", "ROLES", "SCHEMA_VERSION",
     "StoreError", "LegacyDatabaseError", "RoleError", "LeaseError", "PickError",
 ]
