@@ -88,6 +88,28 @@ def test_a_moved_project_resolves_its_inputs_where_it_now_is(tmp_path):
     assert again.counts["samples"] == {"unchanged": 3} and again.counts["nmr_reactions"] == {"unchanged": 1}
 
 
+def test_the_steps_find_the_inputs_of_a_moved_project(tmp_path):
+    from nerd.steps import mut_count, nmr_kinetic_fit
+    from nerd.steps.stores import Workspace
+
+    lab = standard_lab(tmp_path)
+    owner_copy = _synced_folder(tmp_path / "ekc" / "Dropbox")
+    assert run(owner_copy / ".nerd" / "inputs.sqlite", read_create_config(owner_copy / "configs" / "create.yaml"),
+               lab=lab).written
+    labmate = tmp_path / "smf" / "Dropbox"
+    shutil.copytree(tmp_path / "ekc" / "Dropbox", labmate)
+
+    with Workspace(labmate / "proj", "smf") as ws:
+        units = mut_count.select_mut_count(ws, reaction_groups=["g1"])
+        assert len(units) == 3
+        for unit in units:
+            r1, r2 = mut_count.fastq_paths(unit)
+            assert r1.is_file() and r2.is_file() and labmate in r1.parents
+        (fit,) = nmr_kinetic_fit.select_nmr_kinetic_fit(ws, fit_type="degradation")
+        trace = fit.data.traces["decay_trace"]
+        assert trace.is_file() and labmate in trace.parents
+
+
 def test_data_on_another_volume_is_stored_absolute_with_a_warning(tmp_path, monkeypatch):
     real_volume = paths._volume
     monkeypatch.setattr(paths, "_volume",

@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from nerd import ids
 from nerd.errors import ConfigError, SelectionError
+from nerd.inputs.paths import resolve_input_path
 from nerd.pipeline.plugins.nmr_fit_kinetics import FitRequest, FitResult, load_nmr_fit_plugin
 from nerd.pipeline.plugins.nmr_fit_kinetics import qc as nmr_qc
 from nerd.pipeline.plugins.nmr_fit_kinetics.base import available_plugins
@@ -160,7 +161,8 @@ def select_nmr_kinetic_fit(
             if trace is None:
                 raise SelectionError("NMR reaction %s has no %s trace." % (row["kinetic_data_dir"], stored_role),
                                      hint="Register it with nmr_create, or map trace_roles to a role it has.")
-            files[plugin_role] = Path(str(trace["path"]))
+            # Stored relative to the project root; resolved where this computer sees it.
+            files[plugin_role] = resolve_input_path(ws.project, str(trace["path"]))
             trace_species[plugin_role] = trace["species"]
         settings = {"fit_type": key, "plugin": plugin_name, "plugin_options": options,
                     "species": species_value, "model": model_name, "trace_roles": roles}
@@ -184,7 +186,7 @@ def run_nmr_fit(unit: Unit, work_dir: Path) -> FitResult:
     for role, path in data.traces.items():
         if not path.expanduser().is_absolute():
             raise SelectionError("Trace %s of NMR reaction %s is the relative path %s." % (role, data.label, path),
-                                 hint="Inputs store absolute trace paths; re-register the reaction.")
+                                 hint="Select the reaction again, so its stored path is resolved.")
         source = require_file(resolve_relative(str(path), None), "Trace %s of NMR reaction %s" % (role, data.label))
         staged[role] = folder / ("%s%s" % (role, Path(source).suffix or ".csv"))
         shutil.copy2(source, staged[role])

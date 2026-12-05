@@ -27,6 +27,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 from nerd import qc
 from nerd.errors import ConfigError, NerdUserError, SelectionError
 from nerd.fastq_sources import LOCAL, local_fastq_paths, normalize_source
+from nerd.inputs.paths import resolve_input_path
 from nerd.pipeline.plugins.mutcount import MUTCOUNT_PLUGINS, load_mutcount_plugin
 from nerd.pipeline.plugins.mutcount import outputs as mc_outputs
 from nerd.specs import model_errors
@@ -110,10 +111,15 @@ def select_mut_count(
         if not nt_cache[construct_id]:
             raise SelectionError("Construct %s of sample %s has no nucleotides." % (
                 construct_id, row["sample_name"]), hint="Add its nucleotide table to the registry.")
+        # A local fq_dir is stored relative to the project root; resolve it
+        # where this computer sees the project. A remote one is used as written.
+        fq_dir = str(row["fq_dir"])
+        if normalize_source(row["fq_source"]) == LOCAL:
+            fq_dir = str(resolve_input_path(ws.project, fq_dir))
         data = MutCountInput(
             sample_id=sample_id, sample_name=str(row["sample_name"]), construct_id=construct_id,
             treated=bool(row["treated"]), nucleotides=nt_cache[construct_id],
-            fq_source=str(row["fq_source"]), fq_dir=str(row["fq_dir"]),
+            fq_source=str(row["fq_source"]), fq_dir=fq_dir,
             r1_file=str(row["r1_file"]), r2_file=str(row["r2_file"]),
         )
         unit = Unit(STEP, "sample", sample_id, str(row["sample_name"]), settings,
