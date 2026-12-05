@@ -13,9 +13,11 @@ never writes them:
 * Reads use, for each (step, subject), the most recent usable result across
   everyone; :class:`Selection` filters by owner, version, task or result,
   or keeps every version (:mod:`nerd.read.select`).
-* :func:`status_matrix` (:mod:`nerd.read.status`) and the exports
-  (:mod:`nerd.read.export`) are the data behind ``nerd status`` and
-  ``nerd export``.
+* :func:`status_matrix` (:mod:`nerd.read.status`), the exports
+  (:mod:`nerd.read.export`), :func:`check_references`
+  (:mod:`nerd.read.check`) and :func:`describe_schema` / :func:`summarize`
+  (:mod:`nerd.read.catalog`) are the data behind ``nerd status``,
+  ``nerd export``, ``nerd db check`` and ``nerd db schema|summary``.
 
 This is a package of its own, beside ``nerd.store`` (one file at a time)
 and ``nerd.steps`` (writing results), because it is the only code that
@@ -23,6 +25,8 @@ reads many files at once, and the CLI, the web UI and ``nerd query`` all
 reach the stores through it.
 """
 
+from nerd.read.catalog import describe_schema, summarize
+from nerd.read.check import CheckReport, ReferenceIssue, check_files, check_references
 from nerd.read.export import (
     EXPORTS,
     MUT_COUNT_COLUMNS,
@@ -57,5 +61,7 @@ __all__ = [
     "status_matrix", "status_tables", "render_status", "StatusMatrix",
     "EXPORTS", "MUT_COUNT_COLUMNS", "TIMECOURSE_COLUMNS", "TEMPGRAD_COLUMNS", "NMR_COLUMNS",
     "mut_count_rows", "timecourse_rows", "tempgrad_rows", "nmr_rows", "write_csv", "export_csv",
-    "complete_rates", "PUBLIC_VIEWS", "VIEW_DICTIONARY", "VIEW_SUMMARIES",
+    "check_references", "check_files", "CheckReport", "ReferenceIssue",
+    "describe_schema", "summarize", "complete_rates",
+    "PUBLIC_VIEWS", "VIEW_DICTIONARY", "VIEW_SUMMARIES",
 ]
