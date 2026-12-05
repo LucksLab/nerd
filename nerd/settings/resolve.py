@@ -19,6 +19,14 @@ Rules by kind of key:
   ``resources`` and ``env`` merge key by key too. An executor exists when
   the project or the lab defines it; a user-config entry only fills in
   fields.
+* **Personal executor fields rank the user above the project**: for
+  ``host``, ``netid``, ``remote_base_dir``, ``container_cache_dir``,
+  ``account`` and ``resources`` the order is
+  ``flag -> env -> user -> project -> lab -> preset``. Someone re-running in
+  a labmate's project gets their own SSH alias, ``/scratch`` and allocation
+  without editing that project's file, even one written before 0.3 with
+  literal values. The user config may set nothing else, so shared fields
+  keep ``flag -> env -> project -> lab -> preset``.
 * **QC thresholds replace per check.** A project's
   ``[qc.mut_count.read_depth_median]`` replaces the lab's whole entry for
   that check (both levels), and the lab's other checks still apply.
@@ -50,6 +58,8 @@ from nerd.settings.user import UserConfig, load_user_config, user_config_path
 from nerd.specs.base import suggest
 
 SOURCES = ("flag", "env", "project", "user", "lab", "preset")
+#: The order for the executor fields a person sets (USER_EXECUTOR_FIELDS).
+PERSONAL_SOURCES = ("flag", "env", "user", "project", "lab", "preset")
 #: Executor fields that steer resolution and are not passed to executors.
 META_FIELDS = ("preset", "netid")
 
@@ -508,8 +518,10 @@ class Settings:
 
         fields: Dict[str, Setting] = {}
         for field_name in _field_order(key for _, _, flat in layered for key in flat):
-            hits = [(source, origin, flat[field_name]) for source, origin, flat in layered
-                    if field_name in flat]
+            order = (PERSONAL_SOURCES if field_name.split(".", 1)[0] in USER_EXECUTOR_FIELDS
+                     else SOURCES)
+            hits = sorted(((source, origin, flat[field_name]) for source, origin, flat in layered
+                           if field_name in flat), key=lambda hit: order.index(hit[0]))
             source, origin, value = hits[0]
             fields[field_name] = Setting("executors.%s.%s" % (name, field_name), value,
                                          source, origin, tuple(hits[1:]))

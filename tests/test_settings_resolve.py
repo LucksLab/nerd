@@ -59,25 +59,29 @@ def _layered(tmp_path, settings_home, monkeypatch, *, project_body="", user_body
 
 def test_each_layer_wins_over_the_ones_below_and_reports_its_source(tmp_path, settings_home, monkeypatch):
     root = _layered(tmp_path, settings_home, monkeypatch,
-                    project_body='\n[executors.quest]\naccount = "proj-acct"\n',
+                    project_body='\n[executors.quest]\naccount = "proj-acct"\n'
+                                 'partition = "proj-part"\nhost = "proj-alias"\n',
                     user_body='[executors.quest]\nhost = "user-alias"\naccount = "user-acct"\n')
     monkeypatch.setenv("NERD_SSH_HOST_QUEST", "env-alias")
     project = load_project(root)
     settings = Settings.load(project=project.settings.project_layer,
                              flags={"executors.quest.partition": "flag-part"})
 
+    # Shared fields: flag -> env -> project -> lab -> preset.
     partition = settings.where("executors.quest.partition")
     assert (partition.value, partition.source) == ("flag-part", "flag")
-    assert [s for s, _, _ in partition.overridden] == ["lab"]
+    assert [s for s, _, _ in partition.overridden] == ["project", "lab"]
 
+    # Personal fields: flag -> env -> user -> project -> lab -> preset.
     host = settings.where("executors.quest.host")
     assert (host.value, host.source, host.origin) == ("env-alias", "env", "NERD_SSH_HOST_QUEST")
-    assert [(s, v) for s, _, v in host.overridden] == [("user", "user-alias"), ("preset", "quest")]
+    assert [(s, v) for s, _, v in host.overridden] == [
+        ("user", "user-alias"), ("project", "proj-alias"), ("preset", "quest")]
 
     account = settings.where("executors.quest.account")
-    assert (account.value, account.source) == ("proj-acct", "project")
-    assert [s for s, _, _ in account.overridden] == ["user", "lab"]
-    assert account.origin == str(root / ".nerd" / "project.toml")
+    assert (account.value, account.source) == ("user-acct", "user")
+    assert [s for s, _, _ in account.overridden] == ["project", "lab"]
+    assert account.origin == str(settings_home)
 
     kind = settings.where("executors.quest.type")
     assert (kind.value, kind.source) == ("ssh_slurm", "preset")
@@ -87,6 +91,20 @@ def test_each_layer_wins_over_the_ones_below_and_reports_its_source(tmp_path, se
     assert base.filled == "/scratch/abc123/nerd-runs"
     assert base.to_dict()["value"] == "/scratch/abc123/nerd-runs"
     assert base.to_dict()["written"] == "/scratch/{user}/nerd-runs"
+
+
+def test_personal_resources_beat_the_project_key_by_key(tmp_path, settings_home, monkeypatch):
+    root = _layered(tmp_path, settings_home, monkeypatch,
+                    project_body='\n[executors.quest.resources]\ncpus = 4\nmemory = "8G"\n',
+                    user_body='[executors.quest.resources]\nmemory = "64G"\n')
+    project = load_project(root)
+    memory = project.settings.where("executors.quest.resources.memory")
+    assert (memory.value, memory.source) == ("64G", "user")
+    assert [s for s, _, _ in memory.overridden] == ["project"]
+    cpus = project.settings.where("executors.quest.resources.cpus")
+    assert (cpus.value, cpus.source) == (4, "project")
+    assert project.executors["quest"]["resources"] == {
+        "cpus": 4, "memory": "64G", "account": "lab-acct"}
 
 
 def test_plain_keys_resolve_by_layer(tmp_path, settings_home, monkeypatch):
@@ -168,7 +186,7 @@ def test_env_host_override_applies_only_to_ssh_slurm(tmp_path, settings_home, mo
     assert "host" not in settings.executor("local").fields
 
 
-def test_project_written_before_0_3_keeps_its_literal_values(tmp_path, settings_home, monkeypatch):
+def test_project_written_before_0_3_loads_with_its_literal_values(tmp_path, settings_home, monkeypatch):
     body = ('\n[executors.quest]\ntype = "ssh_slurm"\nhost = "quest"\n'
             'remote_base_dir = "/scratch/old123/nerd-runs"\n')
     make_project(tmp_path / "p", body)
@@ -176,12 +194,32 @@ def test_project_written_before_0_3_keeps_its_literal_values(tmp_path, settings_
     assert project.owner is None and project.project_uuid is None
     profile = load_executor_profile({"executors": project.executors}, "quest")
     assert profile.options == {"host": "quest", "remote_base_dir": "/scratch/old123/nerd-runs"}
-    # The project layer outranks the user config, so its literal values win;
-    # write {user} (or drop the key) to let each person use their own.
-    write_user(settings_home, '[executors.quest]\nhost = "mine"\nremote_base_dir = "/scratch/{user}/x"\n')
+
+
+def test_user_config_overrides_an_old_projects_literal_host_and_folders(tmp_path, settings_home,
+                                                                       monkeypatch):
+    # A labmate's project, written before 0.3 with their alias and /scratch.
+    body = ('\n[executors.quest]\ntype = "ssh_slurm"\nhost = "quest-old123"\n'
+            'remote_base_dir = "/scratch/old123/nerd-runs"\n'
+            'container_cache_dir = "/scratch/old123/cache"\npartition = "buyin"\n')
+    make_project(tmp_path / "p", body)
+    project_file = tmp_path / "p" / ".nerd" / "project.toml"
+    before = project_file.read_text()
+    write_user(settings_home, '[user]\nname = "Ada"\nnetid = "abc123"\n\n'
+               '[executors.quest]\nhost = "quest-ada"\n'
+               'remote_base_dir = "/scratch/{user}/nerd-runs"\n'
+               'container_cache_dir = "/scratch/{user}/cache"\n')
     project = load_project(tmp_path / "p")
-    assert project.executors["quest"]["host"] == "quest"
-    assert project.settings.where("executors.quest.host").overridden[0][0] == "user"
+    profile = load_executor_profile({"executors": project.executors}, "quest")
+    assert profile.options["host"] == "quest-ada"
+    assert profile.options["remote_base_dir"] == "/scratch/abc123/nerd-runs"
+    assert profile.options["container_cache_dir"] == "/scratch/abc123/cache"
+    assert profile.options["partition"] == "buyin"  # shared: still the project's
+    for field in ("host", "remote_base_dir", "container_cache_dir"):
+        setting = project.settings.where("executors.quest.%s" % field)
+        assert setting.source == "user" and setting.origin == str(settings_home)
+        assert setting.overridden[0][0] == "project"
+    assert project_file.read_text() == before
 
 
 def test_preset_named_in_an_analysis_yaml_fills_unset_fields():
