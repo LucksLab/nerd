@@ -11,6 +11,9 @@ returns a structured report instead of printing.
 * :func:`inputs_from_sheet`, :func:`load_sheet_inputs`: a sample sheet to
   the mapping ``create_inputs`` takes; :func:`read_create_config`: a create
   YAML (with the sheets it names) to the same.
+* :func:`resolve_input_path`: a usable path for a local path the store
+  holds; local paths are stored relative to the project root
+  (``project:../data``, see :mod:`nerd.inputs.paths`).
 * :mod:`nerd.inputs.conditions`: parsing of additives (``ZTP:1mM;MgCl2:10mM``),
   ``varies``, replicates (``a`` is 1) and concentrations.
 
@@ -47,6 +50,7 @@ Every row may also carry ``row`` (its line or position, for issues) and
 
 from nerd.inputs.create import INPUTS_STORE, SECTIONS, create_inputs, inputs_store_path
 from nerd.inputs.issues import ERROR, WARNING, InputsReport, Issue
+from nerd.inputs.paths import PROJECT_PREFIX, resolve_input_path
 from nerd.inputs.sheets import (
     InputsConfigError, inputs_from_sheet, load_sheet_inputs, read_create_config,
 )
@@ -54,5 +58,5 @@ from nerd.inputs.sheets import (
 __all__ = [
     "create_inputs", "inputs_store_path", "INPUTS_STORE", "SECTIONS", "InputsReport", "Issue",
     "ERROR", "WARNING", "inputs_from_sheet", "load_sheet_inputs", "read_create_config",
-    "InputsConfigError",
+    "InputsConfigError", "resolve_input_path", "PROJECT_PREFIX",
 ]

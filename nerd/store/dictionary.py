@@ -44,6 +44,9 @@ ColumnSpec = Tuple[str, Optional[str], Optional[list]]
 
 _CREATED = ("UTC time the row was written.", None, None)
 _ADDED_BY = ("people.id of the person who added the registry entry.", None, None)
+# Local paths in the inputs store (nerd.inputs.paths).
+_PROJECT_PATH = (": project:<path relative to the project root>, or absolute for data on another "
+                 "drive or volume.")
 _RESULT = ("results.id of the result the row belongs to.", None, None)
 _FIT_INDEX = ("Number of the fit within its result (1, 2, ...).", None, None)
 _SITE = ("Nucleotide position in the construct (nucleotides.site).", None, None)
@@ -156,7 +159,9 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "sample_name": ("Sample name.", None, None),
         "sequencing_run_id": ("sequencing_runs.id.", None, None),
         "fq_source": ("Where the FASTQ files live: 'local', 'remote_hpc:<executor>' or 'sra'.", None, None),
-        "fq_dir": ("Directory holding the FASTQ files: absolute for local, as written for remote.", None, None),
+        "fq_dir": ("Directory holding the FASTQ files: for a local source project:<path relative to the "
+                   "project root> (absolute only for data on another drive or volume); for a remote one, "
+                   "as written.", None, None),
         "r1_file": ("Read-1 FASTQ file name.", None, None),
         "r2_file": ("Read-2 FASTQ file name.", None, None),
         "construct_id": ("constructs.id.", None, None),
@@ -221,16 +226,16 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "substrate_concentration_m": ("Substrate concentration.", MOLAR, None),
         "buffer_id": ("buffers.id.", None, None),
         "nmr_machine": ("NMR instrument.", None, None),
-        "kinetic_data_dir": ("Directory with the kinetic data.", None, None),
-        "mnova_analysis_dir": ("Directory with the Mnova analysis.", None, None),
-        "raw_fid_dir": ("Directory with the raw FIDs.", None, None),
+        "kinetic_data_dir": ("Directory with the kinetic data" + _PROJECT_PATH, None, None),
+        "mnova_analysis_dir": ("Directory with the Mnova analysis" + _PROJECT_PATH, None, None),
+        "raw_fid_dir": ("Directory with the raw FIDs" + _PROJECT_PATH, None, None),
         "created_at": _CREATED,
     },
     "nmr_reaction_additives": _additive_link("nmr_reactions", "nmr_reaction_id"),
     "nmr_trace_files": {
         "nmr_reaction_id": ("nmr_reactions.id.", None, None),
         "role": ("Role of the trace in the fit, such as decay_trace.", None, None),
-        "path": ("Absolute path to the trace file.", None, None),
+        "path": ("The trace file" + _PROJECT_PATH, None, None),
         "species": ("Species the trace follows.", None, None),
         "checksum": ("Checksum of the trace file.", None, None),
         "task_id": ("core_tasks.id of the task that registered the trace (not a foreign key).", None, None),

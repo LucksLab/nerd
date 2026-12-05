@@ -111,6 +111,8 @@ The inputs file keeps a copy of every lab registry entry it uses, so a project i
 | `nmr_reaction_additives` | `nmr_reaction_id, additive_id` | concentration and unit of each additive in an NMR reaction |
 | `nmr_trace_files` | `nmr_reaction_id, role` | path, species, checksum, task_id |
 
+**Local paths are relative to the project root.** A local `samples.fq_dir`, the three `nmr_reactions` directories and `nmr_trace_files.path` are stored as `project:<relative path>`, for example `project:../demo_data/probe_data`, written with `/`. The relative part may climb out of the project with `..`. Readers call `nerd.inputs.resolve_input_path(project_root, stored)`, where `project_root` is the folder holding `.nerd/` as this computer sees it. A project in Dropbox then resolves on every labmate's computer, whatever their home folder. Data on another drive or volume than the project is stored absolute, with a `path_not_portable` warning at import. A remote `fq_dir` is stored as written.
+
 `reaction_groups.varies` is one of `time`, `temperature`, `probe_concentration` or `additive:<additive id>` (`nerd.store.schema.is_valid_varies`). A2 validates that only that condition differs among the treated members (`nerd/inputs/groups.py`).
 
 ### Results (R, S)
@@ -222,7 +224,7 @@ New registry tables with no 0.2 source: `buffer_components`, `additives` (0.2 ha
 | `sequencing_samples.seqrun_id` | `samples.sequencing_run_id` | |
 | `sequencing_samples.sample_name` | `samples.sample_name` | |
 | `sequencing_samples.fq_source` | `samples.fq_source` | |
-| `sequencing_samples.fq_dir` | `samples.fq_dir` | absolute for a local source (resolved by the path rule); as written for a remote one |
+| `sequencing_samples.fq_dir` | `samples.fq_dir` | `project:` + a path relative to the project root for a local source (resolved by the path rule first); as written for a remote one |
 | `sequencing_samples.r1_file` | `samples.r1_file` | |
 | `sequencing_samples.r2_file` | `samples.r2_file` | |
 | `sequencing_samples.to_drop` | dropped | `drop` goes away; a result records the samples it leaves out as `result_uses` rows with role `excluded` (A3) |
@@ -578,14 +580,14 @@ Both touch only the registry and input tables of the inputs role, and the schema
 6. **A sample is its sequencing run plus its name.** Importing the same rows again is a no-op. A changed value on an existing sample is a `sample_changed` issue, never an overwrite, because results may already use it. A sample may join a further group; leaving one is refused. Two rows for one sample are one sample when they agree (old sheets list a shared control once per group) and `duplicate_sample` when they do not. Sequencing runs (by run name), groups (by label) and NMR reactions (by `kinetic_data_dir`) follow the same rule.
 7. **`varies` is declared or inferred.** A group's `varies` comes from `reaction_groups:` entries or the samples' `varies` column. Without one it is inferred as the single condition that differs among the treated members. Zero or several is `varies_needed`. A declared condition that does not differ only warns (`varies_constant`). Untreated controls may differ from the treated members in probe, probe concentration and the varied condition. Construct, buffer and RT protocol never vary. A group whose member row has an error of its own is checked once that row is fixed, so one bad cell is reported once.
 8. **Additives are compared in mol/L and stored as written.** `sample_additives` and `nmr_reaction_additives` keep the concentration and unit as typed (`50`, `uM`). An additive a sample does not list counts as 0, so `ZTP:0mM` and no ZTP are the same condition. Units are M, mM, uM (also µM) and nM.
-9. **Paths are stored absolute.** A local `fq_dir`, `kinetic_data_dir`, `mnova_analysis_dir`, `raw_fid_dir` and trace file path resolve against the file they are written in (the path rule) and are stored resolved. Trace files are stored with a `sha256:` checksum. A trace that changed since import warns `trace_changed`; a new trace role is added to an existing reaction.
+9. **Paths are stored relative to the project root.** A local `fq_dir`, `kinetic_data_dir`, `mnova_analysis_dir`, `raw_fid_dir` and trace file path resolve against the file they are written in (the path rule). Files are checked there, and the path is then stored as `os.path.relpath(resolved, project_root)` with the prefix `project:` (see "Local paths are relative to the project root" above). `create_inputs(project_root=...)` defaults to the folder holding the store's `.nerd/`. Sample and reaction identity compare the stored form, so a labmate importing the same config from their copy of the folder changes nothing. When the data is on another drive or volume than the project (a different `st_dev`, or a Windows drive `relpath` cannot cross), the path is stored absolute with a `path_not_portable` warning naming it. Trace files are stored with a `sha256:` checksum. A trace that changed since import warns `trace_changed`; a new trace role is added to an existing reaction.
 10. **Replicates are integers.** A letter maps a → 1, b → 2; reaction times stay floats.
 11. **Not in A2:** `derived_samples` (refused with `not_supported`; `nerd run create` still imports them), `people` copies, and a `core_tasks` row for the import. The CLI, wizard and web UI present `InputsReport`; `nerd run create` and `nerd run nmr_create` are unchanged.
 
 ## Open questions for later tasks
 
 - **Registry IDs are slugs of the name.** `nerd/ids.py` makes buffer, additive and probe IDs from the name (`buf_schwalbe-bistris`), not from a hash of the normalized fields as the A1 plan text says. Two buffers with one name but different pH or composition get the same ID. A2 refuses the second with a `registry_conflict` and asks for another name; A5's `nerd lab add` does the same.
-- **Absolute paths in a shared project.** A2 stores local FASTQ and NMR paths resolved, as 0.2 did. A project in Dropbox opened from another computer (a different home folder) then points at paths that do not exist there. Storing paths relative to the project root, or re-rooting them on read, needs a decision before the cutover.
+- **Paths in a saved file.** A saved store sits in the lab's `saved/` folder, not in the project, so its `project:` paths need the source project's root (or a re-rooting when A6 copies the inputs).
 - **Correcting an imported sample.** A changed value is refused, with no update path. A correction command that versions the sample, or that refuses when a result uses it, is open.
 - **Replicate is not a group condition.** Replicates of one time course may share a group or have their own; nothing checks which.
 - **Leases and detached tasks.** A detached worker and the CLI on one computer are different pids, so they conflict while both hold the lease. *A3:* the steps take the lease only around each write transaction. If writes still collide, the lease could become per-host.

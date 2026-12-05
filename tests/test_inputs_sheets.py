@@ -7,14 +7,16 @@ from collections import Counter
 
 import pytest
 
-from nerd.inputs import InputsConfigError, inputs_from_sheet, load_sheet_inputs, read_create_config
+from nerd.inputs import (
+    InputsConfigError, inputs_from_sheet, load_sheet_inputs, read_create_config, resolve_input_path,
+)
 from nerd.samples.check import check_sheet, load_sheet
 from nerd.sheetbuilder.catalog import EntityCatalog
 from nerd.sheetbuilder.export import export
 from nerd.sheetbuilder.model import SAMPLE_COLUMNS, Sheet, columns_for
 from nerd.sheetbuilder.validate import validate
 from tests.inputs_helpers import (
-    DEMO_CONFIGS, DEMO_SHEET, RUN, count, fastq_dir, make_lab, query, run, standard_lab,
+    DEMO_CONFIGS, DEMO_SHEET, REPO, RUN, count, fastq_dir, make_lab, query, run, standard_lab,
 )
 
 HEADER = ["sequencing_run_name", "sample_name", "fq_dir", "r1_file", "r2_file", "reaction_group",
@@ -43,8 +45,10 @@ def test_the_demo_sheet_imports_end_to_end(tmp_path):
     inputs = read_create_config(DEMO_CONFIGS / "create_meta.yaml")
     inputs.update(read_create_config(DEMO_CONFIGS / "create_probing_samples.yaml"))
     assert len(inputs["samples"]) == 78
-    report = run(store, inputs, lab=lab)
+    # The demo project is demo_folder/, which holds demo_data/.
+    report = run(store, inputs, lab=lab, project_root=REPO / "demo_folder")
     assert report.ok and report.written, [i.line() for i in report.issues[:5]]
+    assert not report.warnings
 
     assert count(store, "samples") == 78 and count(store, "reaction_groups") == 11
     groups = query(store, "SELECT varies, reaction_time_s FROM reaction_groups")
@@ -53,13 +57,15 @@ def test_the_demo_sheet_imports_end_to_end(tmp_path):
     assert {g["varies_from"] for g in report.reaction_groups} == {"inferred"}
     # Every sample is in a group; the demo's controls each belong to one.
     assert count(store, "reaction_group_members") == 78
-    # Paths in the sheet resolve against the sheet, not the working directory.
+    # Paths in the sheet resolve against the sheet, and are stored relative to the project.
     (fq_dir,) = {r["fq_dir"] for r in query(store, "SELECT DISTINCT fq_dir FROM samples")}
-    assert fq_dir == str((DEMO_SHEET.parent / "../../../demo_data/probe_data").resolve())
+    assert fq_dir == "project:demo_data/probe_data"
+    assert resolve_input_path(REPO / "demo_folder", fq_dir) == \
+        (DEMO_SHEET.parent / "../../../demo_data/probe_data").resolve()
     # Issues point at sheet lines: the first data row is line 2.
     assert min(s["row"] for s in report.samples) == 2
 
-    again = run(store, inputs, lab=lab)
+    again = run(store, inputs, lab=lab, project_root=REPO / "demo_folder")
     assert again.ok and not again.written and again.counts["samples"] == {"unchanged": 78}
 
 

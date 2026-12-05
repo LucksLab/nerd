@@ -144,6 +144,8 @@ class InputsReport:
     store: str
     dry_run: bool
     written: bool = False
+    #: The folder local paths are stored relative to (see nerd.inputs.paths).
+    project_root: Optional[str] = None
     lab: Optional[str] = None
     issues: List[Issue] = field(default_factory=list)
     counts: Dict[str, Dict[str, int]] = field(default_factory=dict)
@@ -169,6 +171,7 @@ class InputsReport:
         return {
             "schema_version": "1.0",
             "store": self.store,
+            "project_root": self.project_root,
             "lab": self.lab,
             "dry_run": self.dry_run,
             "written": self.written,

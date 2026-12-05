@@ -131,7 +131,9 @@ def test_a_relative_fq_dir_resolves_against_the_file_it_is_written_in(store, lab
                  row=7)
     report = run(store, {"sequencing_runs": [RUN], "samples": [row]}, lab=lab)
     assert report.ok, [i.line() for i in report.issues]
-    assert query(store, "SELECT fq_dir FROM samples")[0]["fq_dir"] == str((tmp_path / "fastq").resolve())
+    # Stored relative to the project root (proj/, which holds .nerd/).
+    assert query(store, "SELECT fq_dir FROM samples")[0]["fq_dir"] == "project:../fastq"
+    assert report.project_root == str((tmp_path / "proj").resolve())
     assert report.samples[0]["row"] == 7
 
 

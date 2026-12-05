@@ -14,6 +14,10 @@ probes), sequencing runs, samples, reaction groups and NMR reactions. It
    IMMEDIATE`` transaction (in case the store changed meanwhile) and writes
    everything, or nothing if any check now fails.
 
+Local paths are stored relative to the project root (``project:...``, see
+:mod:`nerd.inputs.paths`), so the project works from every labmate's copy
+of the synced folder.
+
 Importing the same rows again is a no-op. A sample is the same sample when
 its sequencing run and name match; one whose values changed is an issue,
 never a silent overwrite, since results may already use it. The same holds
@@ -33,8 +37,10 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from nerd import ids
+from nerd.fastq_sources import LOCAL
 from nerd.inputs import groups as group_rules
 from nerd.inputs import normalize
+from nerd.inputs import paths
 from nerd.inputs import registry as reg
 from nerd.inputs.conditions import ADDITIVE_PREFIX, condition_key, to_molar
 from nerd.inputs.issues import InputsReport, Issues, Where
@@ -167,6 +173,7 @@ def create_inputs(
     owner: str,
     project_uuid: str,
     lab: LabArg = None,
+    project_root: Optional[Union[str, Path]] = None,
     origin: Optional[Union[str, Path]] = None,
     dry_run: bool = False,
     check_files: bool = True,
@@ -189,6 +196,9 @@ def create_inputs(
             for the lab joined in the user config (none is fine), a lab
             folder, a :class:`~nerd.settings.lab.LabConfig`, or ``False``
             for no lab.
+        project_root: The folder local paths are stored relative to;
+            by default the folder that holds the store's ``.nerd/`` (or
+            the store's own folder, for a store elsewhere).
         origin: The file relative paths in rows without a ``file`` key
             resolve against (the YAML the rows came from).
         dry_run: Check and plan only; write nothing, not even to the lab.
@@ -208,12 +218,16 @@ def create_inputs(
     store = Path(store)
     origin_path = Path(origin) if origin is not None else None
     owner_id = schema.person_id(owner)
+    root = _project_root(store, project_root)
     issues = Issues()
-    report = InputsReport(store=str(store), dry_run=dry_run)
+    report = InputsReport(store=str(store), dry_run=dry_run, project_root=str(root))
 
     read = _read(inputs, issues, origin_path)
     if check_files:
         normalize.check_fastqs(read.samples, issues, executors)
+    # Files are checked at the paths this computer sees; the store keeps them
+    # relative to the project root, which every labmate's copy resolves.
+    _store_paths(read, root, issues)
     lab_config = _lab(lab, issues)
     report.lab = str(lab_config.root) if lab_config is not None else None
     lab_list = reg.lab_entries(lab_config.root if lab_config is not None else None, issues)
@@ -313,6 +327,40 @@ def _read(inputs: Mapping[str, Any], issues: Issues, origin: Optional[Path]) -> 
         nmr=normalize.read_nmr_reactions(rows["nmr_reactions"], issues, origin),
         rejected_groups=rejected_groups,
     )
+
+
+def _project_root(store: Path, project_root: Optional[Union[str, Path]]) -> Path:
+    if project_root is not None:
+        return Path(project_root).expanduser().resolve()
+    folder = store.expanduser().resolve().parent
+    return folder.parent if folder.name == INPUTS_STORE.parent.name else folder
+
+
+def _store_paths(read: _Read, root: Path, issues: Issues) -> None:
+    """Rewrite local paths into the form the store holds (``project:...``)."""
+
+    def stored(path: str, where: Where, field_name: str) -> str:
+        value = paths.to_stored(path, root)
+        if value is not None:
+            return value
+        issues.warning(
+            "path_not_portable", "%s is on another drive or volume than the project (%s), so it is "
+            "stored as an absolute path, which a labmate's computer may not have." % (path, root),
+            hint="Keep the data inside the project's synced folder (or beside it in the same tree), "
+                 "and import again with the new path.",
+            where=where, field=field_name, value=path, merge_key=("path", path))
+        return path
+
+    for sample in read.samples:
+        if sample.fq_source == LOCAL:
+            sample.fq_dir = stored(sample.fq_dir, sample.where, "fq_dir")
+    for reaction in read.nmr:
+        for key in ("kinetic_data_dir", "mnova_analysis_dir", "raw_fid_dir"):
+            value = getattr(reaction, key)
+            if value is not None:
+                setattr(reaction, key, stored(value, reaction.where, key))
+        for trace in reaction.trace_files:
+            trace.path = stored(trace.path, reaction.where, "trace_files.%s" % trace.role)
 
 
 def _lab(lab: LabArg, issues: Issues):
