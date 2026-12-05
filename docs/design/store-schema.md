@@ -1,6 +1,6 @@
 # nerd stores: the 0.3 schema
 
-Status: written 2026-12-05 for wave 4.5a, task A1. The code is in `nerd/store/`. Nothing in the pipeline uses it yet; A2 (inputs), A3 (results) and A4 (reading across files) port the pipeline onto it, and A6 (save to lab) builds saved stores. This page is their reference: what each file holds, the rules for versions and picks, and where every 0.2 table and column goes.
+Status: written 2026-12-05 for wave 4.5a, task A1; updated by A3 (results) and A2 (inputs), whose schema changes and decisions are listed at the end. The code is in `nerd/store/`; `nerd/steps/` writes results files and `nerd/inputs/` the inputs file. Nothing in the pipeline uses it yet; A2 (inputs), A3 (results) and A4 (reading across files) port the pipeline onto it, and A6 (save to lab) builds saved stores. This page is their reference: what each file holds, the rules for versions and picks, and where every 0.2 table and column goes.
 
 ## Files and roles
 
@@ -85,11 +85,11 @@ Writable by role: **I** = inputs, **R** = results, **S** = saved (until sealed).
 
 ### Registry copies (I, S)
 
-The inputs file keeps a copy of every lab registry entry it uses, so a project is self-contained.
+The inputs file keeps a copy of every lab registry entry it uses, so a project is self-contained. `nerd.inputs.create_inputs` copies an entry the first time a sample or NMR reaction uses it, and never changes a copy afterwards. A lab entry that differs from the project's copy is a `registry_conflict` issue, not an update.
 
 | Table | Key | Holds |
 |---|---|---|
-| `constructs` | `id` | family, name, version, sequence, disp_name, added_by |
+| `constructs` | `id` | family, name, version (both NULL when the registry entry gives none), sequence, disp_name, added_by |
 | `nucleotides` | `construct_id, site` | base and base_region of each site |
 | `buffers` | `id` | name, disp_name, pH, composition (free text), added_by |
 | `buffer_components` | `buffer_id, name` | structured composition: position, concentration, unit |
@@ -102,7 +102,7 @@ The inputs file keeps a copy of every lab registry entry it uses, so a project i
 | Table | Key | Holds |
 |---|---|---|
 | `sequencing_runs` | `id` | run_name, date, sequencer, run_manager |
-| `samples` | `id` | one probing reaction and its FASTQ pair: sequencing_run_id, sample_name, fq_source, fq_dir, r1_file, r2_file, construct_id, buffer_id, probe_id, temperature_c, probe_concentration_m, reaction_time_s, treated, replicate, rt_protocol, done_by |
+| `samples` | `id`; unique `(sequencing_run_id, sample_name)` | one probing reaction and its FASTQ pair: sequencing_run_id, sample_name, fq_source, fq_dir, r1_file, r2_file, construct_id, buffer_id, probe_id, temperature_c, probe_concentration_m, reaction_time_s, treated, replicate, rt_protocol, done_by |
 | `sample_additives` | `sample_id, additive_id` | concentration and unit of each additive in a sample |
 | `derived_samples` | `id` | a subsampled or filtered child of a sample: parent_sample_id, child_name, kind, tool, cmd_template, params_json, cache_key |
 | `reaction_groups` | `id` | label, `varies`, and the fixed conditions: construct_id, buffer_id, probe_id, temperature_c, probe_concentration_m, reaction_time_s, rt_protocol (NULL for the condition that varies) |
@@ -111,7 +111,7 @@ The inputs file keeps a copy of every lab registry entry it uses, so a project i
 | `nmr_reaction_additives` | `nmr_reaction_id, additive_id` | concentration and unit of each additive in an NMR reaction |
 | `nmr_trace_files` | `nmr_reaction_id, role` | path, species, checksum, task_id |
 
-`reaction_groups.varies` is one of `time`, `temperature`, `probe_concentration` or `additive:<additive id>` (`nerd.store.schema.is_valid_varies`). A2 validates that only that condition differs among the treated members.
+`reaction_groups.varies` is one of `time`, `temperature`, `probe_concentration` or `additive:<additive id>` (`nerd.store.schema.is_valid_varies`). A2 validates that only that condition differs among the treated members (`nerd/inputs/groups.py`).
 
 ### Results (R, S)
 
@@ -201,10 +201,10 @@ Every 0.2 column, and where it lives now. A2 owns the input tables, A3 the resul
 | `meta_nucleotides.site` | `nucleotides.site` | |
 | `meta_nucleotides.base` | `nucleotides.base` | |
 | `meta_nucleotides.base_region` | `nucleotides.base_region` | |
-| `meta_buffers.id` | `buffers.id` | `nerd.ids.named_id("buffer", name)`. Two 0.2 buffers with one name but different pH or composition collide; A2 must refuse or rename. |
+| `meta_buffers.id` | `buffers.id` | `nerd.ids.named_id("buffer", name)`. Two 0.2 buffers with one name but different pH or composition collide; A2 refuses the second with a `registry_conflict` issue. |
 | `meta_buffers.name` | `buffers.name` | |
 | `meta_buffers.pH` | `buffers.pH` | |
-| `meta_buffers.composition` | `buffers.composition` | free text, kept as entered; A2 also parses it into `buffer_components` |
+| `meta_buffers.composition` | `buffers.composition` | free text, kept as entered; A2 also parses it into `buffer_components` when every part reads as `<number> <unit> <name>` |
 | `meta_buffers.disp_name` | `buffers.disp_name` | |
 
 New registry tables with no 0.2 source: `buffer_components`, `additives` (0.2 had to encode a ligand as a separate buffer), `probes` (0.2 stored the probe as text on each reaction), `people`.
@@ -222,7 +222,7 @@ New registry tables with no 0.2 source: `buffer_components`, `additives` (0.2 ha
 | `sequencing_samples.seqrun_id` | `samples.sequencing_run_id` | |
 | `sequencing_samples.sample_name` | `samples.sample_name` | |
 | `sequencing_samples.fq_source` | `samples.fq_source` | |
-| `sequencing_samples.fq_dir` | `samples.fq_dir` | |
+| `sequencing_samples.fq_dir` | `samples.fq_dir` | absolute for a local source (resolved by the path rule); as written for a remote one |
 | `sequencing_samples.r1_file` | `samples.r1_file` | |
 | `sequencing_samples.r2_file` | `samples.r2_file` | |
 | `sequencing_samples.to_drop` | dropped | `drop` goes away; a result records the samples it leaves out as `result_uses` rows with role `excluded` (A3) |
@@ -559,9 +559,35 @@ A3 adds `nerd/steps/`: one module per step (`mut_count`, `timecourse`, `tempgrad
 10. **Claims.** `nerd.steps.common.claim` writes pending headers before the engine runs, so a second launch is a cache hit; `record` with the same `task_id` fills the claimed result instead of versioning it.
 11. **Settings.** mut_count stores the plugin, version and options with defaults filled in, without `n_proc` (it does not change the counts). Engine options are stored as given, without null values.
 
+## Schema changes in A2
+
+Both touch only the registry and input tables of the inputs role, and the schema version stays 1: no inputs file has been written by a release yet.
+
+1. **`constructs.family` and `constructs.version` are nullable** (were `NOT NULL`). A lab entry made with `nerd lab add construct` has a name, display name and sequence only, and the project copy must not invent the other two. The dictionary says NULL means the registry entry gives none.
+2. **`samples` is unique on `(sequencing_run_id, sample_name)`** (was `(sequencing_run_id, sample_name, fq_source, fq_dir)`). A sample is identified by its sequencing run and name, so the same name with a moved FASTQ folder is the same sample with a changed value, which `create_inputs` reports, not a second sample.
+
+`nerd/store/dictionary.py` was updated to match, and its meanings for `reaction_groups.construct_id`, `buffer_id`, `probe_id` and `rt_protocol` now say what A2 enforces: construct, buffer and RT protocol never vary within a group, and `probe_id` is the treated members' probe.
+
+## Decisions made in A2
+
+1. **`create_inputs` validates everything, then writes in one transaction.** It reads every row, checks local FASTQs, nt_info and NMR trace files, resolves references and checks groups before it opens the store for writing. It then takes the writer lease, plans again inside `BEGIN IMMEDIATE` and writes everything, or nothing if any check fails. A dry run stops after the first plan. A re-import that changes nothing does not open the store for writing at all.
+2. **Issues, not exceptions.** Every problem is an `Issue` (severity, code, message, hint, section, rows, file, field, value, kind, name, fix). Issues about the same thing are merged, for example one `not_in_registry` per missing construct listing every row that uses it. Only a wrong owner (`RoleError`), a held lease, or a `lab` argument that is not a lab raises.
+3. **References resolve by ID, name or disp_name** (case-insensitive, then the slug of the name) against the import's own definitions, the project's copies and the joined lab. An unknown name is `not_in_registry` with `fix = {"action": "add_to_registry", "kind": ..., "name": ...}`. A name two entries share is `ambiguous_reference`.
+4. **Definitions in an import go to the lab.** Constructs, buffers, additives and probes defined in a create YAML are added through `nerd.settings.registry.add_entry`, after every check passes and before the store transaction. With no lab joined they stay in the project with a `no_lab` warning, and a later import with a lab joined adds them. A definition that differs from the lab entry is a `registry_conflict`. One that only adds descriptive fields the lab entry lacks (a construct's family or version, a buffer's display name or composition, an additive's default unit, a probe's display name or solvent) warns `registry_incomplete`, and the project keeps the fuller copy.
+5. **Lab entries carry what the store needs.** A construct defined with `nt_info` is written to the lab with compact `sites` (`-19..-1,1..36,61..85`) and `regions` strings when its numbering is not the default from the sequence's case. A lab construct whose numbering cannot be worked out (IUPAC codes, more than three case runs) cannot be copied. Buffers are written with structured `components` and the free-text `composition`. Additives may carry `default_unit`, which fills a bare number in an `additives` cell.
+6. **A sample is its sequencing run plus its name.** Importing the same rows again is a no-op. A changed value on an existing sample is a `sample_changed` issue, never an overwrite, because results may already use it. A sample may join a further group; leaving one is refused. Two rows for one sample are one sample when they agree (old sheets list a shared control once per group) and `duplicate_sample` when they do not. Sequencing runs (by run name), groups (by label) and NMR reactions (by `kinetic_data_dir`) follow the same rule.
+7. **`varies` is declared or inferred.** A group's `varies` comes from `reaction_groups:` entries or the samples' `varies` column. Without one it is inferred as the single condition that differs among the treated members. Zero or several is `varies_needed`. A declared condition that does not differ only warns (`varies_constant`). Untreated controls may differ from the treated members in probe, probe concentration and the varied condition. Construct, buffer and RT protocol never vary. A group whose member row has an error of its own is checked once that row is fixed, so one bad cell is reported once.
+8. **Additives are compared in mol/L and stored as written.** `sample_additives` and `nmr_reaction_additives` keep the concentration and unit as typed (`50`, `uM`). An additive a sample does not list counts as 0, so `ZTP:0mM` and no ZTP are the same condition. Units are M, mM, uM (also µM) and nM.
+9. **Paths are stored absolute.** A local `fq_dir`, `kinetic_data_dir`, `mnova_analysis_dir`, `raw_fid_dir` and trace file path resolve against the file they are written in (the path rule) and are stored resolved. Trace files are stored with a `sha256:` checksum. A trace that changed since import warns `trace_changed`; a new trace role is added to an existing reaction.
+10. **Replicates are integers.** A letter maps a → 1, b → 2; reaction times stay floats.
+11. **Not in A2:** `derived_samples` (refused with `not_supported`; `nerd run create` still imports them), `people` copies, and a `core_tasks` row for the import. The CLI, wizard and web UI present `InputsReport`; `nerd run create` and `nerd run nmr_create` are unchanged.
+
 ## Open questions for later tasks
 
-- **Registry IDs are slugs of the name.** `nerd/ids.py` makes buffer, additive and probe IDs from the name (`buf_schwalbe-bistris`), not from a hash of the normalized fields as the A1 plan text says. Two buffers with one name but different pH or composition get the same ID. A2 and A5 must refuse that or ask for a new name.
+- **Registry IDs are slugs of the name.** `nerd/ids.py` makes buffer, additive and probe IDs from the name (`buf_schwalbe-bistris`), not from a hash of the normalized fields as the A1 plan text says. Two buffers with one name but different pH or composition get the same ID. A2 refuses the second with a `registry_conflict` and asks for another name; A5's `nerd lab add` does the same.
+- **Absolute paths in a shared project.** A2 stores local FASTQ and NMR paths resolved, as 0.2 did. A project in Dropbox opened from another computer (a different home folder) then points at paths that do not exist there. Storing paths relative to the project root, or re-rooting them on read, needs a decision before the cutover.
+- **Correcting an imported sample.** A changed value is refused, with no update path. A correction command that versions the sample, or that refuses when a result uses it, is open.
+- **Replicate is not a group condition.** Replicates of one time course may share a group or have their own; nothing checks which.
 - **Leases and detached tasks.** A detached worker and the CLI on one computer are different pids, so they conflict while both hold the lease. *A3:* the steps take the lease only around each write transaction. If writes still collide, the lease could become per-host.
 - **Which fit to apply to endpoint data** (open on the science side). A3 stores both views and fits only what a config names.
 - **Stale claims** (A4). A pending or running result left by a task that died is a cache hit for every later launch. The task system should mark such results failed, so they are retried in place.
