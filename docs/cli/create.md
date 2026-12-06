@@ -105,7 +105,7 @@ When loading samples:
 
 ## What the import reports
 
-`--dry-run` lists, per table, what would be new and what is unchanged, and every error and warning, and writes nothing. A real run prints the same counts in its summary; `--json` puts the whole import report under `metrics.inputs`. The run directory holds `qc.json` and `report.html`.
+`--dry-run` lists, per table, what would be new and what is unchanged, and every error and warning, and writes nothing. When it finds an error it exits 1 (as `nerd config validate` does), so a script can stop before the real import. A real run prints the same counts in its summary; `--json` puts the whole import report under `metrics.inputs`. The run directory holds `qc.json` and `report.html`.
 
 ---
 

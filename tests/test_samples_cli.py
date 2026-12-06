@@ -320,6 +320,26 @@ def test_sheet_run_config_defaults_label_to_stem(tmp_path):
     assert sheet_run_config(sheet, "custom")["run"]["label"] == "custom"
 
 
+def test_a_dry_run_that_finds_errors_exits_1(cli_runner, tmp_path, monkeypatch):
+    # No constructs, buffers or sequencing runs imported yet: the plan has errors.
+    root = _project(tmp_path / "proj")
+    monkeypatch.chdir(root)
+    header = "sequencing_run_name," + CREATE_HEADER
+    sheet = _sheet(root / "sheets" / "plate_7.csv", ["r1," + r for r in _good_rows("../fastq")], header)
+    _fq_files(root / "fastq")
+
+    dry = cli_runner.invoke(app, ["create", "samples", str(sheet), "--dry-run"])
+    assert dry.exit_code == 1, dry.output
+    assert "create (dry run): nothing was written" in dry.output
+    assert "ERROR  " in dry.output
+    as_json = cli_runner.invoke(app, ["create", "samples", str(sheet), "--dry-run", "--json"])
+    assert as_json.exit_code == 1
+    payload = json.loads(as_json.stdout)
+    assert payload["status"] == "dry_run"
+    assert any(issue["severity"] == "error" for issue in payload["plan"]["inputs"]["issues"])
+    assert _inputs(root, "SELECT COUNT(*) FROM samples") == [(0,)]
+
+
 def test_create_samples_accepts_a_csv(cli_runner, tmp_path, monkeypatch):
     root = _project(tmp_path / "proj")
     monkeypatch.chdir(root)

@@ -23,6 +23,12 @@ create_app = typer.Typer(
 _DRY_RUN = typer.Option(False, "--dry-run", help="Check everything and show what would be imported; write nothing.")
 
 
+def plan_issues(plan: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """Every issue of an import's dry run: the inputs', then the derived samples'."""
+    return list((plan.get("inputs") or {}).get("issues") or []) + list(
+        (plan.get("derived_samples") or {}).get("issues") or [])
+
+
 def render_import_plan(plan: Mapping[str, Any], *, groups: bool = False) -> str:
     """An import's dry run as text: counts per table, then every issue (with ``groups``, each group too)."""
     report = plan["inputs"]
@@ -40,7 +46,7 @@ def render_import_plan(plan: Mapping[str, Any], *, groups: bool = False) -> str:
         for group in report.get("reaction_groups") or []:
             lines.append("  group %s: varies %s, %s samples (%s)" % (
                 group.get("label"), group.get("varies"), group.get("members"), group.get("status")))
-    issues = list(report.get("issues") or []) + list((derived or {}).get("issues") or [])
+    issues = plan_issues(plan)
     for issue in issues:
         where = issue.get("line") or issue.get("message")
         lines.append("%s  %s" % ("ERROR" if issue.get("severity") == "error" else "WARN ", where))
@@ -81,6 +87,9 @@ def _import(ctx: typer.Context, prepare: Callable[[Optional[Path]], Any], *, pro
                                   default=str))
         else:
             typer.echo(render_import_plan(outcome.plan or {}, groups=request.kind == "group"), nl=False)
+        # As `nerd config validate`: a plan with errors exits 1, so scripts can stop.
+        if any(issue.get("severity") == "error" for issue in plan_issues(outcome.plan or {})):
+            raise typer.Exit(code=1)
         return
     summary = outcome.summary
     if summary is None:
