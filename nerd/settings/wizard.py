@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-from typing import Any, Callable, Dict, List, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from nerd import prompts as p
 from nerd.settings.errors import SettingsError

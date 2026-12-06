@@ -680,10 +680,11 @@ def defaults_show(
             engine = (" (engine %s; its options are %s.*)" % (block["engine"], block["options_key"])
                       if block["engine"] else "")
             typer.echo("%s%s" % (name, engine))
+            width = max([len(item["key"]) for item in block["fields"]] + [10])
             for item in block["fields"]:
                 source = item["source"] if item["source"] != "spec" else "default"
-                typer.echo("  %-36s %-14s [%s] %s" % (
-                    item["key"], _show(item["effective"]), source, item["meaning"]))
+                typer.echo("  %-*s  %-14s [%s] %s" % (
+                    width, item["key"], _show(item["effective"]), source, item["meaning"]))
         typer.echo("")
         typer.echo("lab: %s" % (data.get("lab") or "-"))
         typer.echo("project: %s" % (data.get("project") or "-"))
