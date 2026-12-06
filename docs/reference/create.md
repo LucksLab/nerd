@@ -10,7 +10,7 @@ Inputs to import into the project's inputs store: CSV sheets or inline records. 
 - Requires: nothing
 - Produces: samples, reaction_groups, nmr_reactions
 
-Run it with `nerd run create CONFIG` (add `--dry-run` to see what it would select).
+Import it with `nerd create samples CONFIG` (add `--dry-run` to see what it would add).
 Start a config with `nerd config init create`.
 
 ## Keys
@@ -48,7 +48,7 @@ These keys are errors; the message names the replacement.
 
 ## The `nmr_create` block
 
-`nerd run create` (or its alias `nerd run nmr_create`) also imports a config's `nmr_create:` block.
+`nerd create samples CONFIG` also imports a config's `nmr_create:` block; `nerd create nmr CONFIG` imports a config that must hold one.
 
 NMR kinetic reactions to import, in a create config's ``nmr_create:`` block. Each reaction is a mapping with reaction_type (deg or add), temperature, replicate, num_scans, time_per_read (min), total_kinetic_reads, total_kinetic_time (s), probe, probe_conc (M), probe_solvent, substrate, substrate_conc (M), buffer, nmr_machine and kinetic_data_dir, plus optional mnova_analysis_dir, raw_fid_dir, additives and trace_files (role -> path, or -> {path, species}). Its keys are checked by the import.
 

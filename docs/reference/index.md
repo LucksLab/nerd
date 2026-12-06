@@ -12,7 +12,7 @@ One page per workflow, generated from its spec, plus [engines](engines.md).
 | [`nmr_kinetic_fit`](nmr_kinetic_fit.md) | Fit NMR degradation or adduction kinetics; one result per reaction. | nmr_reactions | nmr_kinetic_fit results |
 | [`tempgrad`](tempgrad.md) | Fit Arrhenius or two-state melt models across temperatures; one result per series. | nmr_kinetic_fit results or timecourse results or mut_count results | tempgrad results |
 
-Aliases: `nmr_create` runs `create`.
+`create` is imported with `nerd create samples|nmr`, not `nerd run`. `nerd describe` and `nerd config init` also accept `nmr_create` for `create`.
 
 0.2 workflow names are errors, as workflow arguments and as config blocks:
 

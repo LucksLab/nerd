@@ -123,7 +123,9 @@ def render_template(workflow: str, *, samples_file: str = "samples.csv") -> str:
         "# Required keys are set; optional keys are commented out with their default.",
         "# Each comment gives the type, default, units and meaning. Relative paths",
         "# resolve against this file. 'nerd describe %s' prints the JSON Schema;" % workflow,
-        "# 'nerd run %s THIS_FILE --dry-run' shows what a run would select." % workflow,
+        ("# 'nerd create samples THIS_FILE --dry-run' shows what an import would add."
+         if workflow == "create" else
+         "# 'nerd run %s THIS_FILE --dry-run' shows what a run would select." % workflow),
         "run:",
     ]
     lines.extend(_render_fields(RunOptions, 2, active=True, overrides={"label": "%s-run" % workflow}))
@@ -232,7 +234,9 @@ def render_workflow_doc(workflow: str) -> str:
     lines += ["- Task: `%s`" % spec.task.replace(":", "."),
               "- Requires: %s" % (", ".join(spec.requires).replace("|", " or ") or "nothing"),
               "- Produces: %s" % (", ".join(spec.produces) or "nothing"), "",
-              "Run it with `nerd run %s CONFIG` (add `--dry-run` to see what it would select)." % workflow,
+              ("Import it with `nerd create samples CONFIG` (add `--dry-run` to see what it would add)."
+               if workflow == "create" else
+               "Run it with `nerd run %s CONFIG` (add `--dry-run` to see what it would select)." % workflow),
               "Start a config with `nerd config init %s`." % workflow, "",
               "## Keys", ""]
     lines += _table(spec.options, "")
@@ -249,8 +253,8 @@ def render_workflow_doc(workflow: str) -> str:
         from .workflows import NmrCreateOptions
 
         lines += ["", "## The `nmr_create` block", "",
-                  "`nerd run create` (or its alias `nerd run nmr_create`) also imports a config's "
-                  "`nmr_create:` block.", ""]
+                  "`nerd create samples CONFIG` also imports a config's `nmr_create:` block; "
+                  "`nerd create nmr CONFIG` imports a config that must hold one.", ""]
         lines += [" ".join((NmrCreateOptions.__doc__ or "").split()), ""]
         lines += _table(NmrCreateOptions, "")
     if spec.engine is not None:
@@ -293,7 +297,9 @@ def render_index_doc() -> str:
             ", ".join(spec.produces) or "-"))
     from .workflows import ALIASES, REMOVED_WORKFLOWS
 
-    lines += ["", "Aliases: %s." % ", ".join("`%s` runs `%s`" % item for item in sorted(ALIASES.items())), "",
+    lines += ["", "`create` is imported with `nerd create samples|nmr`, not `nerd run`. "
+              "`nerd describe` and `nerd config init` also accept %s." % ", ".join(
+                  "`%s` for `%s`" % item for item in sorted(ALIASES.items())), "",
               "0.2 workflow names are errors, as workflow arguments and as config blocks:", ""]
     lines += ["- %s" % message for message in REMOVED_WORKFLOWS.values()]
     return "\n".join(lines) + "\n"

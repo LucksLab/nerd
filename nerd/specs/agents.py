@@ -56,7 +56,10 @@ def render_agents_md(*, project: bool = False) -> str:
             ", ".join(spec.produces) or "-", spec.summary))
     lines += [
         "",
-        "`nmr_create` is an alias of `create` (a create config may hold an `nmr_create:` block). "
+        "`create` is not a `nerd run` step: `nerd create samples CONFIG|SHEET` imports a create "
+        "config or a sample sheet, `nerd create nmr CONFIG` a config's `nmr_create:` block, and "
+        "`nerd create group LABEL --varies V --samples A,B` makes a reaction group of imported "
+        "samples. `nerd run create` and `nerd run nmr_create` exit 2 naming them. "
         "The 0.2 names `probe_timecourse`, `tempgrad_fit` and `drop` are errors naming what "
         "replaces them; to leave samples out, name them in `exclude:` in the workflow block.",
         "",
@@ -76,22 +79,28 @@ def render_agents_md(*, project: bool = False) -> str:
         "",
         "## Running",
         "",
-        "- `nerd run WORKFLOW CONFIG --dry-run` validates and shows what would be selected "
+        "- `nerd run STEP CONFIG --dry-run` validates and shows what would be selected "
         "(samples, reaction groups, sites and points, reactions, series, ShapeMapper "
         "commands). It writes no store row and no directory. Do this first.",
-        "- `nerd run WORKFLOW CONFIG` runs synchronously; `--detach` submits a durable task "
+        "- `nerd run STEP CONFIG` runs synchronously; `--detach` submits a durable task "
         "(`nerd task list|show|wait|logs`). `--json` writes one JSON result to stdout.",
+        "- Flags work with or without CONFIG: `--missing` (what has no result yet), "
+        "`--groups A,B`, `--samples A,B`, `--exclude A,B`, `--uses SUBJECT=RESULT_ID`, `--force`, "
+        "and `--set KEY=VALUE` for any key of the step's block (`run.KEY` for the run block). "
+        "Values merge in order: lab defaults, project defaults, CONFIG, flags; the result is "
+        "validated like a YAML config, and `--dry-run` shows each value with its source. "
+        "With no CONFIG and no selection, the run stops and the hint says what to select.",
         "- An identical config with unchanged inputs is a cache hit; set `force: true` "
-        "in the workflow block to make new result versions.",
-        "- Only the project owner runs `create`; anyone with the project folder runs the "
-        "other workflows and records results in their own results file.",
+        "in the workflow block (or pass `--force`) to make new result versions.",
+        "- Only the project owner imports inputs with `nerd create`; anyone with the project "
+        "folder runs the steps and records results in their own results file.",
         "",
         "## Sample sheets and environment checks",
         "",
         "- `nerd samples infer FASTQ_DIR -o SHEET.csv` builds a sample sheet from FASTQ "
         "names; `nerd samples check SHEET` checks rows and references; `nerd samples tokens` "
         "lists the filename pattern tokens.",
-        "- `nerd run create SHEET.csv` imports a sheet without writing a YAML config.",
+        "- `nerd create samples SHEET.csv` imports a sheet without writing a YAML config.",
         "- `nerd doctor [CONFIG...]` checks the project, its store files, executors, ShapeMapper, "
         "R and FASTQs (`--offline` skips SSH checks).",
         "- `nerd setup`, `nerd executor add` and `nerd defaults edit` ask questions only in a "
@@ -110,6 +119,10 @@ def render_agents_md(*, project: bool = False) -> str:
         "- `nerd query \"SELECT ...\"` runs read-only SQL across the store files. Start from the "
         "`v_*` views (`v_samples`, `v_mut_count`, `v_timecourse_rates`, `v_nmr_rates`, "
         "`v_tempgrad_fits`, `v_results`).",
+        "- `nerd results list [--step S] [--group G] [--sample S] [--all-versions]` lists "
+        "results (the latest version of each by default); `nerd results show RESULT_ID` shows "
+        "its settings, what it uses and its task; `nerd results pick|reject|unpick RESULT_ID...` "
+        "marks your own results.",
         "- `nerd export mut_count|timecourse|tempgrad|nmr_kinetic_fit` writes CSV.",
         "- Each run directory has `qc.json` and `report.html`.",
         "",
