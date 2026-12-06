@@ -73,6 +73,31 @@ def _additive_link(owner_table: str, owner_column: str) -> Dict[str, ColumnSpec]
     }
 
 
+#: ``mut_count_metrics.name`` -> (units, meaning). The names do not depend on the
+#: counting tool; a tool's parser records the ones its output reports (for
+#: ShapeMapper 2, see nerd.pipeline.plugins.mutcount.outputs.alignment_metrics).
+PAIRS = "pairs"
+READS = "reads"
+NUCLEOTIDES = "nt"
+PERCENT = "%"
+MUT_COUNT_METRICS: Dict[str, Tuple[str, str]] = {
+    "read_pairs": (PAIRS, "Read pairs given to read merging (R1 and R2 together count once)."),
+    "merged_pct": (PERCENT, "Percent of read pairs merged into one read."),
+    "merged_mean_len": (NUCLEOTIDES, "Mean length of the merged reads (the mean insert)."),
+    "too_short": (PAIRS, "Read pairs too short to merge."),
+    "not_merged": (PAIRS, "Read pairs not merged for want of an unambiguous overlap (too_short not "
+                          "included)."),
+    "aligned_pct": (PERCENT, "Percent of reads aligned: merged reads and the mates of unmerged pairs, "
+                             "as the aligner counts its overall alignment rate."),
+    "aligned_once_pct": (PERCENT, "Percent of reads aligned exactly once (same reads as aligned_pct)."),
+    "aligned_multi_pct": (PERCENT, "Percent of reads aligned more than once (same reads as aligned_pct)."),
+    "not_aligned_pct": (PERCENT, "Percent of reads not aligned (same reads as aligned_pct)."),
+    "counted_reads": (READS, "Reads the mutation counter counted."),
+    "median_depth": (READS, "Median read depth over the construct's sites (modrate profile)."),
+    "median_mutation_rate": (DIMENSIONLESS, "Median mutation rate over the construct's sites with a rate "
+                                            "(modrate profile)."),
+}
+
 TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
     "nerd_meta": {
         "key": ("Metadata key: role, schema_version, nerd_version, experiment_id, owner, "
@@ -298,6 +323,13 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "fmod": ("Fraction modified at the nucleotide.", DIMENSIONLESS, None),
         "read_depth": ("Read depth at the nucleotide.", None, None),
         "outlier": ("1 when the value is flagged as an outlier.", None, _BOOL),
+    },
+    "mut_count_metrics": {
+        "result_id": _RESULT,
+        "name": ("Metric name, the same for every counting tool (see docs/guides/probe-mutcount.md). "
+                 "Only the metrics the tool reported are recorded.", None, list(MUT_COUNT_METRICS)),
+        "value": ("Metric value, in units.", None, None),
+        "units": ("Units of the value: pairs, reads, nt, % or dimensionless.", None, None),
     },
     "timecourse_fits": {
         "result_id": _RESULT,

@@ -204,17 +204,24 @@ def _create(path: Path, role: str, owner: Optional[str], project_uuid: Optional[
 
 
 def _refresh_derived(conn: sqlite3.Connection, role: str, meta: Dict[str, Optional[str]]) -> None:
-    """Rewrite the dictionaries and role guards when the code that defines them changed."""
+    """Rewrite the dictionaries and role guards when the code that defines them changed.
+
+    Tables added to schema version 1 since the store was made (0.3.0 is not
+    released yet) are created first, empty, so the guards and payload
+    queries find them.
+    """
     fingerprint = derived_fingerprint(role)
     current = (
         meta.get("derived_fingerprint") == fingerprint
         and meta.get("nerd_version") == nerd_version()
         and roles.guards_installed(conn, role)
+        and not schema.missing_tables(conn)
     )
     if current:
         return
     conn.execute("BEGIN IMMEDIATE")
     try:
+        schema.create_missing_tables(conn)
         dictionary.write(conn)
         roles.install_guards(conn, role)
         _upsert_meta(conn, "nerd_version", nerd_version())

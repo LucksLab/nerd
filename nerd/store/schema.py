@@ -383,6 +383,17 @@ CREATE TABLE mut_count_values (
     outlier INTEGER NOT NULL DEFAULT 0 CHECK (outlier IN (0, 1)),
     PRIMARY KEY (result_id, valtype, site)
 ) WITHOUT ROWID"""),
+    # S6 (wave 4.5b, B3c): a mut_count result's read and alignment metrics,
+    # by tool-independent name (MUT_COUNT_METRICS), from the counting tool's
+    # log and profile; only what the tool reported is recorded.
+    ("mut_count_metrics", RESULTS, """
+CREATE TABLE mut_count_metrics (
+    result_id TEXT NOT NULL REFERENCES results(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    value REAL NOT NULL,
+    units TEXT,
+    PRIMARY KEY (result_id, name)
+) WITHOUT ROWID"""),
     ("timecourse_fits", RESULTS, """
 CREATE TABLE timecourse_fits (
     result_id TEXT NOT NULL REFERENCES results(id) ON DELETE CASCADE,
@@ -584,7 +595,7 @@ def tables_in(*groups: str) -> Tuple[str, ...]:
 
 #: Step payload tables: rows that belong to one result and go when it goes.
 PAYLOAD_TABLES: Tuple[str, ...] = (
-    "result_qc", "mut_count_details", "mut_count_values",
+    "result_qc", "mut_count_details", "mut_count_values", "mut_count_metrics",
     "timecourse_fits", "tempgrad_fits", "nmr_fits",
 )
 
@@ -618,10 +629,33 @@ def create_tables(conn) -> None:
         conn.execute(sql)
 
 
+def missing_tables(conn) -> Tuple[str, ...]:
+    """Tables of this schema the store lacks, in creation order.
+
+    The schema stays version 1 until 0.3.0 is released, so a store made by an
+    earlier development build can lack a table added since.
+    """
+    present = {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    return tuple(name for name in TABLE_NAMES if name not in present)
+
+
+def create_missing_tables(conn) -> Tuple[str, ...]:
+    """Create the tables (and their indexes) the store lacks, inside the caller's transaction."""
+    missing = missing_tables(conn)
+    created = set(missing)
+    for name, _, sql in TABLES:
+        if name in created:
+            conn.execute(sql)
+    for _, sql in INDEXES:
+        conn.execute(sql.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1))
+    return missing
+
+
 __all__ = [
     "SCHEMA_VERSION", "APPLICATION_ID", "ROLES", "TABLES", "TABLE_NAMES", "TABLE_GROUPS",
     "INDEXES", "PAYLOAD_TABLES", "STEPS", "STEP_SUBJECTS", "SUBJECT_KINDS", "USED_KINDS",
     "REFERENCE_ID_KINDS", "RESULT_STATUSES", "USABLE_STATUSES", "PICKS", "VARIES",
-    "VARIES_ADDITIVE_PREFIX", "ADDITIVE_KINDS", "create_tables", "tables_in", "utc_now",
+    "VARIES_ADDITIVE_PREFIX", "ADDITIVE_KINDS", "create_tables", "missing_tables", "create_missing_tables",
+    "tables_in", "utc_now",
     "is_valid_varies", "person_id",
 ]

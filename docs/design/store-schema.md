@@ -124,6 +124,7 @@ The inputs file keeps a copy of every lab registry entry it uses, so an experime
 | `result_qc` | `result_id, check_name, item` | QC checks: status, observed value, comparator, warn and fail thresholds, message |
 | `mut_count_details` | `result_id` | software_name, software_version, run_args, run_datetime, output_dir |
 | `mut_count_values` | `result_id, valtype, site` | fmod, read_depth, outlier |
+| `mut_count_metrics` | `result_id, name` | read and alignment metrics by tool-independent name (read_pairs, merged_pct, merged_mean_len, too_short, not_merged, aligned_pct, aligned_once_pct, aligned_multi_pct, not_aligned_pct, counted_reads, median_depth, median_mutation_rate): value, units. Only what the counting tool reported is recorded (S6, wave 4.5b). |
 | `timecourse_fits` | `result_id, fit_index` | one fit per round and site (site NULL for a group-level fit): fit_kind, site, valtype, model, is_best (the round chosen for the site, A3) |
 | `timecourse_params` | `result_id, fit_index, param_name` | tall parameters: param_numeric, param_text, units |
 | `tempgrad_fits` | `result_id, fit_index` | per view and site of the series: its assembled points (fit_kind `data`), then each engine fit (fit_kind `arrhenius` or `two_state_melt`); data_source (the view), target_label, site |
@@ -697,6 +698,13 @@ A4c switches the CLI, the web UI and the demo to the stores, deletes the 0.2 cod
 6. **`config validate` and the create dry run.** `validate_config` dry-runs the inputs import for a create config. References that only a real import can settle (`not_in_registry`, `unknown_sequencing_run`, `unknown_sample`) are warnings there, because the earlier configs of a set may not be imported yet.
 7. **Web UI.** A minimal port, since 0.4 redesigns it. The page keeps 0.2's integer IDs by handing it small integer handles for the string IDs (`nerd.webui.analysis.Handles`); a nucleotide is its site number. Every read opens an experiment reader for the request. `webui edit` browses read-only (input correction is an open question below), and every write outside create mode is refused. `POST /api/import` runs the create task on the configs the last Generate wrote, in order, stopping at the first that does not complete.
 8. **QC files.** `nerd.qc.write_run_files` no longer records artifacts; the task layer records `qc_json` and `report_html` in the store, and `load_qc_file(path, task_id)` reads a task's `qc.json`, ignoring one a later task overwrote.
+
+## Schema changes in 4.5b
+
+The schema version stays 1: 0.3.0 is not released.
+
+1. **`mut_count_metrics(result_id, name, value, units)`** (S6, results role, a payload table). A mut_count result's read and alignment metrics, under names that do not depend on the counting tool (`nerd.store.dictionary.MUT_COUNT_METRICS`). `nerd.steps.mut_count.record_mut_count` fills it from the tool's log (`nerd.pipeline.plugins.mutcount.outputs.alignment_metrics`) and the imported modrate profile (`median_depth`, `median_mutation_rate`). A metric the tool does not report is absent, never zero; ShapeMapper 2's log has no `counted_reads`.
+2. **Tables added since a store was made are created on its next write.** `open_store` (writing) creates any table of the schema the file lacks (`schema.create_missing_tables`) before it reinstalls the dictionaries and role guards, so a results or inputs file made by an earlier 0.3 development build keeps working. A reader of such a file sees the new table's view fail until then; code that reads a new table checks that it exists.
 
 ## Open questions for later tasks
 

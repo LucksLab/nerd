@@ -114,6 +114,31 @@ a new version; an identical config with unchanged inputs is a cache hit.
 | `read_depth` | Effective depth for that nucleotide. |
 | `outlier` | 1 when the value is flagged as an outlier. |
 
+### `mut_count_metrics`
+
+One row per metric of a result: `result_id`, `name`, `value` and `units`.
+The names are the same whatever tool counted the sample, and a metric the
+tool did not report has no row (it is never recorded as 0).
+
+| Name | Units | Meaning | ShapeMapper 2 |
+|------|-------|---------|---------------|
+| `read_pairs` | pairs | Read pairs given to read merging. | log (BBMerge `Pairs`) |
+| `merged_pct` | % | Pairs merged into one read. | log (BBMerge `Joined`) |
+| `merged_mean_len` | nt | Mean length of the merged reads. | log (BBMerge `Avg Insert`) |
+| `too_short` | pairs | Pairs too short to merge. | log (BBMerge `Too Short`) |
+| `not_merged` | pairs | Pairs without an unambiguous overlap. | log (BBMerge `Ambiguous` + `No Solution`) |
+| `aligned_pct` | % | Reads aligned: merged reads and the mates of unmerged pairs. | log (bowtie2 overall alignment rate) |
+| `aligned_once_pct` | % | Reads aligned exactly once. | log (bowtie2) |
+| `aligned_multi_pct` | % | Reads aligned more than once. | log (bowtie2) |
+| `not_aligned_pct` | % | Reads not aligned. | log (bowtie2) |
+| `counted_reads` | reads | Reads the mutation counter counted. | not reported |
+| `median_depth` | reads | Median read depth over the construct (modrate profile). | profile |
+| `median_mutation_rate` | dimensionless | Median mutation rate over the sites with a rate (modrate profile). | profile |
+
+The log is the one ShapeMapper writes beside the run
+(`<sample>_shapemapper_log.txt`); when it appends several runs, the last one
+is read. The web API serves it as text (`GET /api/results/RES_ID/log`).
+
 #### Example Query
 
 Read through the `v_mut_count` view, which joins each sample's most recent

@@ -115,6 +115,201 @@ def parse_shapemapper_log(log_path: Optional[Path]) -> Dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Alignment metrics (S6): what the log says about merging and aligning reads
+# ---------------------------------------------------------------------------
+
+#: A metric: (value, units). Names and units are nerd.store.dictionary.MUT_COUNT_METRICS'.
+Metric = Tuple[float, str]
+
+_MESSAGE_HEAD = re.compile(r"^\|\s*(\S+)\s+\((sample|RNA):\s*([^)]*)\)\s+output message:")
+_BBMERGE = {
+    "pairs": re.compile(r"^Pairs:\s+(\d+)"),
+    "joined": re.compile(r"^Joined:\s+(\d+)(?:\s+([\d.]+)%)?"),
+    "ambiguous": re.compile(r"^Ambiguous:\s+(\d+)"),
+    "no_solution": re.compile(r"^No Solution:\s+(\d+)"),
+    "too_short": re.compile(r"^Too Short:\s+(\d+)"),
+    "avg_insert": re.compile(r"^Avg Insert:\s+([\d.]+)"),
+}
+_BOWTIE_LINE = re.compile(r"^(\d+) \(([\d.]+)%\) (.+)$")
+_BOWTIE_READS = re.compile(r"^(\d+) reads; of these:")
+_BOWTIE_MATES = re.compile(r"^(\d+) mates make up the pairs")
+_BOWTIE_OVERALL = re.compile(r"^([\d.]+)% overall alignment rate")
+
+
+def last_run_lines(text: str) -> List[str]:
+    """The lines of the last run in a ShapeMapper log (it appends each run), or every line."""
+    lines = (text or "").splitlines()
+    starts = [i for i, line in enumerate(lines) if line.startswith("Started ShapeMapper")]
+    return lines[starts[-1]:] if starts else lines
+
+
+def shapemapper_messages(lines: Sequence[str]) -> List[Tuple[str, str, List[str]]]:
+    """(component, sample or RNA, body lines) of each boxed ``output message`` in a ShapeMapper log.
+
+    A message is a ``/````...`` box whose first line names the component and
+    its sample (``|Merger (sample: Modified) output message:``); the body is
+    the box's ``|`` lines with that prefix removed.
+    """
+    messages: List[Tuple[str, str, List[str]]] = []
+    current: Optional[Tuple[str, str, List[str]]] = None
+    for raw in lines:
+        head = _MESSAGE_HEAD.match(raw)
+        if head:
+            current = (head.group(1), head.group(3).strip(), [])
+            messages.append(current)
+            continue
+        if current is None:
+            continue
+        if not raw.startswith("|"):
+            current = None
+            continue
+        body = raw[1:]
+        current[2].append(body[1:] if body.startswith(" ") else body)
+    return messages
+
+
+def parse_bbmerge(lines: Sequence[str]) -> Dict[str, Metric]:
+    """read_pairs, merged_pct, merged_mean_len, too_short and not_merged from a BBMerge summary."""
+    found: Dict[str, Tuple[float, Optional[float]]] = {}
+    for raw in lines:
+        line = raw.strip()
+        for key, pattern in _BBMERGE.items():
+            match = pattern.match(line)
+            if match and key not in found:
+                pct = match.group(2) if key == "joined" and match.lastindex and match.lastindex >= 2 else None
+                found[key] = (float(match.group(1)), float(pct) if pct else None)
+    metrics: Dict[str, Metric] = {}
+    if "pairs" in found:
+        metrics["read_pairs"] = (found["pairs"][0], "pairs")
+    if "joined" in found:
+        joined, pct = found["joined"]
+        if pct is None and found.get("pairs", (0.0, None))[0] > 0:
+            pct = 100.0 * joined / found["pairs"][0]
+        if pct is not None:
+            metrics["merged_pct"] = (pct, "%")
+    if "avg_insert" in found:
+        metrics["merged_mean_len"] = (found["avg_insert"][0], "nt")
+    if "too_short" in found:
+        metrics["too_short"] = (found["too_short"][0], "pairs")
+    if "ambiguous" in found or "no_solution" in found:
+        metrics["not_merged"] = (found.get("ambiguous", (0.0, None))[0] + found.get("no_solution", (0.0, None))[0],
+                                 "pairs")
+    return metrics
+
+
+def parse_bowtie2(lines: Sequence[str]) -> Dict[str, Metric]:
+    """aligned_pct, aligned_once_pct, aligned_multi_pct and not_aligned_pct from a bowtie2 summary.
+
+    The percentages count reads as bowtie2's overall alignment rate does:
+    each merged (unpaired) read once and each mate of an unmerged pair once,
+    a concordant or discordant pair counting both its mates.
+    """
+    counts: Dict[str, float] = {}
+    section = None
+    overall: Optional[float] = None
+    seen = False
+    for raw in lines:
+        line = raw.strip()
+        if _BOWTIE_READS.match(line):
+            if seen:
+                break  # a second summary: another sample's
+            seen = True
+            continue
+        if not seen:
+            continue
+        match = _BOWTIE_OVERALL.match(line)
+        if match:
+            overall = float(match.group(1))
+            break
+        match = _BOWTIE_MATES.match(line)
+        if match:
+            section = "mates"
+            continue
+        match = _BOWTIE_LINE.match(line)
+        if not match:
+            continue
+        n, text = float(match.group(1)), match.group(3)
+        if text.startswith("were paired"):
+            section, counts["paired"] = "paired", n
+        elif text.startswith("were unpaired"):
+            section, counts["unpaired"] = "unpaired", n
+        elif text.startswith("aligned concordantly 0 times"):
+            counts["conc0"] = n
+        elif text.startswith("aligned concordantly exactly 1 time"):
+            counts["conc1"] = n
+        elif text.startswith("aligned concordantly >1 times"):
+            counts["conc_multi"] = n
+        elif text.startswith("aligned discordantly 1 time"):
+            counts["disc1"] = n
+        elif section in ("mates", "unpaired"):
+            prefix = "m" if section == "mates" else "u"
+            if text.startswith("aligned 0 times"):
+                counts[prefix + "0"] = n
+            elif text.startswith("aligned exactly 1 time"):
+                counts[prefix + "1"] = n
+            elif text.startswith("aligned >1 times"):
+                counts[prefix + "_multi"] = n
+    if not seen:
+        return {}
+    total = 2 * counts.get("paired", 0.0) + counts.get("unpaired", 0.0)
+    metrics: Dict[str, Metric] = {}
+    if total > 0:
+        once = 2 * counts.get("conc1", 0.0) + 2 * counts.get("disc1", 0.0) + counts.get("m1", 0.0) \
+            + counts.get("u1", 0.0)
+        multi = 2 * counts.get("conc_multi", 0.0) + counts.get("m_multi", 0.0) + counts.get("u_multi", 0.0)
+        # Every read bowtie2 was given aligned once, more than once, or not at all.
+        zero = max(total - once - multi, 0.0)
+        metrics["aligned_once_pct"] = (100.0 * once / total, "%")
+        metrics["aligned_multi_pct"] = (100.0 * multi / total, "%")
+        metrics["not_aligned_pct"] = (100.0 * zero / total, "%")
+        if overall is None:
+            overall = 100.0 * (once + multi) / total
+    if overall is not None:
+        metrics["aligned_pct"] = (overall, "%")
+    return metrics
+
+
+def alignment_metrics(text: str, sample: str = "Modified") -> Dict[str, Metric]:
+    """Read merging and alignment metrics from a counting log, by nerd's tool-independent names.
+
+    For ShapeMapper 2 the last run's ``Merger`` (BBMerge) and
+    ``BowtieAligner`` (bowtie2) messages of ``sample`` give ``read_pairs``,
+    ``merged_pct``, ``merged_mean_len``, ``too_short``, ``not_merged``,
+    ``aligned_pct``, ``aligned_once_pct``, ``aligned_multi_pct`` and
+    ``not_aligned_pct``; a log without those boxes is searched for a plain
+    BBMerge or bowtie2 summary. A metric the log does not report is left out
+    (ShapeMapper 2's log never reports ``counted_reads``).
+    """
+    lines = last_run_lines(text)
+    messages = shapemapper_messages(lines)
+
+    def body(component: str) -> Optional[List[str]]:
+        chosen = [m for m in messages if m[0] == component]
+        for _, who, found in chosen:
+            if who == sample:
+                return found
+        return chosen[0][2] if chosen else None
+
+    merger = body("Merger")
+    aligner = body("BowtieAligner")
+    metrics: Dict[str, Metric] = {}
+    metrics.update(parse_bbmerge(merger if merger is not None else lines))
+    metrics.update(parse_bowtie2(aligner if aligner is not None else lines))
+    return metrics
+
+
+def profile_metrics(depths: Sequence[int], rates: Sequence[Optional[float]]) -> Dict[str, Metric]:
+    """median_depth and median_mutation_rate of an imported modrate profile (sites without a rate skipped)."""
+    metrics: Dict[str, Metric] = {}
+    if depths:
+        metrics["median_depth"] = (float(qc.median(list(depths))), "reads")
+    finite = [float(rate) for rate in rates if rate is not None and not math.isnan(float(rate))]
+    if finite:
+        metrics["median_mutation_rate"] = (float(qc.median(finite)), "dimensionless")
+    return metrics
+
+
 def extract_mutation_histograms(lines: List[str]) -> Dict[str, List[Tuple[int, float]]]:
     hist_data: Dict[str, List[Tuple[int, float]]] = {}
     current: Optional[str] = None
@@ -309,6 +504,8 @@ def read_depth_observations(
 
 __all__ = [
     "find_profile", "find_shapemapper_log", "parse_shapemapper_log", "extract_mutation_histograms",
+    "Metric", "last_run_lines", "shapemapper_messages", "parse_bbmerge", "parse_bowtie2", "alignment_metrics",
+    "profile_metrics",
     "parse_histogram_records", "write_histogram_file", "safe_float", "rate_columns", "ProfileMatch",
     "match_profile", "read_depth_observations",
 ]

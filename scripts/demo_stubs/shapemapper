@@ -6,6 +6,11 @@ tests/data/samples (one real ShapeMapper run of fourU WT) into --out, with
 the Sequence column taken from --target so nerd's sequence check passes.
 Every sample therefore gets the same mutation rates: the demo exercises
 mut_count's command building and output ingestion, not the chemistry.
+
+Like ShapeMapper, it also writes <name>_shapemapper_log.txt in the working
+directory: a copy of a real ShapeMapper 2.2.0 log (tests/data/shapemapper),
+so nerd's alignment metrics have log text to read. Its numbers are that
+run's, not this sample's.
 """
 
 import argparse
@@ -18,6 +23,10 @@ FIXTURE = (
     / "fourU_WT_65c_rep1_tp1__subsample-n10000-s42"
 )
 FIXTURE_STEM = "fourU_WT_65c_rep1_tp1__subsample-n10000-s42_fourU_WT_65c_rep1_tp1__subsample-n10000-s42"
+FIXTURE_LOG = (
+    Path(__file__).resolve().parents[2] / "tests" / "data" / "shapemapper"
+    / "035-EKC-A8C-75c-b-5-p_shapemapper_log.txt"
+)
 
 
 def read_fasta(path: Path) -> str:
@@ -63,6 +72,11 @@ def main() -> None:
             out / ("%s_%s%s" % (args.name, args.name, suffix)),
             sequence,
         )
+    log = Path.cwd() / ("%s_shapemapper_log.txt" % args.name)
+    with log.open("a") as handle:
+        handle.write("# nerd demo stub: a fixture log from another sample's ShapeMapper 2.2.0 run, not %s's.\n"
+                     % args.name)
+        handle.write(FIXTURE_LOG.read_text())
     print("shapemapper stub: wrote fixture profiles for %s to %s" % (args.name, out))
 
 

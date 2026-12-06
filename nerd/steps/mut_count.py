@@ -7,7 +7,9 @@
   plugin's input and command line for one sample (local FASTQs).
 * :func:`record_mut_count` imports the plugin's profiles for one sample as a
   result: ``mut_count_details``, ``mut_count_values`` (``modrate``, and
-  ``GAmodrate`` when the run wrote one) and read-depth QC.
+  ``GAmodrate`` when the run wrote one), ``mut_count_metrics`` (read merging
+  and alignment from the tool's log, median depth and rate from the
+  profile; only what the tool reported) and read-depth QC.
 
 The settings are the plugin, its version and its options with defaults
 filled in, so ``{}`` and ``{amplicon: true}`` are the same result. ``n_proc``
@@ -264,6 +266,24 @@ class _Imported:
     depths: List[int]
     problems: List[str]
     sequence_mismatches: int
+    #: mut_count_metrics: name -> (value, units).
+    metrics: Dict[str, Tuple[float, str]]
+
+
+def _metrics(log_path: Optional[Path], values: List[Tuple[str, int, Optional[float], int]],
+             depths: List[int]) -> Dict[str, Tuple[float, str]]:
+    """The result's mut_count_metrics: the log's read merging and alignment, the profile's medians."""
+    metrics: Dict[str, Tuple[float, str]] = {}
+    if log_path is not None:
+        try:
+            text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            log.warning("Could not read %s for alignment metrics: %s", log_path, exc)
+        else:
+            metrics.update(mc_outputs.alignment_metrics(text))
+    rates = [fmod for valtype, _, fmod, _ in values if valtype == "modrate"]
+    metrics.update(mc_outputs.profile_metrics(depths, rates))
+    return metrics
 
 
 def _import_profiles(unit: Unit, sample_dir: Path, run_dir: Path) -> Tuple[Optional[_Imported], Optional[str]]:
@@ -322,7 +342,7 @@ def _import_profiles(unit: Unit, sample_dir: Path, run_dir: Path) -> Tuple[Optio
         "run_datetime": meta.get("run_datetime") or datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "output_dir": str(Path(sample_dir).resolve()),
     }
-    return _Imported(details, values, depths, problems, mismatches), None
+    return _Imported(details, values, depths, problems, mismatches, _metrics(log_path, values, depths)), None
 
 
 def record_mut_count(
@@ -369,6 +389,10 @@ def record_mut_count(
             "INSERT INTO mut_count_values (result_id, valtype, site, fmod, read_depth, outlier) "
             "VALUES (?, ?, ?, ?, ?, 0)",
             [(result_id, valtype, site, fmod, depth) for valtype, site, fmod, depth in imported.values],
+        )
+        conn.executemany(
+            "INSERT INTO mut_count_metrics (result_id, name, value, units) VALUES (?, ?, ?, ?)",
+            [(result_id, name, value, units) for name, (value, units) in sorted(imported.metrics.items())],
         )
 
     message = "; ".join(imported.problems) or None
