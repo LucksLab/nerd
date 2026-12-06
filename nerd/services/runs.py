@@ -436,17 +436,19 @@ def _project_arg(step_config: StepConfig, project: ProjectLike) -> Any:
 
 
 def run_step(request: Any, *, project: ProjectLike = None, person: Optional[str] = None,
-             dry_run: bool = False) -> RunOutcome:
+             dry_run: bool = False, task_id: Optional[str] = None) -> RunOutcome:
     """Plan (``dry_run``: what would be selected and run; nothing written) or run a step here.
 
     ``request`` is a :class:`StepRequest` or a built :class:`StepConfig`.
     A mut_count run here needs a local executor; use :func:`submit_step`
-    for any other.
+    for any other. ``task_id`` names the task (default: a new ID).
     """
     from nerd.tasks import service
 
     built = _built(request, project)
     kwargs: Dict[str, Any] = {"dry_run": dry_run, "project": _project_arg(built, project)}
+    if task_id is not None:
+        kwargs["task_id"] = task_id
     if person is not None:
         kwargs["person"] = person
     return RunOutcome(built, service.run_task(built.step, built.config, **kwargs))
@@ -458,12 +460,17 @@ def plan_step(request: Any, *, project: ProjectLike = None, person: Optional[str
 
 
 def submit_step(request: Any, *, project: ProjectLike = None, person: Optional[str] = None,
-                executor: Optional[str] = None) -> RunOutcome:
-    """Submit a step as a durable task on ``executor`` (else the request's, else ``run.executor``)."""
+                executor: Optional[str] = None, task_id: Optional[str] = None) -> RunOutcome:
+    """Submit a step as a durable task on ``executor`` (else the request's, else ``run.executor``).
+
+    ``task_id`` names the task (default: a new ID).
+    """
     from nerd.tasks import service
 
     built = _built(request, project)
     kwargs: Dict[str, Any] = {"executor": executor or built.executor, "project": _project_arg(built, project)}
+    if task_id is not None:
+        kwargs["task_id"] = task_id
     if person is not None:
         kwargs["person"] = person
     return RunOutcome(built, service.submit_task(built.step, built.config, **kwargs))

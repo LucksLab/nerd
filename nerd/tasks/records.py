@@ -272,9 +272,15 @@ class StoreTaskRecords:
                    config_hash: Optional[str] = None, parent_task_id: Optional[str] = None,
                    unit_key: Optional[str] = None, unit_label: Optional[str] = None,
                    unit_index: Optional[int] = None, state: Union[TaskState, str] = TaskState.PENDING,
-                   message: Optional[str] = None) -> str:
-        """Record a new task; returns its ``tsk_`` ID."""
-        task_id = ids.new_id("task")
+                   message: Optional[str] = None, task_id: Optional[str] = None) -> str:
+        """Record a new task; returns its ``tsk_`` ID (``task_id`` when the caller chose it).
+
+        A caller chooses the ID to name a task before it exists, e.g. the web
+        API, which answers with the ID while the task starts in another thread.
+        """
+        if task_id is not None and not ids.is_id(task_id, "task"):
+            raise ValueError("%r is not a task ID." % task_id)
+        task_id = task_id or ids.new_id("task")
         state_text = _state(state)
         now = schema.utc_now()
         with self.writer.write() as conn:

@@ -243,6 +243,7 @@ def _fail(records: StoreTaskRecords, ws: Optional[Workspace], task_id: str, key:
 
 def _begin(task: StepTask, records: StoreTaskRecords, units: Sequence[Unit], run_dir: Path, backend: str, *,
            members: Optional[Sequence[Tuple[str, str, Optional[str], Any]]] = None, **extra: Any) -> str:
+    """Record the task (``extra`` goes to ``begin_task``: a chosen ``task_id``, batch fields)."""
     scope_kind, scope_id = task.scope(units) if units else ("experiment", None)
     task_id = records.begin_task(
         task_name=task.workflow, scope_kind=scope_kind, scope_id=scope_id, output_dir=task.output_dir(),
@@ -292,10 +293,10 @@ def _run_job_here(task: MutCountTask, run: TaskRun, units: Sequence[Unit],
 
 
 def _run_here(task: StepTask, ws: Workspace, records: StoreTaskRecords, units: Sequence[Unit], *,
-              backend: str, profile: Optional[ExecutorProfile] = None) -> TaskOutcome:
+              backend: str, profile: Optional[ExecutorProfile] = None, task_id: Optional[str] = None) -> TaskOutcome:
     run_dir = task.make_run_dir()
     snapshot = task.write_snapshot(run_dir)
-    task_id = _begin(task, records, units, run_dir, backend)
+    task_id = _begin(task, records, units, run_dir, backend, task_id=task_id)
     key: Optional[str] = None
     run = TaskRun(task, ws, records, task_id, run_dir)
     try:
@@ -351,18 +352,20 @@ def run_task(
     project: Optional[PathLike] = None,
     lease_options: Optional[Mapping[str, Any]] = None,
     task_kwargs: Optional[Mapping[str, Any]] = None,
+    task_id: Optional[str] = None,
 ) -> TaskOutcome:
     """Run a task now, in this process; with ``dry_run``, return its plan and write nothing.
 
     mut_count runs its job here too, so its executor must be local; use
-    :func:`submit_task` for any other.
+    :func:`submit_task` for any other. ``task_id`` names the new task
+    (default: a new ID).
     """
     task = load_task(workflow, config, session=session, person=person, project=project,
                      lease_options=lease_options, task_kwargs=task_kwargs)
-    return run_loaded(task, dry_run=dry_run)
+    return run_loaded(task, dry_run=dry_run, task_id=task_id)
 
 
-def run_loaded(task: StepTask, *, dry_run: bool = False) -> TaskOutcome:
+def run_loaded(task: StepTask, *, dry_run: bool = False, task_id: Optional[str] = None) -> TaskOutcome:
     """:func:`run_task` for a task already loaded."""
     if isinstance(task, CreateTask):
         return _run_create(task, backend="local", dry_run=dry_run)
@@ -382,7 +385,8 @@ def run_loaded(task: StepTask, *, dry_run: bool = False) -> TaskOutcome:
     units = task.select(ws)
     if dry_run:
         return TaskOutcome(task.workflow, "dry_run", plan=plan_task(task, units, profile))
-    return _run_here(task, ws, records, units, backend=profile.name if profile else "local", profile=profile)
+    return _run_here(task, ws, records, units, backend=profile.name if profile else "local", profile=profile,
+                     task_id=task_id)
 
 
 # ---------------------------------------------------------------------------
@@ -417,15 +421,16 @@ def _finish_unsubmitted(run: TaskRun, issues: Sequence[TaskIssue] = ()) -> None:
 def _submit_unit(task: MutCountTask, ws: Workspace, records: StoreTaskRecords, profile: ExecutorProfile,
                  resources: Mapping[str, Any], unit_dir: Path, units: Sequence[Unit], *,
                  batch_dir: Optional[Path] = None, parent_id: Optional[str] = None, unit_key: Optional[str] = None,
-                 unit_label: Optional[str] = None, unit_index: Optional[int] = None) -> str:
-    """Claim ``units`` for a new task and submit their job; returns the task's ID."""
+                 unit_label: Optional[str] = None, unit_index: Optional[int] = None,
+                 task_id: Optional[str] = None) -> str:
+    """Claim ``units`` for a new task (``task_id``, else a new ID) and submit their job; returns its ID."""
     from nerd.containers import write_provenance
 
     unit_dir.mkdir(parents=True, exist_ok=True)
     snapshot = task.write_snapshot(unit_dir)
     members = None if parent_id is None else [(u.subject_kind, u.subject_id, u.label, None) for u in units]
     task_id = _begin(task, records, units, unit_dir, profile.name, members=members, parent_task_id=parent_id,
-                     unit_key=unit_key, unit_label=unit_label, unit_index=unit_index)
+                     unit_key=unit_key, unit_label=unit_label, unit_index=unit_index, task_id=task_id)
     run = TaskRun(task, ws, records, task_id, unit_dir)
     try:
         to_run, cached = claim_units(run, units)
@@ -475,20 +480,22 @@ def submit_task(
     project: Optional[PathLike] = None,
     lease_options: Optional[Mapping[str, Any]] = None,
     task_kwargs: Optional[Mapping[str, Any]] = None,
+    task_id: Optional[str] = None,
 ) -> TaskOutcome:
     """Submit a task on an executor profile (``executor``, else the config's ``run.executor``).
 
     mut_count returns once its job is submitted (``status`` is the task's
     state, e.g. ``submitted``); a selection spanning two or more reaction
     groups fans out into one job per group under a batch task. Other tasks
-    run here and return finished.
+    run here and return finished. ``task_id`` names the task submitted (a
+    batch's own task), default a new ID.
     """
     task = load_task(workflow, config, session=session, person=person, project=project, executor=executor,
                      lease_options=lease_options, task_kwargs=task_kwargs)
-    return submit_loaded(task, executor=executor)
+    return submit_loaded(task, executor=executor, task_id=task_id)
 
 
-def submit_loaded(task: StepTask, *, executor: Optional[str] = None) -> TaskOutcome:
+def submit_loaded(task: StepTask, *, executor: Optional[str] = None, task_id: Optional[str] = None) -> TaskOutcome:
     """:func:`submit_task` for a task already loaded."""
     profile = _profile(task, executor)
     if isinstance(task, CreateTask):
@@ -501,7 +508,7 @@ def submit_loaded(task: StepTask, *, executor: Optional[str] = None) -> TaskOutc
     if not isinstance(task, MutCountTask):
         reap_stale_claims(ws, records=records)
         units = task.select(ws)
-        outcome = _run_here(task, ws, records, units, backend=profile.name)
+        outcome = _run_here(task, ws, records, units, backend=profile.name, task_id=task_id)
         outcome.detached = True
         return outcome
     task.validate_execution(profile)
@@ -511,11 +518,11 @@ def submit_loaded(task: StepTask, *, executor: Optional[str] = None) -> TaskOutc
     run_dir = task.make_run_dir()
     partitions = task.partitions(units)
     if len(partitions) == 1:
-        task_id = _submit_unit(task, ws, records, profile, resources, run_dir, units)
+        task_id = _submit_unit(task, ws, records, profile, resources, run_dir, units, task_id=task_id)
         row = records.latest_attempt_for_task(task_id)
         return TaskOutcome(task.workflow, str(row["task_state"]), task_id, run_dir, records.path, detached=True)
     task.write_snapshot(run_dir)
-    parent_id = _begin(task, records, units, run_dir, profile.name)
+    parent_id = _begin(task, records, units, run_dir, profile.name, task_id=task_id)
     records.transition_task(parent_id, TaskState.SUBMITTED, "%d work units planned" % len(partitions))
     children: List[str] = []
     for index, (key, label, items) in enumerate(partitions):
