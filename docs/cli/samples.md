@@ -50,7 +50,7 @@ for you to fill in; `samples check` lists them.
 | `--source` | `local` (default) or `remote_hpc:<alias>` to list a directory on an `ssh_slurm` executor from `.nerd/experiment.toml`. A remote `fq_dir` is written as given. |
 | `--set COLUMN=VALUE` | A constant column; repeatable. |
 | `--ladder` | Reaction times by timepoint index. |
-| `--tokens FILE` | A token vocabulary YAML instead of the built-in one. |
+| `--tokens FILE` | A token vocabulary YAML instead of the built-in tokens and your own (`[tokens.NAME]` in your [user config](setup.md#the-user-config)). |
 | `--json` | Only the JSON report on stdout. |
 
 Exit codes: 0 every name matched, 3 some names unmatched or FASTQs unpaired
@@ -63,6 +63,13 @@ A pattern is literal text with `[token]`s in it. A token takes everything up
 to the next literal character, so `[buffer]_` matches `0mM-THF`. Literals
 must match exactly. Anything after the pattern (the `_S97` index, for
 instance) is ignored and reported as trailing text. `[*]` skips a segment.
+A token that reads a number may follow another token directly:
+`[construct_name][temp]c` reads `WT10c` as `WT` and `10`.
+
+With several `--pattern`s, each name is read by the first one that matches
+it. The web UI's New samples page works the same way, shows which pattern
+read each name and lists the names none reads; for one of those it can
+suggest a pattern, edited from the nearest one.
 
 `nerd samples tokens` lists the vocabulary. The most used:
 

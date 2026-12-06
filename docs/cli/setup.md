@@ -148,6 +148,19 @@ path = "/Users/ada/work/EKC.07.00.000"
 name = "EKC.07.00.000"
 experiment_id = "exp_0193a5c2e1f07c3a9b5d2e4f6a8b0c1d"
 opened_at = "2026-12-05T15:04:05Z"
+
+# Your own sample-name tokens, beside nerd's built-in ones (the web UI's
+# token editor writes these).
+[tokens.tube]
+match = "T\\d+"
+description = "Tube label, read for context."
+
+# Time ladders you saved while you had no lab (with a lab they go to the
+# lab registry, for everyone).
+[[ladders]]
+name = "DMS 37C"
+points_s = [30.0, 60.0, 120.0, 300.0]
+saved_at = "2026-12-06T10:00:00Z"
 ```
 
 | Table | Keys |
@@ -156,6 +169,8 @@ opened_at = "2026-12-05T15:04:05Z"
 | `[lab]` | `path` (a relative path is relative to this file) |
 | `[executors.NAME]` | `host`, `netid`, `remote_base_dir`, `container_cache_dir`, `account`, `resources` (`account`, `partition`, `qos`, `constraint`, `time`, `cpus`, `memory`) |
 | `[[recent_experiments]]` | `path`, `name`, `experiment_id`, `opened_at` |
+| `[tokens.NAME]` | `maps_to` (a sheet column), `normalize` (`int`, `float`, `str`), `value_map` (a table: word read, value written), `scale`, `match` (a regular expression), `description`. One named like a built-in token replaces it for you. |
+| `[[ladders]]` | `name`, `points_s` (seconds), `saved_at` |
 
 Keys are strict: an unknown key is an error with a did-you-mean, and a key
 that belongs in another file says so (`partition` is shared by the lab; `qc`

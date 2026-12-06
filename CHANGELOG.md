@@ -146,8 +146,18 @@ on degradation fits matches nothing.
 - `webui edit` browses the experiment's inputs read-only. Editing inputs in
   place returns in a later release; fix the sheet or config and import it
   again.
-- `webui create` has an "Import into experiment" button that runs the create
-  task on the configs Generate wrote and shows what it imported.
+- `webui create`'s "Import into experiment" button imports the sample draft
+  in one create task, all or nothing: the staged constructs, buffers and
+  sequencing runs come in with the samples, and a problem anywhere imports
+  nothing (not even a task record, when the checks find it).
+- The sample draft is `.nerd/sample-draft.json`, one per experiment, shared
+  by `webui create` and the web API. It has a `revision`: a change saved
+  against an older one (from another window) is refused, and the page shows
+  the saved draft. Only the experiment owner can change it.
+- `webui create` saves name tokens to your user config (`[tokens.NAME]`)
+  and no longer rewrites the `tokens.yaml` packaged with nerd. A built-in
+  token cannot be deleted; one of yours with the same name replaces it for
+  you.
 - The web UI has no database override.
 
 **Built-in probes**
@@ -159,6 +169,8 @@ on degradation fits matches nothing.
 
 ### Fixed
 
+- `nerd samples tokens` showed an empty token column: the table read
+  `[id]` and the other token names as text styles.
 - **NMR Arrhenius weighting.** 0.2 passed 1/σ to the Arrhenius engine
   where it expects σ of ln k, so points with small errors got the least
   weight. 0.3 passes σ of ln k (`k_error / k` for NMR rates), and runs
@@ -216,7 +228,31 @@ nerd now reads settings from three levels. See
     makes a reaction group of samples already imported, checked like a
     group in an import, recorded as a create task labelled `group_LABEL`.
   Each takes `--dry-run`, `--json` and `--experiment`; a failure prints
-  `Create failed:`.
+  `Create failed:`. A dry run whose plan has errors prints the plan and
+  exits 1, as `nerd config validate` does.
+- **The sample draft as services** (`nerd.services.draft`), behind
+  `webui create` and the web API's create routes
+  ([ui-handoff-v7.md §4](docs/design/ui-handoff-v7.md)):
+  - every change names the draft's `revision`; a stale one is refused
+    (`ConflictError`, HTTP 409), and anyone but the owner gets
+    `NotOwnerError` (403);
+  - the FASTQ folder is listed here or on the cluster over SSH (through the
+    experiment's `ssh_slurm` executor), or read from a pasted listing, and
+    R1 is paired with R2;
+  - **several name patterns** are tried in order: each row records the
+    pattern that read its name, and the names none reads are listed. For
+    such a name nerd suggests a pattern, edited from the nearest one (or
+    guessed from the name);
+  - **saved time ladders** go to the lab registry
+    (`<lab>/registry/ladders/lad_<name>.yaml`) when you have joined a lab,
+    and to your user config (`[[ladders]]`) otherwise;
+  - a checklist (`[{step, ok, message}]`), an all-or-nothing import, and
+    writing the YAML and CSV files `nerd create samples` reads.
+- Your own name tokens, `[tokens.NAME]` in the user config, are read beside
+  nerd's built-in ones by `nerd samples infer|tokens` (when `--tokens` is not
+  given) and by the web UI.
+- A pattern token that reads a number may follow a word token with no text
+  between them: `[construct_name][temp]c` reads `WT10c` as `WT` and `10`.
 - A `reaction_groups` entry (in a create config or sheet) may list
   `samples:`, sample names or `smp_` IDs of the same import or already
   imported. A sample can be in several groups. An unknown name is
