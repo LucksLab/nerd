@@ -27,6 +27,13 @@ class NerdUserError(ValueError):
             self.hint = hint
 
 
+class NotOwnerError(NerdUserError):
+    """Something only the owner may do: import inputs, or mark a result.
+
+    The web API answers it with 403.
+    """
+
+
 class ConfigError(NerdUserError):
     """An analysis config (YAML) that does not match its workflow spec."""
 

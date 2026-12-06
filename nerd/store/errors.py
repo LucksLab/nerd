@@ -6,7 +6,7 @@ on one line without a traceback. Messages name the problem and the fix.
 
 from __future__ import annotations
 
-from nerd.errors import NerdUserError
+from nerd.errors import NerdUserError, NotOwnerError
 
 
 class StoreError(NerdUserError):
@@ -32,5 +32,5 @@ class LeaseError(StoreError):
     """Another computer or process holds the writer lease on a store."""
 
 
-class PickError(StoreError):
+class PickError(StoreError, NotOwnerError):
     """A pick or reject by someone other than the result's owner."""

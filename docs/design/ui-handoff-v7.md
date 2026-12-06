@@ -104,11 +104,19 @@ All endpoints sit under `/api` and are JSON. FastAPI publishes OpenAPI at `/api/
 
 The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, keep its name.
 
+**Errors.** A refused request returns `{error, hint, type}`. The status says who must act:
+- 403: only the owner may do this;
+- 404: no such experiment, result or task;
+- 409: a stale draft revision, or another writer holds the file;
+- 400: any other user error.
+
+`{e}` is the experiment's `exp_` ID. The server reaches only experiments the person has opened, which are listed in the user config. See `nerd/api/app.py` and `nerd/api/deps.py`.
+
 ### Who and where
 | Method and path | Returns |
 |---|---|
 | `GET /me` | `{person: {id, netid, name}, lab: {name, path} \| null}` |
-| `GET /experiments` | Home's list, as in `projects.json` |
+| `GET /experiments` | Home's list, as in `experiments.json` |
 | `GET /experiments/{e}` | header: name, title, kind (`probing` / `nmr`), owner, `role` (`owner` / `collaborator`), counts |
 
 ### The tree and progress (S7)

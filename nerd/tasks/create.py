@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from nerd import qc
-from nerd.errors import NerdUserError
+from nerd.errors import NerdUserError, NotOwnerError
 from nerd.inputs import create_inputs, import_derived_samples, read_create_config
 from nerd.inputs.issues import InputsReport, Issue
 from nerd.reporting.summary import TaskIssue, TaskSummary
@@ -58,7 +58,7 @@ class CreateTask(StepTask):
     def check_owner(self) -> None:
         session = self.session
         if not session.is_owner:
-            raise NerdUserError(
+            raise NotOwnerError(
                 "Only the experiment owner (%s) can import inputs; you are %s."
                 % (netid_of(session.owner), netid_of(session.person)),
                 hint="Ask %s to run the create task, or record your results with the other tasks."

@@ -289,7 +289,7 @@ def project_new(path: Path, *, name: Optional[str] = None, existing: bool = Fals
         "output_directory": str(project_cfg.output_dir),
         "owner": owner, "owner_source": "user" if settings.user.netid else "os",
         "experiment_id": project_uuid,
-        "next_command": "nerd config init create --output configs/create.yaml",
+        "next_command": "nerd create samples SHEET.csv",
     }
     try:
         remember_project(project_cfg.root, name=project_cfg.name, project_uuid=project_uuid,
