@@ -103,7 +103,7 @@ permits overwriting an existing project. Creating a project writes only:
 - `AGENTS.md`, when there is none; and
 - the empty inputs store, `.nerd/inputs.sqlite`.
 
-The owner is the one person who imports inputs (`nerd run create`). Everyone
+The owner is the one person who imports inputs (`nerd create`). Everyone
 who runs an analysis in the project, the owner included, gets their own
 results file, `.nerd/results/<netid>.sqlite`, at their first run. See
 [Stores, status and queries](../cli/db-and-query.md).
@@ -138,7 +138,7 @@ type = "local"
 The store files are always under `.nerd/`; there is no database path to set.
 A `[paths].database` left from 0.2 is read only to find a 0.2 database to
 refuse: nerd 0.3 does not read or migrate one, so re-create the project with
-`nerd project new` and import its inputs again with `nerd run create`. The
+`nerd project new` and import its inputs again with `nerd create samples`. The
 project file may also hold `[containers]`, project-only
 `[qc.<workflow>.<check>]` thresholds and `[defaults.<workflow>]` tables.
 Ordinary commands never rewrite it.
@@ -280,7 +280,8 @@ Configuration resolves as:
 1. stable settings from the lab, your user config and `project.toml`, merged
    as described in [Three levels of settings](#three-levels-of-settings);
 2. analysis YAML overrides;
-3. explicit CLI overrides such as `--profile`.
+3. explicit CLI overrides: `nerd run` flags (see
+   [Run a step with flags](#run-a-step-with-flags)) and `--profile`.
 
 The inherited keys are `run.output_dir`, `run.executor`, named `executors`,
 stable `containers` settings, `qc` thresholds, and the `[defaults]` block for
@@ -300,6 +301,57 @@ same cache key. QC thresholds are not part of the hash either: they judge
 results without changing them. Detached
 submission writes a fully resolved YAML snapshot into the run directory, so
 retry and collection do not depend on the original working directory.
+
+## Run a step with flags
+
+`nerd run STEP` takes a config file, flags, or both:
+
+```bash
+nerd run mut_count --missing --dry-run
+nerd run timecourse --groups 70_3,75_3 --set min_points=4
+nerd run tempgrad configs/tempgrad.yaml --exclude 017-fourU-WT-70c-a-5-p --force
+```
+
+| Flag | Sets in the step's block | Steps |
+|---|---|---|
+| `--missing` | `missing_only: true` | mut_count, timecourse, nmr_kinetic_fit |
+| `--groups A,B` | `reaction_groups` (labels or `grp_` IDs) | mut_count, timecourse, tempgrad |
+| `--samples A,B` | `samples` (names or `smp_` IDs) | mut_count |
+| `--exclude A,B` | `exclude` | mut_count, timecourse, tempgrad |
+| `--uses SUBJECT=RESULT_ID` | `uses` (repeatable) | timecourse, tempgrad |
+| `--force` | `force: true` | all |
+| `--set KEY=VALUE` | any key: dotted for nested keys (`params.n_proc=8`), `run.KEY` for the run block (`run.label=retry`) | all |
+
+A flag a step has no key for is an error (`--samples does not apply to
+timecourse`). `--set` values are read as YAML (`true`, `4`, `1e-3`,
+`[round1_free, round2_global]`); a value with an underscore between digits,
+such as the group label `70_3`, stays a string. A named flag wins over
+`--set` for the same key.
+
+The step's config is merged in this order, later winning:
+
+1. `[defaults.<step>]` from the lab, then the project (with the project's
+   output folder and default executor);
+2. the config file, when there is one;
+3. the flags.
+
+The merged config is checked exactly like a YAML file: an unknown key, from
+the file or from `--set`, is an error with a did-you-mean. `--dry-run` prints
+each value with its source (`lab default`, `project default`, `project`,
+`file`, `flag` or `default`) before the selection; with `--json` they are
+under `config` and `sources`. Without a config file, `run.label` defaults to
+the step's name. Each real run writes its resolved config into the run
+directory (`.nerd-submitted-config.yaml`), so a flags-only run can be read
+back and repeated.
+
+With no config file, something must choose what to work on: `--missing`,
+`--groups`, `--samples`, a `--set` of a selection key, or a project default
+(`nerd defaults set timecourse missing_only=true`). Otherwise the run stops
+before anything is written; for mut_count the hint lists which reaction
+groups are counted and which are not.
+
+`--detach` submits the run to the project's default executor (or
+`--profile NAME`); `--dry-run` and `--detach` do not go together.
 
 ## Validate, inspect, and generate configs
 
@@ -352,9 +404,9 @@ override. Create mode writes generated configs under `configs/`. Those configs
 inherit project output and executor defaults rather than copying them into
 YAML. After Generate, the **Import into project** button runs the create task
 on the generated configs (metadata first, then samples), as
-`nerd run create CONFIG` would, and shows what each import added and any
-errors. Only the project owner can import; the displayed `nerd run create`
-commands still work from a terminal.
+`nerd create samples CONFIG` would, and shows what each import added and
+any errors. Only the project owner can import; the same import runs from a
+terminal with `nerd create samples CONFIG`.
 
 Edit mode browses the project's inputs read-only. Editing inputs in place
 returns in a later release; until then, fix the sheet or config and import it
@@ -375,8 +427,8 @@ analysis forward:
 1. create a new project: `nerd project new PATH --name EKC.07.00.000` (or
    `--existing` to add it to a folder that has your configs and data but no
    `.nerd/`);
-2. import the inputs again with `nerd run create` on the same create configs
-   and sheets;
+2. import the inputs again with `nerd create samples` (and `nerd create nmr`)
+   on the same create configs and sheets;
 3. update the analysis configs: `nerd config validate FILE` names each 0.2
    key and workflow (`probe_timecourse`, `tempgrad_fit`, `overwrite`, ...)
    with its replacement; see `CHANGELOG.md` for the full list;
@@ -385,6 +437,6 @@ analysis forward:
 5. run `nerd config show FILE --resolved` and `nerd executor show NAME` to
    verify the result, then rerun the analyses.
 
-Config-driven `run.output_dir` and legacy `run.backend` remain compatible. Direct scientific input flags are intentionally deferred: the
-current run interface consumes a validated YAML file, and adding broad flag
-parsing would duplicate task-specific normalization.
+Config-driven `run.output_dir` and legacy `run.backend` remain compatible.
+`nerd run create` and `nerd run nmr_create` exit 2 and name `nerd create
+samples` and `nerd create nmr`.

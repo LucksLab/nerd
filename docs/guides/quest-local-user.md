@@ -191,7 +191,8 @@ run:
 Register the samples and experiment information:
 
 ```bash
-nerd run create configs/create.yaml
+nerd create samples configs/create.yaml --dry-run   # what it would import
+nerd create samples configs/create.yaml
 ```
 
 The command finishes with a completion summary naming the task ID, what was
@@ -428,7 +429,7 @@ NERD keeps the earlier attempt and its logs.
 
 ### Completion summaries
 
-Commands that run a workflow on the spot — `nerd run create`, and any `nerd run`
+Commands that run a workflow on the spot — `nerd create`, and any `nerd run`
 without `--detach` — end with a short completion summary instead of stopping
 after the last progress line:
 
@@ -487,7 +488,7 @@ summary is written to standard output. Redirecting standard output therefore
 saves the summary without the progress text:
 
 ```bash
-nerd run create configs/create.yaml > create_summary.txt
+nerd create samples configs/create.yaml > create_summary.txt
 ```
 
 ### Output flags
@@ -495,7 +496,7 @@ nerd run create configs/create.yaml > create_summary.txt
 These are global flags, so they come *before* the subcommand:
 
 ```bash
-nerd --quiet run create configs/create.yaml
+nerd --quiet create samples configs/create.yaml
 ```
 
 | Flag | Effect |

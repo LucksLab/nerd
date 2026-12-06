@@ -140,7 +140,8 @@ def local_fastq_paths(directory: str, r1_file: str, r2_file: str) -> Tuple[Path,
     if not base.is_absolute():
         raise ValueError(
             "Local fq_dir '%s' is relative. nerd stores absolute FASTQ directories; "
-            "re-run create so the path is resolved against the sheet it is written in." % directory
+            "import the sheet again with `nerd create samples` so the path is resolved against "
+            "the sheet it is written in." % directory
         )
     base = base.resolve()
     return (base / r1_file).resolve(), (base / r2_file).resolve()

@@ -108,7 +108,7 @@ yes.
 
 A lab is optional. nerd ships the probes `dms` and `etoh` as built-in
 registry entries, so after `nerd setup` you can create a project and import
-a sample sheet that uses them without joining a lab. `nerd run create` uses
+a sample sheet that uses them without joining a lab. `nerd create samples` uses
 the built-ins when no lab is joined, and when the joined lab lacks them (see
 [Built-in probes](lab.md#built-in-probes)).
 

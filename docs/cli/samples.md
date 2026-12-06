@@ -1,7 +1,7 @@
 # samples
 
-`nerd samples` builds and checks the sample sheet that `nerd run create`
-ingests, without the web UI. It uses the same code as the web UI's create
+`nerd samples` builds and checks the sample sheet that `nerd create samples`
+imports, without the web UI. It uses the same code as the web UI's create
 flow (FASTQ pairing, naming patterns, reaction groups, validation), so a
 sheet that passes here passes there.
 
@@ -10,7 +10,7 @@ sheet that passes here passes there.
 | `nerd samples infer FASTQ_DIR -o SHEET.csv --pattern P` | Pair the FASTQs, parse each sample name, write the sheet. |
 | `nerd samples check SHEET` | Report every problem create would hit. |
 | `nerd samples tokens` | List the `[tokens]` a pattern can use. |
-| `nerd run create SHEET.csv` | Ingest a sheet directly, without a YAML config. |
+| `nerd create samples SHEET.csv` | Import a sheet directly, without a YAML config. |
 
 ## infer
 
@@ -105,21 +105,23 @@ Each issue names its file line. Up to 300 are listed; the counts are always
 complete. Exit codes: 0 clean, 3 warnings only, 1 errors. `--no-files` skips
 the FASTQ checks; `--json` prints the report as JSON.
 
-## run create SHEET.csv
+## create samples SHEET.csv
 
 ```bash
-nerd run create configs/to_import/probing_samples.csv            # run.label = probing_samples
-nerd run create configs/to_import/probing_samples.csv --label plate7
+nerd create samples configs/to_import/probing_samples.csv            # run.label = probing_samples
+nerd create samples configs/to_import/probing_samples.csv --label plate7
 ```
 
-A CSV or TSV given to `nerd run create` is run as the config
+A CSV or TSV given to `nerd create samples` is run as the config
 `{run: {label: <file stem>}, create: {samples: SHEET}}`, read from the
 sheet's directory, so project discovery and paths inside the sheet work as
 for a YAML next to it. The constructs, buffers and sequencing runs it names
 must already be in the project's inputs store (or, for constructs and
 buffers, in your joined lab's registry); the probes `dms` and `etoh` are
-built in. Only the project owner can import. `--label` overrides the label. A sheet
-cannot be submitted with `--detach`; write a YAML config for that.
+built in. Only the project owner can import. `--label` overrides the label.
+An import always runs on this computer; `nerd create` has no `--detach`.
+A FASTQ folder is not a sheet: `nerd create samples FOLDER` exits 2 and
+suggests `nerd samples infer`.
 
 ## config validate
 

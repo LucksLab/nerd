@@ -19,10 +19,11 @@ nerd setup                                  # once per computer: you, the lab, Q
 nerd lab join ~/Dropbox/LucksLab/nerd-lab   # only if you skipped the lab in setup
 nerd project new ~/nerd-work/EKC.07.00.000  # a project for one experiment
 cd ~/nerd-work/EKC.07.00.000
-nerd create samples ...                     # import samples (project owner)
+nerd samples infer FASTQ_DIR -o samples.csv --pattern ...  # a sample sheet
+nerd create samples samples.csv             # import samples (project owner)
 nerd run mut_count --missing --detach       # count mutations on Quest
 nerd task collect <task-id>                 # bring the results back
-nerd run timecourse                         # fit the timecourses on your Mac
+nerd run timecourse --missing               # fit the timecourses on your Mac
 ```
 
 The sections below go through each step.
@@ -271,16 +272,24 @@ quest` now reports the image as prepared.
 
 ## 7. Import your samples
 
-The project owner imports the samples once:
+The project owner imports the samples once. First build a sample sheet
+from the FASTQ names, then check it and import it:
 
 ```bash
-nerd create samples ~/data/EKC.07.00.000/fastq
+nerd samples infer ~/data/EKC.07.00.000/fastq -o configs/samples.csv \
+  --pattern '[id]-[construct_family]-[construct_name]-[temp]-[replicate]-[tp_num]-[treated]'
+nerd samples check configs/samples.csv
+nerd create samples configs/samples.csv --dry-run
+nerd create samples configs/samples.csv
 ```
 
-`nerd create samples` reads the FASTQ names (or a sample sheet), proposes the
-samples and reaction groups, checks them against the lab registry, and creates
-everything at once. See the [sample organization guide](sample-organization.md)
-and [create](../cli/create.md). The samples go into `.nerd/inputs.sqlite`.
+`nerd samples infer` reads the FASTQ names and writes one row per sample,
+grouped into reaction groups; fill in the columns the names do not carry
+(`nerd samples check` lists them, see [samples](../cli/samples.md)).
+`nerd create samples` checks the sheet against the lab registry and imports
+everything at once, or nothing if anything is wrong; `--dry-run` shows what it
+would import. See the [sample organization guide](sample-organization.md) and
+[create](../cli/create.md). The samples go into `.nerd/inputs.sqlite`.
 Labmates who open the project can run analyses but not change its inputs.
 
 Your FASTQ files stay on the Mac; nerd copies them to Quest when it submits a
@@ -364,12 +373,21 @@ remote job), `qc.json` and `report.html` (QC checks and read-depth plots) and
 The timecourse fits are quick and run on your Mac:
 
 ```bash
-nerd run timecourse --dry-run
-nerd run timecourse
+nerd run timecourse --missing --dry-run
+nerd run timecourse --missing
 ```
 
-Each reaction group gets one timecourse result, linked to the mut_count
-results it used. `nerd defaults show timecourse` lists the fit options.
+`--missing` fits every reaction group that has no timecourse result yet;
+`--groups 70_3,75_3` names groups instead. (To make `--missing` the default,
+run `nerd defaults set timecourse missing_only=true`; then `nerd run
+timecourse` alone does the same.) Each reaction group gets one timecourse
+result, linked to the mut_count results it used. `nerd defaults show
+timecourse` lists the fit options; `--set KEY=VALUE` changes one for a single
+run, and `--dry-run` shows where each value came from.
+
+`nerd results list --step timecourse` lists the results; after running a
+group again with other settings, `nerd results pick RESULT_ID` marks the
+version you trust.
 
 ## 12. Cancel or retry a job
 
@@ -519,7 +537,7 @@ summary is written to standard output. Redirecting standard output therefore
 saves the summary without the progress text:
 
 ```bash
-nerd run create configs/create.yaml > create_summary.txt
+nerd create samples configs/samples.csv > create_summary.txt
 ```
 
 ### Output flags
@@ -527,7 +545,7 @@ nerd run create configs/create.yaml > create_summary.txt
 These are global flags, so they come *before* the subcommand:
 
 ```bash
-nerd --quiet run create configs/create.yaml
+nerd --quiet create samples configs/samples.csv
 ```
 
 | Flag | Effect |
@@ -611,6 +629,8 @@ Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG
 
 | Old | Use instead |
 | --- | --- |
+| `nerd run create CONFIG` | `nerd create samples CONFIG` |
+| `nerd run nmr_create CONFIG` | `nerd create nmr CONFIG` |
 | `nerd submit WORKFLOW CONFIG` | `nerd run WORKFLOW CONFIG --detach` |
 | `nerd ls` | `nerd task list` |
 | `nerd status <task-id>` (removed; `nerd status` now shows the project QC matrix) | `nerd task show <task-id>` |

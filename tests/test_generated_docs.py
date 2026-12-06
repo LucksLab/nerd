@@ -38,7 +38,9 @@ def test_every_reference_page_is_in_the_mkdocs_nav():
 def test_agents_md_covers_the_commands_agents_need():
     text = (ROOT / "AGENTS.md").read_text()
     for needle in ("--dry-run", "nerd describe", "nerd db schema", "nerd query", "nerd status",
-                   "nerd doctor", "nerd samples infer", "Path rule", "Exit codes"):
+                   "nerd doctor", "nerd samples infer", "Path rule", "Exit codes", "nerd create samples",
+                   "nerd create nmr", "nerd create group", "--missing", "--set KEY=VALUE", "nerd results list",
+                   "nerd results pick"):
         assert needle in text, needle
     order = [line.split("`")[1] for line in text.splitlines()
              if line.startswith("| ") and line.split("|")[1].strip().isdigit() and "`" in line]

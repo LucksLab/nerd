@@ -25,10 +25,12 @@ nerd config init create --output configs/create.yaml
 nerd config validate configs/create.yaml
 
 # import the samples, then count, fit and look
-nerd run create configs/create.yaml
-nerd run mut_count configs/mut_count.yaml
-nerd run timecourse configs/timecourse.yaml
+nerd create samples configs/create.yaml
+nerd run mut_count --missing --dry-run
+nerd run mut_count --missing
+nerd run timecourse --missing
 nerd status
+nerd results list
 ```
 
 A lab is optional: the probes `dms` and `etoh` are built in, so you can import
@@ -55,16 +57,17 @@ follow the README quick start.
   - [Probe timecourse workflow](guides/probe-timecourse.md)
   - [NMR kinetics workflow](guides/nmr-kinetics.md)
   - [Temperature-gradient fitting](guides/tempgrad-fit.md)
-- **CLI Reference**: `nerd run …`
+- **CLI Reference**: `nerd create …`, `nerd run …`, `nerd results …`
   - [Output and JSON contract](cli/output-contract.md)
-  - [create](cli/create.md)
+  - [create (`nerd create samples|nmr|group`)](cli/create.md)
+  - [Run a step with flags](guides/projects-and-config.md#run-a-step-with-flags)
   - [mut_count](cli/mut_count.md)
   - [NMR reactions (nmr_create)](cli/nmr_create.md)
   - [nmr_kinetic_fit](cli/nmr_kinetic_fit.md)
   - [timecourse](cli/timecourse.md)
   - [tempgrad](cli/tempgrad.md)
   - [export](cli/export.md)
-  - [Stores, status and queries (`nerd status`, `nerd db`, `nerd query`)](cli/db-and-query.md)
+  - [Stores, status and queries (`nerd status`, `nerd results`, `nerd db`, `nerd query`)](cli/db-and-query.md)
 - **Configuration & Workflow Guide**: See guides above plus example YAML in `demo_folder/`
 - **Architecture Overview**: [Projects and their store files](guides/projects-and-config.md)
 - **Examples**: Explore the `demo_folder/` configs (`nerd demo DIR` copies them into a project)
@@ -73,11 +76,11 @@ follow the README quick start.
 >
 > _[Pipeline diagram here: sample CSVs & raw data → NERD CLI tasks → inputs store and results files → fit engines → JSON/plots]_
 
-1. Register constructs, buffers, samples, reaction groups, and NMR reactions with `nerd run create`.
+1. Register constructs, buffers, samples, reaction groups, and NMR reactions with `nerd create samples` and `nerd create nmr`.
 2. Quantify sequencing or NMR data (`nerd run mut_count`, `nerd run nmr_kinetic_fit`).
 3. Execute timecourse fits (`nerd run timecourse`) to derive kinetic parameters per nucleotide.
 4. Run `nerd run tempgrad` to combine kinetics across temperatures with Arrhenius or two-state models.
-5. Read the results with `nerd status`, `nerd export` and `nerd query`, or your own data science stack.
+5. Read the results with `nerd status`, `nerd results`, `nerd export` and `nerd query`, or your own data science stack.
 
 ## Example Output (Optional)
 

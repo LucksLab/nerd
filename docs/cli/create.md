@@ -1,18 +1,24 @@
-# `nerd run create`
+# `nerd create`
 
-`nerd run create` imports inputs (constructs, buffers, probes, sequencing runs, samples, reaction groups and NMR reactions) into the project's inputs store. It is typically the first workflow you run when setting up a new analysis.
+`nerd create` imports inputs (constructs, buffers, probes, sequencing runs, samples, reaction groups and NMR reactions) into the project's inputs store. It is the first thing you run in a new project.
 
 Full key reference: [reference/create.md](../reference/create.md) (generated from the spec).
 
 ````bash
-nerd run create PATH/TO/config.yaml
-nerd run create PATH/TO/config.yaml --dry-run   # show what would be imported; writes nothing
-nerd run create PATH/TO/samples.csv             # a sample sheet, without a YAML config
+nerd create samples PATH/TO/config.yaml             # a create config
+nerd create samples PATH/TO/config.yaml --dry-run   # show what would be imported; writes nothing
+nerd create samples PATH/TO/samples.csv             # a sample sheet, without a YAML config
+nerd create nmr PATH/TO/nmr_config.yaml             # a config with an nmr_create: block
+nerd create group LABEL --varies time --samples A,B # a new reaction group of imported samples
 ````
 
-The inputs store is `.nerd/inputs.sqlite` in the project that contains the config (or `--project DIR`). Only the project owner imports inputs: for anyone else, `create` stops with an error naming the owner. Everyone else records their results in their own results file (see [Stores, status and queries](db-and-query.md)).
+The inputs store is `.nerd/inputs.sqlite` in the project that contains the config (or `--project DIR`). Only the project owner imports inputs: for anyone else, `nerd create` stops with an error naming the owner. Everyone else records their results in their own results file (see [Stores, status and queries](db-and-query.md)).
 
-`nerd run nmr_create` is the same command; see [NMR reactions](nmr_create.md) for the `nmr_create:` block.
+`nerd create samples` imports everything in a create config, including an `nmr_create:` block beside the `create:` block. `nerd create nmr` is for a config that holds NMR reactions: it stops if the config has no `nmr_create:` block. See [NMR reactions](nmr_create.md) for that block.
+
+An import runs on this computer, in the foreground; it has no `--detach`.
+
+The old `nerd run create` and `nerd run nmr_create` exit 2 and name `nerd create samples` and `nerd create nmr`. A step config given to `nerd create samples` stops with a hint to run it with `nerd run STEP`.
 
 ---
 
@@ -103,17 +109,41 @@ When loading samples:
 
 ---
 
-## Common Flags
+## Reaction groups
 
-| Option | Description |
-|--------|-------------|
-| `CONFIG_PATH` | Path to the YAML config or a sample sheet (required). |
-| `--project` | Project directory; defaults to the project that contains the config. |
-| `--label` | `run.label` for `nerd run create SHEET.csv` (default: the sheet's file stem). |
-| `--dry-run` | Validate and list what would be imported, without writing. |
-| `--json` | Write only the JSON summary to stdout. |
-| `--verbose` | Enables DEBUG logging. |
-| `--log-file` | Write logs to a custom path. |
+A reaction group is a set of samples that differ in one condition, its `varies` (`time`, `temperature`, `probe_concentration` or `additive:<name>`). An import makes groups two ways:
+
+- the `reaction_group` column of a sample sheet (or key of a sample) names the group the sample belongs to;
+- a `reaction_groups` entry may list `samples:`, sample names or `smp_` IDs of the same import or already imported.
+
+A sample can be in several groups. Either way, only the group's `varies` may differ among its treated samples (untreated controls are exempt); a group whose samples also differ in another condition is a `group_condition_differs` error.
+
+`nerd create group` makes one new group of samples already imported, without writing a config:
+
+````bash
+nerd create group end120 --varies temperature --samples 017-fourU-WT-70c-a-5-p,030-fourU-WT-75c-a-6-p
+nerd create group 70_3_late --varies time --from-group 70_3 --samples extra-sample --dry-run
+````
+
+`--samples` takes names or `smp_` IDs, comma-separated or repeated; `--from-group LABEL` starts from another group's samples. The label must be new. The import is recorded as a create task labelled `group_LABEL`.
+
+---
+
+## Options
+
+| Option | Commands | Description |
+|--------|----------|-------------|
+| `SHEET_OR_CONFIG` / `CONFIG` | samples, nmr | The sample sheet (CSV/TSV) or create config (YAML). |
+| `LABEL` | group | The new group's label. |
+| `--varies` | group | The condition the group varies. |
+| `--samples A,B` | group | Its samples (names or `smp_` IDs). |
+| `--from-group LABEL` | group | Start from this group's samples. |
+| `--label` | samples | `run.label` for a sample sheet (default: the sheet's file stem). Not for a YAML config. |
+| `--project` | all | Project directory; defaults to the project that contains the config (or the current directory). |
+| `--dry-run` | all | Validate and list what would be imported, without writing. |
+| `--json` | all | Write only the JSON summary to stdout. |
+
+`--verbose` and `--log-file` go before the command (`nerd --verbose create samples ...`).
 
 ---
 
@@ -121,10 +151,13 @@ When loading samples:
 
 ````bash
 # Metadata (buffers, constructs, sequencing runs) from the demo project
-nerd run create 01_create_samples/configs/create_meta.yaml
+nerd create samples 01_create_samples/configs/create_meta.yaml
 
 # Probing samples from a sheet
-nerd run create 01_create_samples/configs/create_probing_samples.yaml
+nerd create samples 01_create_samples/configs/create_probing_samples.yaml
+
+# NMR reactions
+nerd create nmr 01_create_samples/configs/create_nmr_deg_samples.yaml
 ````
 
-Once the inputs are imported, you're ready to run `mut_count`, `nmr_kinetic_fit`, `timecourse` and `tempgrad` on the same project.
+Once the inputs are imported, you're ready to run `mut_count`, `nmr_kinetic_fit`, `timecourse` and `tempgrad` on the same project (see [Run a step with flags](../guides/projects-and-config.md#run-a-step-with-flags)).

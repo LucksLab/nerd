@@ -46,10 +46,10 @@ user config knows your name and NetID, it also adds you to
 previous one. `nerd setup --lab PATH` does the same.
 
 Every project you open then uses the lab's executors, defaults and QC
-thresholds, below its own settings, and `nerd run create` adds the
+thresholds, below its own settings, and `nerd create` adds the
 definitions it imports to the lab registry.
 
-A lab is optional. Without one, `nerd run create` keeps the definitions it
+A lab is optional. Without one, `nerd create` keeps the definitions it
 imports in the project and warns that no lab is joined, and the built-in
 probes cover `dms` and `etoh`.
 
@@ -142,7 +142,7 @@ hint: Registry entries are never changed in place: the ID comes from the name, s
 nerd ships two registry entries: the probe `dms` (`prb_dms`, display name
 DMS, solvent etoh) and the untreated control `etoh` (`prb_etoh`). A sample
 sheet can name them without any probe definition, so a new user can import
-before joining a lab. `nerd run create` uses a built-in entry when no lab is
+before joining a lab. `nerd create samples` uses a built-in entry when no lab is
 joined, and when the joined lab has no entry with that ID; a lab's own entry
 always wins. Built-in entries show `added_by: nerd`. Importing does not write
 them into a lab; `nerd lab init` writes them into each new lab.

@@ -7,7 +7,14 @@ Full key reference: [reference/mut_count.md](../reference/mut_count.md) (generat
 ```
 nerd run mut_count PATH/TO/config.yaml
 nerd run mut_count PATH/TO/config.yaml --dry-run
+nerd run mut_count --missing --dry-run      # no config: the flags and your defaults are the config
+nerd run mut_count --groups 70_3,75_3 --set params.n_proc=8
 ```
+
+Flags set keys of the `mut_count:` block on top of the config (see
+[Run a step with flags](../guides/projects-and-config.md#run-a-step-with-flags)).
+`nerd run mut_count` with neither a config nor a selection stops and lists
+the counted and uncounted reaction groups.
 
 The project is the one that contains the config (or `--project DIR`).
 
@@ -37,7 +44,9 @@ mut_count:
     n_proc: 8
 ```
 
-Run this configuration with `nerd run mut_count config.yaml`. With no
+Run this configuration with `nerd run mut_count config.yaml`, or skip the
+file: `nerd run mut_count --missing` (with ShapeMapper's options from
+`nerd defaults show mut_count`). With no
 explicit sample or group selection, `missing_only` considers every sample in
 the project. A sample already has a result when anyone has a usable mut_count
 result for it, or a running task is making one; with `owner: NETID`, only

@@ -37,7 +37,7 @@ NERD ships with a lightweight dependency set (Typer, SQLite, NumPy, Pandas, lmfi
 
 ## Core Nerd CLI Functions
 
-1. **Sample creation & organization** – `nerd run create` imports constructs, buffers, reaction conditions, FASTQ paths and NMR reactions (an `nmr_create:` block) into the project's inputs store. Declare `derived_samples` in the same config to spin up subsampled or filtered sequencing inputs on the fly.
+1. **Sample creation & organization** – `nerd create samples` imports constructs, buffers, reaction conditions and FASTQ paths (from a create config or a sample sheet), and `nerd create nmr` NMR reactions (an `nmr_create:` block), into the project's inputs store; `nerd create group` makes a reaction group of imported samples. Declare `derived_samples` in the same config to spin up subsampled or filtered sequencing inputs on the fly.
 2. **NMR kinetic analysis** – `nerd run nmr_kinetic_fit` fits the NMR reactions `create` imported; select degradation or adduction fitting with `fit_type` in the config.
 3. **Mutational counting pipeline** – `nerd run mut_count` stages the FASTQs, dispatches the selected counter (ShapeMapper supported today), and records one result per sample (counts plus QC metadata) in your results file, including any derived samples.
 4. **Probe time-course fitting** – `nerd run timecourse` executes free, global, and constrained kinetic rounds; each reaction group gets one result linked to the mut_count results it used.
@@ -96,7 +96,7 @@ projects. NERD discovers `.nerd/project.toml` from nested directories, so
 A project keeps its records in two kinds of SQLite file under `.nerd/`:
 
 - `.nerd/inputs.sqlite`: constructs, buffers, samples, reaction groups and NMR
-  reactions. Only the project owner writes it, with `nerd run create`.
+  reactions. Only the project owner writes it, with `nerd create`.
 - `.nerd/results/<netid>.sqlite`: one per person, created on their first run.
   Every mut_count, timecourse, nmr_kinetic_fit and tempgrad result you make,
   and your task records, go in your own file.
@@ -197,16 +197,16 @@ every command from inside the copy; each path below is relative to it.
 
    ```bash
    # constructs, buffers and sequencing runs, then the probing samples
-   nerd run create 01_create_samples/configs/create_meta.yaml
-   nerd run create 01_create_samples/configs/create_probing_samples.yaml
+   nerd create samples 01_create_samples/configs/create_meta.yaml
+   nerd create samples 01_create_samples/configs/create_probing_samples.yaml
 
    # NMR reactions and their traces (degradation & adduction)
-   nerd run create 01_create_samples/configs/create_nmr_deg_samples.yaml
-   nerd run create 01_create_samples/configs/create_nmr_add_samples.yaml
+   nerd create nmr 01_create_samples/configs/create_nmr_deg_samples.yaml
+   nerd create nmr 01_create_samples/configs/create_nmr_add_samples.yaml
    ```
 
-   The NMR configs hold an `nmr_create:` block; `nerd run nmr_create` is the
-   same command as `nerd run create`.
+   The NMR configs hold an `nmr_create:` block. The old `nerd run create`
+   exits 2 and names `nerd create samples`.
 
 3. **Fit independent kinetic measurements (NMR)**
 
@@ -241,6 +241,14 @@ every command from inside the copy; each path below is relative to it.
    Executes free, global, and constrained fits, one result per reaction group.
    `config_profiled.yaml` swaps in the profiled global round for large reaction groups.
 
+   A step also runs from flags, with or without a config; `--dry-run` shows
+   each value and where it came from (a default, the file or a flag):
+
+   ```bash
+   nerd run mut_count --missing --dry-run
+   nerd run timecourse --groups 70_3 --set "rounds=[round1_free]" --set min_points=3
+   ```
+
 6. **Fit temperature gradients for probe data**
 
    ```bash
@@ -254,6 +262,8 @@ every command from inside the copy; each path below is relative to it.
 
    ```bash
    nerd status                      # reaction groups by step, and NMR reactions
+   nerd results list --step timecourse --group 70_3 --all-versions
+   nerd results pick RESULT_ID      # mark the version you trust
    nerd export timecourse --all -o timecourse.csv
    nerd query "SELECT rg_label, site, kobs_per_s FROM v_timecourse_rates WHERE site = 5"
    ```

@@ -5,7 +5,7 @@ project's SQLite store files under `.nerd/`:
 
 - `.nerd/inputs.sqlite`, the **inputs store**: constructs, buffers, probes,
   samples, reaction groups and NMR reactions. Only the project owner writes
-  it, through `nerd run create`.
+  it, through `nerd create`.
 - `.nerd/results/<netid>.sqlite`, one **results file** per person: every
   mut_count, timecourse, nmr_kinetic_fit and tempgrad result they made, and
   their task records. It is created by their first run.

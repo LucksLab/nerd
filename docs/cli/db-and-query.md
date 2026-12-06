@@ -9,7 +9,7 @@ by default it is the project around the working directory.
 
 | File | Who writes it | What it holds |
 | --- | --- | --- |
-| `.nerd/inputs.sqlite` | the project owner, with `nerd run create` | constructs, buffers, probes, additives, sequencing runs, samples, reaction groups, NMR reactions, and the owner's create tasks |
+| `.nerd/inputs.sqlite` | the project owner, with `nerd create` | constructs, buffers, probes, additives, sequencing runs, samples, reaction groups, NMR reactions, and the owner's create tasks |
 | `.nerd/results/<netid>.sqlite` | that person, with any other workflow | every mut_count, timecourse, nmr_kinetic_fit and tempgrad result they made, and their task records |
 
 `nerd project new` creates the inputs store, owned by the project owner. A
@@ -25,18 +25,22 @@ new version; an identical run is a cache hit and records nothing new
 (`force: true` in the workflow block makes a new version anyway). Every read
 uses, for each subject, **the most recent usable result** (`completed` or
 `completed_with_warnings`) from anyone, unless you narrow it with `--owner` or
-`--task-id`.
+`--task-id`. `nerd results list` shows the versions; see
+[Results: versions and picks](#results-versions-and-picks).
 
 **0.2 databases.** nerd 0.3 does not read a 0.2 database (`.nerd/nerd.sqlite`)
 and has no migration. Every command refuses a 0.2 project with one line and a
 hint: create a new project with `nerd project new` and re-import its samples
-with `nerd run create`.
+with `nerd create samples`.
 
 ## Commands
 
 | Command | What it shows |
 | --- | --- |
 | `nerd status [--group LABEL] [--owner NETID] [--json]` | The QC matrix: each reaction group's mut_count, timecourse and tempgrad state, and each NMR reaction's fit and tempgrad state. |
+| `nerd results list [--step S] [--group G] [--sample S] [--all-versions] [--person NETID] [--json]` | Results from everyone: by default each person's most recent version per subject. |
+| `nerd results show RESULT_ID [--json]` | One result: its status, what it uses and what uses it, its settings, its pick, QC, task, run directory and report. |
+| `nerd results pick\|reject\|unpick RESULT_ID... [--json]` | Mark your own results. |
 | `nerd db info [--json]` | Each store file: role, owner, schema version, the nerd version that made it, row count and path. |
 | `nerd db schema [--json]` | Every store table and `v_*` view with column types, meaning and units, plus the fit parameter names (`fit_params` in JSON). |
 | `nerd db summary [--json]` | Counts across every file: inputs, results by step, status, owner and pick, fits per round or kind, tasks per state and the latest task. |
@@ -65,6 +69,28 @@ the mut_count results it used are no longer each sample's most recent. The
 `dangling_task`, `duplicate_result`), warnings (`unknown_person`, for a
 `done_by` or `added_by` that names no single person) and the files it skipped
 (`skipped_file`).
+
+## Results: versions and picks
+
+```bash
+nerd results list                                   # each person's latest version per subject
+nerd results list --step timecourse --group 70_3 --all-versions
+nerd results show res_0193...                       # settings, uses, used by, task, run directory
+nerd results pick res_0193...                       # several IDs at once are all marked or none
+```
+
+`nerd results list` prints one row per result (`RESULT STEP SUBJECT PERSON
+VERSION STATUS PICK CREATED`), in step order. `--group` lists the group's own
+results, its samples' results and the results that use either; `--sample`
+the sample's results and those that use it; `--subject` matches any
+subject's ID or label (a series key, an NMR reaction). `--json` writes
+`{"schema_version": "1.0", "results": [...]}`.
+
+A pick is your mark on one of your results: `picked`, `rejected` or none
+(`unpick`). Only the person whose results file holds a result can mark it;
+picking someone else's result fails and names them. A pick is shown in
+`nerd results`, `nerd db summary` and the `pick` column of `v_results`; reads
+still use each subject's most recent usable result.
 
 ## Canonical views
 

@@ -2,15 +2,17 @@
 
 A create config's `nmr_create:` block registers NMR reactions and their trace
 files in the project's inputs store, enabling the downstream `nmr_kinetic_fit`
-workflow. `nerd run create` imports it, alone or beside a `create:` block in
-the same config; `nerd run nmr_create` is the same command. You can inline
-reactions in YAML or point to a CSV sheet.
+workflow. `nerd create nmr` imports a config that holds one (it stops when
+the config has none); `nerd create samples` also imports it beside a
+`create:` block in the same config. You can inline reactions in YAML or point
+to a CSV sheet. The old `nerd run nmr_create` exits 2 and names `nerd
+create nmr`.
 
 Full key reference: [reference/create.md](../reference/create.md#the-nmr_create-block) (generated from the spec).
 
 ```
-nerd run create PATH/TO/config.yaml
-nerd run create PATH/TO/config.yaml --dry-run   # list the reactions and traces it would register
+nerd create nmr PATH/TO/config.yaml
+nerd create nmr PATH/TO/config.yaml --dry-run   # list the reactions and traces it would register
 ```
 
 As with every import, only the project owner can run it; see
@@ -83,10 +85,10 @@ trace `nmr/a.csv` becomes `../data/nmr/a.csv`).
 
 ```bash
 # Import degradation reactions
-nerd run create 01_create_samples/configs/create_nmr_deg_samples.yaml
+nerd create nmr 01_create_samples/configs/create_nmr_deg_samples.yaml
 
 # Import adduction reactions
-nerd run create 01_create_samples/configs/create_nmr_add_samples.yaml
+nerd create nmr 01_create_samples/configs/create_nmr_add_samples.yaml
 ```
 
 After the import, run `nmr_kinetic_fit` with `fit_type: degradation` or `fit_type: adduction` to fit the registered reactions.

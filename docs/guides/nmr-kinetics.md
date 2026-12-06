@@ -11,8 +11,8 @@ Both assays monitor the integral of known chemical-shift peaks (for example, DMS
 
 ## Data Prep & Registration
 
-Use the `nmr_create:` block of a create config, imported with `nerd run create`
-(or its alias `nerd run nmr_create`; see [NMR reactions](../cli/nmr_create.md)), to register:
+Use the `nmr_create:` block of a create config, imported with `nerd create nmr`
+(see [NMR reactions](../cli/nmr_create.md)), to register:
 
 - The NMR reaction metadata (reaction type, substrate, buffer, concentrations).
 - Trace files for each role:

@@ -6,7 +6,7 @@ Time‑course kinetics and temperature‑gradient fits rely on accurate per‑nu
 
 ## From FASTQ to Reactivity
 
-1. **Start with parent sequencing samples** registered via `nerd run create`. Each sample knows where its paired FASTQs live and which reaction group it belongs to.
+1. **Start with sequencing samples** registered via `nerd create samples`. Each sample knows where its paired FASTQs live and which reaction group it belongs to.
 2. **Optionally define derived samples** (e.g., subsampled reads or single-hit filters) in the same config. The CLI will materialize these derivatives before counting.
 3. **Run mutational counting** with ShapeMapper through:
 
