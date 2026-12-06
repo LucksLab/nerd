@@ -2,8 +2,9 @@
 
 Three independent guards, so a gap in one is covered by the others:
 
-1. The caller opens the database with ``nerd.db.api.connect(read_only=True)``:
-   a ``mode=ro`` URI plus ``PRAGMA query_only``.
+1. The caller reads through :func:`nerd.read.open_project_reader`, which
+   attaches every store file with a ``mode=ro`` URI and sets
+   ``PRAGMA query_only``.
 2. The statement must be a single statement whose first keyword, after
    comments, is SELECT or WITH. This refuses PRAGMA, ATTACH, VACUUM INTO and
    every write statement before SQLite sees them.

@@ -1,9 +1,8 @@
 """The lifecycle of a detached task, over any :class:`~nerd.scheduler.records.TaskRecords`.
 
-These are :mod:`nerd.scheduler.service`'s reconcile, collect, cancel,
-retry, logs, wait, watch and list, written against the records interface
-instead of a 0.2 connection, so the 0.3 task layer drives the same
-executors (local process, Slurm, Slurm over SSH) and walks the same states:
+Reconcile, collect, cancel, retry, logs, wait, watch and list, written
+against the records interface, so the task layer drives every executor
+(local process, Slurm, Slurm over SSH) the same way and walks the same states:
 ``submitted`` -> ``running`` -> ``awaiting_collection`` -> ``collecting``
 -> a finished state.
 
