@@ -8,7 +8,7 @@ from typing import Optional
 
 import typer
 
-from nerd.commands.common import resolve_project
+from nerd.commands.common import resolve_project, usage_error
 from nerd.errors import NerdUserError
 from nerd.project import ContextResolutionError, ProjectConfigError
 
@@ -82,12 +82,21 @@ def _launch_webui(ctx: typer.Context, mode: str, project: Optional[Path], host: 
         webui_module.set_server(None)
 
 
+def _refuse_short_project(value: Optional[str]) -> None:
+    """``-p`` was ``--project``'s short form before the rename (``--project`` itself is refused in nerd.cli)."""
+    if value is not None:
+        usage_error("-p was renamed -e (--experiment).",
+                    "nerd 0.3 calls a folder with .nerd/ an experiment: pass --experiment PATH.")
+
+
 def _webui_command(mode: str, help_text: str):
     def command(
         ctx: typer.Context,
         project: Optional[Path] = typer.Option(
             None, "--experiment", "-e",
             help="Experiment root or direct .nerd/experiment.toml; defaults to experiment discovery."),
+        _old_short: Optional[str] = typer.Option(
+            None, "-p", hidden=True, expose_value=False, callback=_refuse_short_project),
         host: str = typer.Option("127.0.0.1", "--host"),
         port: int = typer.Option(WEBUI_DEFAULT_PORTS[mode], "--port"),
         open_browser: bool = typer.Option(True, "--open-browser/--no-open-browser"),

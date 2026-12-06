@@ -24,7 +24,7 @@ as a 0.2 project. The code still says project (`ProjectConfig`,
 | Was | Now |
 |---|---|
 | `nerd project new\|open\|list` | `nerd experiment new\|open\|list` (`nerd init` is unchanged) |
-| `--project PATH` | `--experiment PATH`, on every command and before the command |
+| `--project PATH` (`-p` in `nerd webui`) | `--experiment PATH` (`-e` in `nerd webui`), on every command and before the command |
 | `NERD_PROJECT` | `NERD_EXPERIMENT` |
 | `.nerd/project.toml`, `[project]` | `.nerd/experiment.toml`, `[experiment]` |
 | `project_uuid`, `prj_...` IDs | `experiment_id`, `exp_...` IDs (in `experiment.toml`, each store's `nerd_meta` and the reader's `nerd_files` table) |

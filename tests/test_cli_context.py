@@ -173,6 +173,16 @@ def test_the_project_flag_is_refused_naming_experiment(cli_runner, tmp_path, mon
     assert list(tmp_path.iterdir()) == []
 
 
+def test_the_web_ui_short_project_flag_is_refused_naming_e(cli_runner, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = cli_runner.invoke(app, ["webui", "view", "-p", "X"])
+    assert result.exit_code == 2, result.output
+    assert result.output.splitlines() == [
+        "Error: -p was renamed -e (--experiment).",
+        "hint: nerd 0.3 calls a folder with .nerd/ an experiment: pass --experiment PATH."]
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_a_value_after_double_dash_is_not_a_flag(cli_runner, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = cli_runner.invoke(app, ["query", "--", "--project"])
