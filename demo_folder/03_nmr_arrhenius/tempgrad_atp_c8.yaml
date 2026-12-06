@@ -2,10 +2,10 @@ run:
   label: 03_nmr_arrhenius
   backend: local
 
-tempgrad_fit:
+tempgrad:
   mode: arrhenius
   engine: arrhenius_python
-  overwrite: true
+  force: true
   data_source: nmr
   filters:
     reaction_type: add

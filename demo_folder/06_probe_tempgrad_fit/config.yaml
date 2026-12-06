@@ -2,31 +2,24 @@ run:
   label: 06_probe_tempgrad_fit
   backend: local
 
-# Arrhenius fit on probe timecourse kinetics (melted temps only)
-tempgrad_fit:
+# Arrhenius fit on the probe timecourse kinetics of 05_probe_tc_kinetics
+# (melted temperatures only). Each set of conditions (construct, buffer,
+# probe, probe concentration, RT protocol) is its own series, one curve per
+# site; the filters choose which series.
+tempgrad:
   mode: arrhenius
-  data_source: probe_tc
-  overwrite: true
+  data_source: timecourse
+  force: true
 
   filters:
     construct: 4U_wt
     buffer: pH6.5_A
     probe: dms
     rt_protocol: MRT
-    base: A
-    fit_kind: round3_constrained
     temperature_min: 60   # melted temperatures only (°C)
 
   engine_options:
     temperature_unit: c
 
-  # Fit one Arrhenius series per combination of these reaction conditions.
-  group_by:
-    - construct
-    - buffer
-    - probe
-    - probe_concentration
-    - rt_protocol
-
   metadata:
-    description: "Probe arrhenius example: 4U_wt, A-base nucleotides above melt threshold"
+    description: "Probe Arrhenius example: 4U_wt sites above the melt threshold"

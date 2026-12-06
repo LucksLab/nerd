@@ -4,9 +4,11 @@ run:
 
 nmr_kinetic_fit:
   fit_type: degradation
-  # Limit to the reactions imported by 01_create_samples/configs/create_nmr_deg_samples.yaml.
-  # If you skip this key, all available 'deg' reactions in the DB will be fitted.
-  # nmr_reactions: [1, 2]
+  # Limit to some of the reactions imported by
+  # 01_create_samples/configs/create_nmr_deg_samples.yaml, by kinetic data
+  # folder or nmr_ ID. If you skip this key, every 'deg' reaction in the
+  # project is fitted.
+  # nmr_reactions: [dms_schwalbe_25C_rep1, dms_schwalbe_25C_rep2]
 
   # lmfit_deg takes no plugin_options: it starts from lmfit's own guess.
   plugin: lmfit_deg

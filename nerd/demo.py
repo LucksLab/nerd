@@ -4,6 +4,11 @@ The demo ships about 25 MB of FASTQ files, so it lives in the git repository
 (``demo_folder/``) rather than in the wheel. ``nerd demo`` finds it next to
 the imported ``nerd`` package, which works for editable installs and for
 running from a checkout.
+
+The copy is a new 0.3 project: ``nerd demo`` makes it with ``nerd init``'s
+code, so you are its owner (your NetID, else your OS login), it has its own
+project_uuid and an empty inputs store, and every step of the quick start
+runs in it as written.
 """
 
 from __future__ import annotations
@@ -26,22 +31,27 @@ CLONE_HINT = (
 # in place; a fresh copy should not carry them along.
 _OUTPUT_DIRS = {
     "outputs", "run_logs", "create", "nmr_create", "nmr_deg_kinetics", "nmr_add_kinetics",
-    "nmr_kinetic_fit", "tempgrad_fit", "mut_count", "probe_timecourse", "drop",
+    "nmr_kinetic_fit", "tempgrad_fit", "tempgrad", "mut_count", "probe_timecourse", "timecourse",
+    "drop", "nerd_output",
 }
+# The demo's own .nerd/ (its project.toml marks the folder as the demo); the
+# copy gets a new one from `nerd init`.
+_PROJECT_DIR = ".nerd"
+DEMO_NAME = "nerd-demo"
 
-# The README quick start, in order. 06 needs real ShapeMapper output.
+# The README quick start, in order.
 STEPS: List[str] = [
     "nerd run create 01_create_samples/configs/create_meta.yaml",
     "nerd run create 01_create_samples/configs/create_probing_samples.yaml",
-    "nerd run nmr_create 01_create_samples/configs/create_nmr_deg_samples.yaml",
-    "nerd run nmr_create 01_create_samples/configs/create_nmr_add_samples.yaml",
+    "nerd run create 01_create_samples/configs/create_nmr_deg_samples.yaml",
+    "nerd run create 01_create_samples/configs/create_nmr_add_samples.yaml",
     "nerd run nmr_kinetic_fit 02_nmr_kinetics/fit_deg.yaml",
     "nerd run nmr_kinetic_fit 02_nmr_kinetics/fit_add.yaml",
-    "nerd run tempgrad_fit 03_nmr_arrhenius/tempgrad_deg.yaml",
-    "nerd run tempgrad_fit 03_nmr_arrhenius/tempgrad_atp_c8.yaml",
+    "nerd run tempgrad 03_nmr_arrhenius/tempgrad_deg.yaml",
+    "nerd run tempgrad 03_nmr_arrhenius/tempgrad_atp_c8.yaml",
     "nerd run mut_count 04_run_mutcounts/mutcount_1.yaml",
-    "nerd run probe_timecourse 05_probe_tc_kinetics/config.yaml",
-    "nerd run tempgrad_fit 06_probe_tempgrad_fit/config.yaml",
+    "nerd run timecourse 05_probe_tc_kinetics/config.yaml",
+    "nerd run tempgrad 06_probe_tempgrad_fit/config.yaml",
 ]
 
 
@@ -58,7 +68,7 @@ def source_demo() -> Optional[Path]:
 
 
 def _ignore_outputs(root: Path):
-    """shutil.copytree ignore: databases anywhere, run outputs at the top two levels."""
+    """shutil.copytree ignore: stores anywhere, run outputs at the top two levels, the demo's .nerd/."""
     def ignore(directory: str, names: List[str]) -> List[str]:
         here = Path(directory)
         top = here == root or here.parent == root
@@ -66,12 +76,15 @@ def _ignore_outputs(root: Path):
             name for name in names
             if name.endswith((".sqlite", ".sqlite-wal", ".sqlite-shm", ".DS_Store"))
             or (top and name in _OUTPUT_DIRS and (here / name).is_dir())
+            or (here == root and name == _PROJECT_DIR)
         ]
     return ignore
 
 
 def copy_demo(destination: Path, source: Optional[Path] = None) -> Path:
-    """Copy the demo inputs to ``destination`` (which must not exist or be empty)."""
+    """Copy the demo inputs to ``destination`` (which must not exist or be empty) as a new project."""
+    from nerd.settings.services import project_new
+
     source = source or source_demo()
     if source is None:
         raise DemoError(CLONE_HINT)
@@ -84,4 +97,5 @@ def copy_demo(destination: Path, source: Optional[Path] = None) -> Path:
     if destination.exists():
         destination.rmdir()
     shutil.copytree(source, destination, ignore=_ignore_outputs(source), symlinks=False)
+    project_new(destination, name=DEMO_NAME, existing=True)
     return destination

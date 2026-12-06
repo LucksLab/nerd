@@ -2,18 +2,18 @@ run:
   label: 03_nmr_arrhenius
   backend: local
 
-tempgrad_fit:
+tempgrad:
   mode: arrhenius
   engine: arrhenius_python
   data_source: nmr
-  overwrite: true
+  force: true
   metadata:
     description: "Arrhenius fit on NMR degradation rates"
 
   filters:
     reaction_type: deg
     buffer: Schwalbe_bistris
-    substrate: dms
+    substrate: none   # degradation reactions have no substrate
 
   engine_options:
     temperature_unit: c

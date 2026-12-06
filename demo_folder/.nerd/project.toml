@@ -1,9 +1,11 @@
+# Marks demo_folder as the demo project. `nerd demo` copies the folder and
+# makes the copy a new project (owner, project_uuid, inputs store) instead
+# of copying this file.
 [project]
 name = "nerd-demo"
 default_executor = "local"
 
 [paths]
-database = ".nerd/nerd.sqlite"
 output = "outputs"
 
 [executors.local]
