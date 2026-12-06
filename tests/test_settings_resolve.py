@@ -441,9 +441,9 @@ def test_a_missing_joined_lab_is_one_warning_and_projects_still_load(tmp_path, s
     assert err.count("warning: the joined lab is not available") == 1 and str(missing) in err
     # Running a workflow goes on too, without the lab's layers.
     fit = root / "fit.yaml"
-    fit.write_text("run:\n  label: fit-01\ntempgrad_fit:\n  mode: arrhenius\n  data_source: nmr\n")
+    fit.write_text("run:\n  label: fit-01\ntempgrad:\n  mode: arrhenius\n  data_source: nmr\n")
     cfg, _ = resolve_config(fit)
-    assert validate_config(cfg, check_inputs=False) == "tempgrad_fit"
+    assert validate_config(cfg, check_inputs=False) == "tempgrad"
 
 
 def test_a_default_executor_from_a_missing_lab_fails_only_when_used(tmp_path, settings_home,
@@ -493,7 +493,7 @@ def test_two_people_running_the_same_analysis_share_one_cache_key(tmp_path, sett
                         'remote_base_dir = "/scratch/old123/nerd-runs"\n')
     fit = root / "fit.yaml"
     fit.write_text("run:\n  label: fit-01\n  executor: quest\n"
-                   "tempgrad_fit:\n  mode: arrhenius\n  data_source: nmr\n")
+                   "tempgrad:\n  mode: arrhenius\n  data_source: nmr\n")
     people = {
         "ada": ('[user]\nname = "Ada"\nnetid = "ada123"\n\n[lab]\npath = "%s"\n\n'
                 '[executors.quest]\nhost = "quest-ada"\nnetid = "ada9"\n'

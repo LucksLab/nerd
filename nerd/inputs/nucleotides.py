@@ -17,9 +17,6 @@ as two short strings, so the entry stays readable::
 
 The bases always come from the sequence (upper case, T written as U), so an
 ``nt_info`` whose bases disagree with the sequence is refused.
-
-Ported from ``nerd.db.api`` (``generate_nt_rows_default``, ``prep_nt_rows``),
-which goes away when the 0.2 pipeline does.
 """
 
 from __future__ import annotations

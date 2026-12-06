@@ -16,6 +16,13 @@ class StoreError(NerdUserError):
 class LegacyDatabaseError(StoreError):
     """A nerd 0.2 project database, which nerd 0.3 neither reads nor migrates."""
 
+    hint = "Create a new project with 'nerd project new' and re-import its samples with 'nerd run create'."
+
+
+def legacy_database_error(path: object) -> LegacyDatabaseError:
+    """The one-line refusal of a 0.2 database (with its hint), wherever nerd meets one."""
+    return LegacyDatabaseError("%s is a nerd 0.2 database, which this nerd does not read or migrate." % path)
+
 
 class RoleError(StoreError):
     """A store opened or written in a role it does not have."""

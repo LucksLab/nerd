@@ -138,8 +138,11 @@ def project_files(project_root: PathLike, *, owners: Optional[Iterable[str]] = N
     root = Path(project_root).expanduser().resolve()
     path = inputs_path(root)
     if not path.exists():
+        from nerd.store.connect import refuse_legacy_project
+
+        refuse_legacy_project(root)
         raise StoreError("No inputs store at %s; is %s a nerd 0.3 project?" % (path, root),
-                         hint="Open the folder that holds .nerd/, or create the project's inputs first.")
+                         hint="Open the folder that holds .nerd/, or create the project with 'nerd project new'.")
     inputs = store_file(path, "inputs")
     wanted = {schema.person_id(owner) for owner in owners} if owners is not None else None
     results: List[StoreFile] = []

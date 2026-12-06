@@ -112,7 +112,11 @@ def lab_init(
     name: str = typer.Option(..., "--name", help="The lab's name."),
     json_output: bool = _JSON,
 ):
-    """Create a lab: lab.toml, registry/{constructs,buffers,additives,probes,people}/ and saved/."""
+    """Create a lab: lab.toml, registry/{constructs,buffers,additives,probes,people}/ and saved/.
+
+    The registry starts with nerd's built-in probes (dms, and etoh, the
+    solvent-only control).
+    """
     try:
         payload = services.lab_init(path, name=name)
     except _ERRORS as exc:
@@ -122,6 +126,7 @@ def lab_init(
         typer.echo("lab: %s" % data["name"])
         typer.echo("lab_file: %s" % data["lab_file"])
         typer.echo("registry: %s" % data["registry"])
+        typer.echo("built-in entries: %s" % (", ".join(data.get("builtin_entries") or []) or "-"))
         typer.echo("saved: %s" % data["saved"])
         typer.echo("next: %s" % data["next_command"])
 
@@ -269,11 +274,12 @@ def project_open(
         _fail("Project open failed", exc, json_output)
 
     def human(data: Dict[str, Any]) -> None:
-        for key in ("name", "owner", "project_uuid", "root", "database", "output_directory",
+        for key in ("name", "owner", "project_uuid", "root", "inputs_store", "output_directory",
                     "default_executor"):
             typer.echo("%s: %s" % (key, _show(data.get(key))))
-        if not data["database_exists"]:
-            typer.echo("database_exists: no")
+        if not data["inputs_store_exists"]:
+            typer.echo("inputs_store_exists: no")
+        typer.echo("results_files: %d" % len(data["results_files"]))
         typer.echo("executors: %s" % (", ".join(data["executors"]) or "-"))
         lab_info = data.get("lab")
         typer.echo("lab: %s" % ("%s (%s)" % (lab_info["name"], lab_info["path"]) if lab_info else "-"))
@@ -384,7 +390,7 @@ def register(app: typer.Typer, config_app: typer.Typer, *, init_command: Callabl
     app.add_typer(lab_app, name="lab")
     project_app.command(
         "new", help="Create a project (the same command as `nerd init`): .nerd/project.toml "
-                    "with owner and project_uuid, the output folder and the database. It is "
+                    "with owner and project_uuid, the output folder and the inputs store. It is "
                     "listed first in your recent projects.")(init_command)
     app.add_typer(project_app, name="project")
     config_app.command("where")(config_where)

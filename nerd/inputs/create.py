@@ -280,12 +280,16 @@ def create_inputs(
     lab_config = _lab(lab, issues)
     report.lab = str(lab_config.root) if lab_config is not None else None
     lab_root = lab_config.root if lab_config is not None else None
-    lab_list = reg.lab_entries(lab_root, issues)
+    lab_list = reg.with_builtins(reg.lab_entries(lab_root, issues))
     people = _People(owner_id, _owner_name(owner_id), reg.lab_people(lab_root, issues))
-    if lab_config is None and read.definitions:
+    # A definition of a built-in probe (dms, etoh) is nerd's own entry, so it
+    # is not "kept in this project only".
+    builtin = {(entry.kind, entry.id) for entry in lab_list if entry.source == "builtin"}
+    local = [entry for entry in read.definitions if (entry.kind, entry.id) not in builtin]
+    if lab_config is None and local:
         issues.warning("no_lab", "No lab is joined, so the %d registry entr%s defined here %s kept in "
-                       "this project only." % (len(read.definitions), "y" if len(read.definitions) == 1 else "ies",
-                                               "is" if len(read.definitions) == 1 else "are"),
+                       "this project only." % (len(local), "y" if len(local) == 1 else "ies",
+                                               "is" if len(local) == 1 else "are"),
                        hint="Run `nerd lab join PATH` and import again to add them to the lab registry.")
 
     conn = _open_read_only(store, owner_id)

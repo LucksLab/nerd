@@ -100,16 +100,16 @@ def test_lab_join_refuses_a_folder_that_is_not_a_lab(cli_runner, settings_home, 
 
 
 def test_lab_add_needs_an_identity_and_a_lab(cli_runner, settings_home, tmp_path):
-    result = run(cli_runner, "lab", "add", "probe", "--name", "DMS")
+    result = run(cli_runner, "lab", "add", "probe", "--name", "1M7")
     assert result.exit_code == 1 and "nerd setup" in result.output
     ok(run(cli_runner, "setup", "--name", "Ada", "--netid", "abc123"))
-    result = run(cli_runner, "lab", "add", "probe", "--name", "DMS")
+    result = run(cli_runner, "lab", "add", "probe", "--name", "1M7")
     assert result.exit_code == 1 and "No lab joined" in result.output
     assert "nerd lab join PATH" in result.output
     other = tmp_path / "other"
     ok(run(cli_runner, "lab", "init", other, "--name", "Other"))
-    ok(run(cli_runner, "lab", "add", "probe", "--name", "DMS", "--lab", other))
-    assert (other / "registry" / "probes" / "prb_dms.yaml").is_file()
+    ok(run(cli_runner, "lab", "add", "probe", "--name", "1M7", "--lab", other))
+    assert (other / "registry" / "probes" / "prb_1m7.yaml").is_file()
 
 
 def test_lab_add_every_type_then_list(cli_runner, lab, tmp_path):
@@ -125,11 +125,14 @@ def test_lab_add_every_type_then_list(cli_runner, lab, tmp_path):
     ok(run(cli_runner, "lab", "add", "buffer", "--name", "Schwalbe_bistris", "--ph", "6.5",
            "--component", "MgCl2=10mM", "--component", "bistris=50mM"))
     ok(run(cli_runner, "lab", "add", "additive", "--name", "ZTP", "--kind", "ligand"))
-    ok(run(cli_runner, "lab", "add", "probe", "--name", "DMS"))
+    ok(run(cli_runner, "lab", "add", "probe", "--name", "1M7"))
 
     listing = as_json(ok(run(cli_runner, "lab", "registry", "list", "--json")))
+    # dms and etoh were written by `lab init` (the built-in probes).
+    assert [(e["type"], e["name"]) for e in listing["entries"] if e["type"] == "probe"] == [
+        ("probe", "1M7"), ("probe", "dms"), ("probe", "etoh")]
     assert [e["type"] for e in listing["entries"]] == [
-        "construct", "buffer", "additive", "probe", "person"]
+        "construct", "buffer", "additive", "probe", "probe", "probe", "person"]
     assert listing["lab"]["name"] == "Test Lab"
     buffers = as_json(ok(run(cli_runner, "lab", "registry", "list", "buffers", "--json")))
     assert buffers["count"] == 1 and buffers["entries"][0]["ph"] == 6.5
@@ -163,7 +166,8 @@ def test_project_new_records_owner_uuid_and_recent(cli_runner, lab, tmp_path, se
     assert ids.is_id(payload["project_uuid"], "project")
     project = load_project(root)
     assert project.owner == "abc123" and project.project_uuid == payload["project_uuid"]
-    assert project.database.is_file() and (root / "AGENTS.md").is_file()
+    assert project.inputs_store.is_file() and (root / "AGENTS.md").is_file()
+    assert not (root / ".nerd" / "nerd.sqlite").exists()
     recent = tomllib.loads(settings_home.read_text())["recent_projects"]
     assert recent[0]["path"] == str(root) and recent[0]["project_uuid"] == payload["project_uuid"]
     # `nerd init` is the same command.
@@ -197,7 +201,7 @@ def test_project_open_and_list(cli_runner, lab, tmp_path, settings_home):
     ok(run(cli_runner, "project", "new", second))
     opened = as_json(ok(run(cli_runner, "project", "open", first, "--json")))
     assert opened["name"] == "first" and opened["owner"] == "abc123"
-    assert opened["lab"]["name"] == "Test Lab" and opened["database_exists"] is True
+    assert opened["lab"]["name"] == "Test Lab" and opened["inputs_store_exists"] is True
     listing = as_json(ok(run(cli_runner, "project", "list", "--json")))
     assert [p["name"] for p in listing["projects"]] == ["first", "second"]
     shutil.rmtree(second)
@@ -214,7 +218,7 @@ def test_project_open_accepts_a_project_made_before_0_3(cli_runner, settings_hom
     (tmp_path / "old" / ".nerd" / "project.toml").write_text('[project]\nname = "old"\n')
     opened = as_json(ok(run(cli_runner, "project", "open", tmp_path / "old", "--json")))
     assert opened["owner"] is None and opened["project_uuid"] is None
-    assert opened["database_exists"] is False
+    assert opened["inputs_store_exists"] is False
     empty = ok(run(cli_runner, "project", "list"))
     assert "old" in empty.output
 
@@ -312,7 +316,7 @@ def test_a_joined_lab_that_has_not_synced_is_a_warning_for_projects(cli_runner, 
 
 def test_lab_commands_fail_when_the_joined_lab_is_missing(cli_runner, lab, tmp_path):
     shutil.move(str(lab), str(tmp_path / "elsewhere"))
-    added = run(cli_runner, "lab", "add", "probe", "--name", "DMS")
+    added = run(cli_runner, "lab", "add", "probe", "--name", "1M7")
     assert added.exit_code == 1
     assert "does not exist" in added.output and "[lab].path" in added.output
     listed = run(cli_runner, "lab", "registry", "list", "--json")

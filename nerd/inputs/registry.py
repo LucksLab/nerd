@@ -7,7 +7,9 @@ ID, name or disp_name. They resolve against three sources:
   ``buffers:``, ...), which are added to the lab registry;
 * the **project's copy** in ``.nerd/inputs.sqlite`` (entries an earlier
   import used);
-* the **lab registry** (``<lab>/registry/<type>s/<id>.yaml``).
+* the **lab registry** (``<lab>/registry/<type>s/<id>.yaml``);
+* nerd's **built-in** entries (:data:`nerd.settings.registry.BUILTIN_PROBES`:
+  dms and etoh), for IDs the lab does not have or when no lab is joined.
 
 Every entry an import uses or defines is copied into the inputs store, so a
 project is self-contained. Entries are compared in the lab's YAML form
@@ -85,7 +87,7 @@ class Entry:
     kind: str
     id: str
     content: Dict[str, Any]
-    source: str  # "import", "store" or "lab"
+    source: str  # "import", "store", "lab" or "builtin"
     added_by: Optional[str] = None
     where: Optional[Where] = None
     path: Optional[str] = None
@@ -397,6 +399,26 @@ def lab_entries(lab_root: Optional[Path], issues: Issues) -> List[Entry]:
     return found
 
 
+def with_builtins(lab: Sequence[Entry]) -> List[Entry]:
+    """``lab`` plus nerd's built-in entries (dms, etoh) whose IDs the lab does not have.
+
+    A lab's own entry always wins, so a lab that registered ``prb_dms``
+    differently keeps its version; with no lab joined the built-ins alone
+    resolve, so a new user can import without one.
+    """
+    from nerd.settings.registry import builtin_entries
+
+    have = {(entry.kind, entry.id) for entry in lab}
+    found = list(lab)
+    for raw in builtin_entries():
+        kind = str(raw["type"])
+        if (kind, raw["id"]) in have:
+            continue
+        content = {key: raw.get(key) for key in CONTENT_FIELDS[kind]}
+        found.append(Entry(kind, str(raw["id"]), clean(kind, content), "builtin"))
+    return found
+
+
 def lab_people(lab_root: Optional[Path], issues: Issues) -> List[Dict[str, Optional[str]]]:
     """The lab's person entries as ``{"id", "name"}`` (IDs are ``ppl_<netid>``)."""
     if lab_root is None:
@@ -567,8 +589,9 @@ class RegistryView:
             if definition is not None and labbed is not None:
                 diffs = differences(kind, labbed.content, definition.content)
                 if diffs:
-                    self._conflict(definition, "%s %s is in the lab registry with different content: %s "
-                                   "(lab vs here)." % (kind, entry_id, "; ".join(diffs)),
+                    self._conflict(definition, "%s %s is in %s with different content: %s "
+                                   "(%s vs here)." % (kind, entry_id, _source_name(labbed), "; ".join(diffs),
+                                                      "lab" if labbed.source == "lab" else "built-in"),
                                    _conflict_hint(kind, labbed))
                     continue
                 extra = gaps(kind, labbed.content, definition.content)
@@ -594,7 +617,7 @@ class RegistryView:
                 if base is not stored:
                     diffs = differences(kind, stored.content, base.content)
                     if diffs:
-                        source = "this import" if base.source == "import" else "the lab registry"
+                        source = "this import" if base.source == "import" else _source_name(base)
                         self._conflict(base if base.where else stored,
                                        "%s %s in this project differs from %s: %s (project vs %s)." % (
                                            kind, entry_id, source, "; ".join(diffs),
@@ -622,6 +645,10 @@ class RegistryView:
                 status = "copied"
             result[key] = Resolved(base, status, False, labbed is not None)
         return result
+
+
+def _source_name(entry: Entry) -> str:
+    return "nerd's built-in registry" if entry.source == "builtin" else "the lab registry"
 
 
 def _conflict_hint(kind: str, existing: Entry) -> str:
@@ -673,6 +700,6 @@ def write_copy(conn: sqlite3.Connection, entry: Entry, owner_id: str) -> None:
 
 __all__ = [
     "KINDS", "SECTIONS", "CONTENT_FIELDS", "Entry", "Resolved", "RegistryView", "read_definition",
-    "lab_entries", "store_entries", "write_copy", "lab_entry", "differences", "gaps", "merged",
+    "lab_entries", "with_builtins", "store_entries", "write_copy", "lab_entry", "differences", "gaps", "merged",
     "parse_composition", "composition_text", "format_molar", "numbering",
 ]

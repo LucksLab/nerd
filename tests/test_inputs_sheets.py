@@ -156,17 +156,16 @@ def test_validate_checks_the_optional_columns(tmp_path):
     assert "different varies: temperature, time" in by_code["varies_conflict"]["message"]
 
 
-def test_check_says_create_ignores_the_optional_columns(tmp_path):
+def test_check_accepts_the_optional_columns_create_reads(tmp_path):
+    # 0.3's create reads additives and varies, so they are ordinary columns.
     fastq_dir(tmp_path, ["s1"])
     path = _write_sheet(tmp_path / "sheets" / "s.csv", [_row("s1", 30, "ZTP:1mM")], extra=["additives"])
     report = check_sheet(path, reference_severity=None)
-    (note,) = [i for i in report["issues"] if i["code"] == "inputs_only_column"]
-    assert note["severity"] == "warning" and "`nerd run create` ignores it" in note["message"]
-    assert not any(i["code"] == "unknown_column" for i in report["issues"])
+    assert not any(i["code"] in {"unknown_column", "inputs_only_column"} for i in report["issues"])
 
 
-def test_a_bad_optional_cell_does_not_stop_nerd_run_create(tmp_path):
-    from nerd.configuration import resolve_config, validate_config
+def test_a_bad_optional_cell_stops_nerd_run_create(tmp_path):
+    from nerd.configuration import ConfigValidationError, resolve_config, validate_config
 
     fastq_dir(tmp_path, ["s1"])
     _write_sheet(tmp_path / "configs" / "s.csv", [_row("s1", 30, "ZTP:1mm", "tiem")],
@@ -174,7 +173,10 @@ def test_a_bad_optional_cell_does_not_stop_nerd_run_create(tmp_path):
     config = tmp_path / "configs" / "c.yaml"
     config.write_text("run:\n  label: x\n  output_dir: out\ncreate:\n  samples: s.csv\n")
     cfg, _ = resolve_config(config)
-    validate_config(cfg)  # create ignores both columns, so neither cell is an error for it
+    with pytest.raises(ConfigValidationError) as info:
+        validate_config(cfg)
+    assert "Did you mean 'mM'" in str(info.value) and "Did you mean 'time'" in str(info.value)
+    assert "--dry-run" in info.value.hint
     report = check_sheet(tmp_path / "configs" / "s.csv", reference_severity=None)
     assert {"bad_additives", "bad_varies"} <= {i["code"] for i in report["issues"] if i["severity"] == "error"}
 

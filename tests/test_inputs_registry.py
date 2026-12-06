@@ -110,9 +110,11 @@ def test_without_a_lab_definitions_stay_in_the_project_with_a_warning(tmp_path):
               "samples": time_course(tmp_path)}
     report = run(store, inputs, lab=False)
     assert report.ok and report.written
-    assert {item["status"] for item in report.registry} == {"project_only"}
+    # dms and etoh are nerd's built-in probes, so they resolve without a lab.
+    statuses = {item["name"]: item["status"] for item in report.registry}
+    assert statuses == {"dms": "copied", "etoh": "copied", "WT": "project_only", "pH7": "project_only"}
     warning = issue(report, "no_lab")
-    assert not warning.is_error and "4 registry entries" in warning.message
+    assert not warning.is_error and "2 registry entries" in warning.message
     assert "nerd lab join" in warning.hint
     assert count(store, "probes") == 2
 
@@ -130,9 +132,10 @@ def test_joining_a_lab_later_adds_the_project_definitions_to_it(tmp_path, settin
     report = run(store, inputs)
     assert report.ok and not report.written  # the store already has everything
     statuses = {item["name"]: item["status"] for item in report.registry}
-    assert statuses == {"dms": "unchanged", "etoh": "added_to_lab", "WT": "added_to_lab",
+    # etoh is built in, so it is not written into a lab that lacks it.
+    assert statuses == {"dms": "unchanged", "etoh": "unchanged", "WT": "added_to_lab",
                         "pH7": "added_to_lab"}
-    assert (lab / "registry" / "probes" / "prb_etoh.yaml").is_file()
+    assert not (lab / "registry" / "probes" / "prb_etoh.yaml").exists()
     assert (lab / "registry" / "buffers" / "buf_ph7.yaml").is_file()
 
 
@@ -224,3 +227,40 @@ def test_nt_info_gives_a_construct_its_numbering(tmp_path):
         [-2, -1, 1, 2, 3, 4, 10, 11]
     entry = yaml.safe_load((lab / "registry" / "constructs" / ("%s.yaml" % ids.construct_id(bases))).read_text())
     assert entry["sites"] == "-2..-1,1..4,10..11" and entry["regions"] == "00111122"
+
+
+# ------------------------------------------------------------------ built-in probes
+
+def test_builtin_probes_resolve_with_no_lab_and_no_definition(tmp_path):
+    store = tmp_path / "inputs.sqlite"
+    inputs = {"constructs": [{"name": "WT", "disp_name": "wt", "sequence": SEQUENCE}],
+              "buffers": [{"name": "pH7", "ph": 7}], "sequencing_runs": [RUN],
+              "samples": time_course(tmp_path)}
+    report = run(store, inputs, lab=False)
+    assert report.ok and report.written, [i.line() for i in report.issues]
+    statuses = {item["name"]: item["status"] for item in report.registry}
+    assert statuses["dms"] == "copied" and statuses["etoh"] == "copied"
+    probes = {r["id"]: r["disp_name"] for r in query(store, "SELECT id, disp_name FROM probes")}
+    assert probes == {"prb_dms": "DMS", "prb_etoh": "EtOH"}
+
+
+def test_builtin_probes_fill_in_what_the_joined_lab_lacks(tmp_path):
+    # The lab has its own dms but no etoh: the lab's dms wins, etoh comes from nerd.
+    lab = make_lab(tmp_path, probes=["dms"],
+                   constructs=[{"name": "WT", "disp_name": "wt", "sequence": SEQUENCE}],
+                   buffers=[{"name": "pH7", "ph": 7}])
+    store = tmp_path / "inputs.sqlite"
+    report = run(store, {"sequencing_runs": [RUN], "samples": time_course(tmp_path)}, lab=lab)
+    assert report.ok and report.written, [i.line() for i in report.issues]
+    rows = {r["id"]: (r["disp_name"], r["added_by"]) for r in query(store, "SELECT * FROM probes")}
+    assert rows["prb_dms"][1] == "ppl_smf"  # the lab's entry
+    assert rows["prb_etoh"] == ("EtOH", None)  # nerd's built-in
+
+
+def test_lab_init_writes_the_builtin_probes(tmp_path):
+    from nerd.settings.services import lab_init
+
+    result = lab_init(tmp_path / "lab", name="L")
+    assert set(result["builtin_entries"]) >= {"prb_dms", "prb_etoh"}
+    entry = yaml.safe_load((tmp_path / "lab" / "registry" / "probes" / "prb_dms.yaml").read_text())
+    assert entry["name"] == "dms" and entry["added_by"] == "nerd"

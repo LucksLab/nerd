@@ -73,10 +73,15 @@ def lab_init(path: Path, *, name: str,
              environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     user = load_user_config(environ=environ)
     lab = init_lab(path, name=name, created_by=user.netid)
+    # A new lab starts with the probes nerd ships, so its imports resolve
+    # them the same way a lab-less install does.
+    seeded = [registry.add_entry(lab.root, entry, added_by=registry.BUILTIN_ADDED_BY).id
+              for entry in registry.builtin_entries()]
     return {
         "schema_version": "1.0", "status": "created", "name": lab.name,
         "path": str(lab.root), "lab_file": str(lab.path),
         "registry": str(lab.registry_dir), "saved": str(lab.saved_dir),
+        "builtin_entries": seeded,
         "next_command": "nerd lab join %s" % lab.root,
     }
 
@@ -123,6 +128,15 @@ def current_netid(environ: Optional[Mapping[str, str]] = None) -> str:
         raise SettingsError("nerd does not know who you are, so it cannot record added_by.",
                             hint="Run `nerd setup --name NAME --netid NETID` first.")
     return config.netid
+
+
+def current_person(environ: Optional[Mapping[str, str]] = None) -> str:
+    """Who you are in a project: your NetID from `nerd setup`, else your OS login.
+
+    `nerd init` names the same person the owner when no NetID is set, so the
+    owner can import before running setup.
+    """
+    return load_user_config(environ=environ).netid or _os_user()
 
 
 def lab_add(entry_type: str, *, lab: Optional[Path] = None,
@@ -172,16 +186,17 @@ def _os_user() -> str:
 
 
 def project_new(path: Path, *, name: Optional[str] = None, existing: bool = False,
-                output_dir: str = "outputs", database: str = ".nerd/nerd.sqlite",
-                environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+                output_dir: str = "outputs", environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """Create a project folder: ``nerd project new`` and ``nerd init``.
 
     Writes ``.nerd/project.toml`` (with ``owner`` and ``project_uuid``), the
-    output folder, AGENTS.md and the database, then lists the project first
-    in the user config's recent projects.
+    output folder, AGENTS.md and the empty inputs store
+    (``.nerd/inputs.sqlite``, owned by the owner), then lists the project
+    first in the user config's recent projects. Each person's results file
+    is created by their first task.
     """
-    from nerd.db import api as db_api
     from nerd.ids import new_id
+    from nerd.store.connect import open_store
     from nerd.project import (
         ProjectConfigError, load_project, render_project_toml, validate_project_name,
     )
@@ -209,8 +224,7 @@ def project_new(path: Path, *, name: Optional[str] = None, existing: bool = Fals
     project_uuid = new_id("project")
     target.mkdir(parents=True, exist_ok=True)
     atomic_write_text(project_file, render_project_toml(
-        project_name, database=database, output=output_dir,
-        owner=owner, project_uuid=project_uuid))
+        project_name, output=output_dir, owner=owner, project_uuid=project_uuid))
     project_cfg = load_project(project_file)
     project_cfg.output_dir.mkdir(parents=True, exist_ok=True)
     agents_file = target / "AGENTS.md"
@@ -218,15 +232,12 @@ def project_new(path: Path, *, name: Optional[str] = None, existing: bool = Fals
         from nerd.specs.agents import render_agents_md
 
         agents_file.write_text(render_agents_md(project=True), encoding="utf-8")
-    conn = db_api.connect(project_cfg.database)
-    try:
-        db_api.init_schema(conn)
-    finally:
-        conn.close()
+    open_store(project_cfg.inputs_store, "inputs", create=True, owner=owner, project_uuid=project_uuid).close()
     payload = {
-        "schema_version": "1.0", "status": "initialized",
+        "schema_version": "2.0", "status": "initialized",
         "project_id": project_cfg.name, "project_root": str(project_cfg.root),
-        "database": str(project_cfg.database), "output_directory": str(project_cfg.output_dir),
+        "inputs_store": str(project_cfg.inputs_store), "results_dir": str(project_cfg.results_dir),
+        "output_directory": str(project_cfg.output_dir),
         "owner": owner, "owner_source": "user" if settings.user.netid else "os",
         "project_uuid": project_uuid,
         "next_command": "nerd config init create --output configs/create.yaml",
@@ -244,8 +255,9 @@ def project_summary(project: Any) -> Dict[str, Any]:
     settings = getattr(project, "settings", None)
     return {
         "name": project.name, "owner": project.owner, "project_uuid": project.project_uuid,
-        "root": str(project.root), "database": str(project.database),
-        "database_exists": Path(project.database).is_file(),
+        "root": str(project.root), "inputs_store": str(project.inputs_store),
+        "inputs_store_exists": Path(project.inputs_store).is_file(),
+        "results_files": sorted(str(path) for path in Path(project.results_dir).glob("*.sqlite")),
         "output_directory": str(project.output_dir),
         "default_executor": project.default_executor,
         "executors": sorted(project.executors),

@@ -11,7 +11,7 @@ The table-by-table design and its mapping from the 0.2 tables are in
 """
 
 from nerd.store.connect import open_store, read_meta
-from nerd.store.errors import LeaseError, LegacyDatabaseError, PickError, RoleError, StoreError
+from nerd.store.errors import LeaseError, LegacyDatabaseError, PickError, RoleError, StoreError, legacy_database_error
 from nerd.store.lease import WriterLease
 from nerd.store.roles import seal
 from nerd.store.schema import ROLES, SCHEMA_VERSION

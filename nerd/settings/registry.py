@@ -51,6 +51,23 @@ UNITS = {"M": "1", "mM": "1e-3", "uM": "1e-6", "µM": "1e-6", "μM": "1e-6"}
 
 _CONCENTRATION = re.compile(r"^\s*([0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)\s*([A-Za-zµμ]+)\s*$")
 
+#: Probes every install knows, so a new user can import samples before
+#: joining (or making) a lab. Imports use them when no lab is joined and
+#: when the joined lab has no entry with that ID; a lab's own entry always
+#: wins. `nerd lab init` writes them into a new lab's registry.
+BUILTIN_PROBES: Tuple[Dict[str, Any], ...] = (
+    {"id": "prb_dms", "type": "probe", "name": "dms", "disp_name": "DMS", "solvent": "etoh"},
+    # The solvent-only (no-probe) control: a sample with probe etoh is untreated.
+    {"id": "prb_etoh", "type": "probe", "name": "etoh", "disp_name": "EtOH"},
+)
+#: added_by of the built-in entries `nerd lab init` writes.
+BUILTIN_ADDED_BY = "nerd"
+
+
+def builtin_entries() -> List[Dict[str, Any]]:
+    """Copies of the built-in registry entries (today: :data:`BUILTIN_PROBES`)."""
+    return [dict(entry) for entry in BUILTIN_PROBES]
+
 
 @dataclass
 class RegistryResult:

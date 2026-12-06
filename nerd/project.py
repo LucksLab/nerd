@@ -49,6 +49,9 @@ class ProjectConfig:
     name: str
     root: Path
     source_path: Path
+    #: ``[paths].database``: where a 0.2 project kept its database (default
+    #: ``.nerd/nerd.sqlite``). nerd 0.3 reads it only to refuse a 0.2 project;
+    #: its stores are always ``.nerd/inputs.sqlite`` and ``.nerd/results/``.
     database: Path
     output_dir: Path
     default_executor: Optional[str] = None
@@ -66,6 +69,16 @@ class ProjectConfig:
     defaults: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     #: The settings layers this project was resolved with (nerd.settings).
     settings: Any = field(default=None, compare=False, repr=False)
+
+    @property
+    def inputs_store(self) -> Path:
+        """The project's inputs store (written by the owner's create tasks)."""
+        return self.root / ".nerd" / "inputs.sqlite"
+
+    @property
+    def results_dir(self) -> Path:
+        """The folder holding each person's results file (``<netid>.sqlite``)."""
+        return self.root / ".nerd" / "results"
 
     def analysis_defaults(self) -> Dict[str, Any]:
         run: Dict[str, Any] = {"output_dir": str(self.output_dir)}
@@ -117,8 +130,8 @@ def project_file_for(value: Path, *, require: bool = True) -> Path:
     source = source.resolve()
     if require and not source.is_file():
         raise ContextResolutionError(
-            "No .nerd/project.toml found at %s. Run 'nerd init PATH --name NAME' "
-            "or pass --db PATH for a legacy project." % source
+            "No .nerd/project.toml found at %s. Run 'nerd project new PATH' "
+            "or pass --project PATH." % source
         )
     return source
 
@@ -291,17 +304,16 @@ def _config_and_cwd_project(
 class ProjectContext:
     """Invocation-scoped explicit selectors plus project discovery.
 
-    Order: ``--db``/``--project`` -> the project containing the config file ->
-    the project found from the working directory -> ``NERD_PROJECT``/``NERD_DB``.
+    Order: ``--project`` -> the project containing the config file -> the
+    project found from the working directory -> ``NERD_PROJECT``. (0.2's
+    ``--db`` and ``NERD_DB`` are gone: a project's stores are always under
+    its ``.nerd/``.)
     """
 
-    db: Optional[Path] = None
     project: Optional[Path] = None
 
-    def with_overrides(
-        self, *, db: Optional[Path] = None, project: Optional[Path] = None
-    ) -> "ProjectContext":
-        return ProjectContext(db=db or self.db, project=project or self.project)
+    def with_overrides(self, *, project: Optional[Path] = None) -> "ProjectContext":
+        return ProjectContext(project=project or self.project)
 
     def resolve_project(
         self, *, environ: Optional[Mapping[str, str]] = None,
@@ -325,71 +337,9 @@ class ProjectContext:
             )
         return None
 
-    def resolve_database(
-        self, *, config_path: Optional[Path] = None, must_exist: bool = False,
-        environ: Optional[Mapping[str, str]] = None,
-        cwd: Optional[Path] = None,
-    ) -> Path:
-        """Resolve the database: explicit, config's project, cwd project, environment."""
-        env = os.environ if environ is None else environ
-        candidate: Optional[Path] = None
-        if self.db is not None:
-            candidate = self.db
-        elif self.project is not None:
-            candidate = _database_for_project(self.project)
-        else:
-            project = _config_and_cwd_project(config_path, cwd)
-            if project is not None:
-                candidate = project.database
-            elif env.get("NERD_PROJECT"):
-                candidate = _database_for_project(Path(env["NERD_PROJECT"]))
-            elif env.get("NERD_DB"):
-                candidate = Path(env["NERD_DB"])
-        if candidate is None:
-            if config_path is not None:
-                raise ContextResolutionError(
-                    "No nerd project found for %s; run `nerd init` or pass --db."
-                    % Path(config_path).resolve()
-                )
-            raise ContextResolutionError(
-                "No NERD database context found. Pass --db PATH or --project PATH, "
-                "set NERD_PROJECT/NERD_DB, or run inside a project created with "
-                "'nerd init PATH --name NAME'."
-            )
-        resolved = candidate.expanduser()
-        if not resolved.is_absolute():
-            # --db and NERD_DB are typed on the command line, so a relative
-            # value means relative to where the command was typed.
-            resolved = (cwd if cwd is not None else Path.cwd()) / resolved
-        resolved = resolved.resolve()
-        if must_exist and not resolved.is_file():
-            raise ContextResolutionError(
-                "NERD database does not exist at %s. Read-only commands never initialize "
-                "a database; select an existing one with --db or --project." % resolved
-            )
-        return resolved
-
-
-def _database_for_project(project: Path) -> Path:
-    marker = project_file_for(project, require=False)
-    try:
-        return load_project(marker).database if marker.exists() else _legacy_database_for_project(project)
-    except ProjectConfigError as exc:
-        raise ContextResolutionError(str(exc)) from exc
-
-
-def _legacy_database_for_project(project: Path) -> Path:
-    project = project.expanduser()
-    if project.name == "project.toml":
-        project = project.parent.parent
-    if project.suffix in {".sqlite", ".sqlite3", ".db"}:
-        return project
-    hidden = project / ".nerd" / "nerd.sqlite"
-    return hidden if hidden.is_file() else project / "nerd.sqlite"
-
 
 def render_project_toml(
-    name: str, *, database: str = ".nerd/nerd.sqlite",
+    name: str, *, database: Optional[str] = None,
     output: str = "outputs", default_executor: Optional[str] = "local",
     owner: Optional[str] = None, project_uuid: Optional[str] = None,
 ) -> str:
@@ -402,10 +352,10 @@ def render_project_toml(
         lines.append("project_uuid = %s" % json.dumps(project_uuid, ensure_ascii=False))
     if default_executor:
         lines.append("default_executor = %s" % json.dumps(default_executor, ensure_ascii=False))
-    lines.extend([
-        "", "[paths]", "database = %s" % json.dumps(database, ensure_ascii=False),
-        "output = %s" % json.dumps(output, ensure_ascii=False),
-    ])
+    lines.extend(["", "[paths]"])
+    if database:
+        lines.append("database = %s" % json.dumps(database, ensure_ascii=False))
+    lines.append("output = %s" % json.dumps(output, ensure_ascii=False))
     if default_executor == "local":
         lines.extend(["", "[executors.local]", 'type = "local"'])
     return "\n".join(lines) + "\n"

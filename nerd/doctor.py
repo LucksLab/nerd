@@ -6,13 +6,15 @@ or skip:
 * settings: the user config and the joined lab are valid (skipped when
   there is none);
 * project: ``.nerd/project.toml`` found and valid;
-* database: readable and at the latest schema;
+* stores: the project's inputs store (and each person's results file) is
+  readable, belongs to this project and is at this nerd's schema; a 0.2
+  database is reported, since 0.3 does not read it;
 * executors: every profile in the project (Slurm commands present for
   ``slurm``; an SSH connection for ``ssh_slurm``, skipped with ``offline``);
 * configs: any passed explicitly are validated;
 * ShapeMapper: native binary or container image, per mut_count config;
 * R: ``Rscript`` and the packages the selected R engines load;
-* FASTQs: every sample in the database, grouped by (source, dir);
+* FASTQs: every sample in the inputs store, grouped by (source, dir);
 * extras: whether the web UI's dependencies are importable.
 
 Exit codes follow the QC convention: 0 all good, 3 warnings, 1 failures.
@@ -41,11 +43,9 @@ R_ENGINE_PACKAGES: Dict[str, Tuple[str, ...]] = {
     "arrhenius_r": ("jsonlite",),
     "arrhenius_r_bayesian": ("jsonlite", "brms", "posterior"),
 }
-_R_WORKFLOWS = ("probe_timecourse", "tempgrad_fit")
-_WORKFLOWS = {
-    "create", "mut_count", "nmr_create", "nmr_kinetic_fit", "drop",
-    "probe_timecourse", "tempgrad_fit",
-}
+_R_WORKFLOWS = ("timecourse", "tempgrad")
+#: Blocks that make a YAML a nerd config (nmr_create is create's).
+_WORKFLOWS = {"create", "mut_count", "nmr_create", "nmr_kinetic_fit", "timecourse", "tempgrad"}
 _LISTED = 5
 
 
@@ -65,7 +65,7 @@ class Check:
 class DoctorReport:
     checks: List[Check] = field(default_factory=list)
     project_root: Optional[str] = None
-    database: Optional[str] = None
+    inputs_store: Optional[str] = None
 
     def add(self, section: str, name: str, status: str, message: str,
             hint: Optional[str] = None) -> Check:
@@ -95,8 +95,8 @@ class DoctorReport:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "schema_version": "1.0", "status": self.status,
-            "project_root": self.project_root, "database": self.database,
+            "schema_version": "2.0", "status": self.status,
+            "project_root": self.project_root, "inputs_store": self.inputs_store,
             "counts": self.counts, "checks": [c.to_dict() for c in self.checks],
         }
 
@@ -188,40 +188,52 @@ def _check_project(report: DoctorReport, context: ProjectContext) -> Optional[Pr
     return project
 
 
-def _check_database(report: DoctorReport, context: ProjectContext):
-    from nerd.db import api as db_api
+def _check_stores(report: DoctorReport, project: ProjectConfig):
+    """Check the store files; return a read-only connection to the inputs store, or None."""
+    from nerd.read.files import project_files
+    from nerd.store.connect import open_store, read_meta, refuse_legacy_project
+    from nerd.store.errors import StoreError
+    from nerd.store.schema import SCHEMA_VERSION
 
+    root = Path(project.root)
     try:
-        path = context.resolve_database(must_exist=True)
-    except ContextResolutionError as exc:
-        report.add("database", "database", FAIL, str(exc),
-                   "Run `nerd init` or a create step to make the database.")
+        refuse_legacy_project(root, getattr(project, "database", None))
+    except StoreError as exc:
+        report.add("stores", "inputs", FAIL, str(exc), exc.hint)
         return None
-    report.database = str(path)
+    path = Path(project.inputs_store)
+    report.inputs_store = str(path)
+    if not path.is_file():
+        report.add("stores", "inputs", FAIL, "No inputs store at %s." % path,
+                   "Create the project with `nerd project new` (or `nerd init`), which makes it.")
+        return None
     try:
-        conn = db_api.connect(path, read_only=True)
-    except Exception as exc:
-        report.add("database", "database", FAIL, "Cannot open %s: %s" % (path, exc))
+        conn = open_store(path, "inputs", read_only=True)
+    except StoreError as exc:
+        report.add("stores", "inputs", FAIL, str(exc), exc.hint)
         return None
-    try:
-        from nerd.cli import _database_info
-
-        info = _database_info(conn, path)
-    except Exception as exc:
-        conn.close()
-        report.add("database", "database", FAIL, "Cannot read %s: %s" % (path, exc))
-        return None
-    version, latest = info["schema_version"], info["latest_schema_version"]
-    if version > latest:
-        report.add("database", "schema", FAIL,
-                   "schema v%s is newer than this nerd supports (v%s)" % (version, latest),
-                   "Upgrade nerd.")
-    elif info["needs_migration"]:
-        report.add("database", "schema", WARN,
-                   "schema v%s; v%s is available (needs_migration)" % (version, latest),
-                   "Run `nerd db migrate`.")
+    meta = read_meta(conn)
+    recorded = meta.get("project_uuid")
+    if project.project_uuid and recorded and recorded != project.project_uuid:
+        report.add("stores", "inputs", FAIL,
+                   "%s belongs to project %s, but .nerd/project.toml says %s." % (path, recorded,
+                                                                                project.project_uuid),
+                   "The inputs store was copied from another project; restore this project's own.")
     else:
-        report.add("database", "schema", OK, "%s (schema v%s)" % (path, version))
+        report.add("stores", "inputs", OK, "%s (owner %s, schema v%s)" % (
+            path, meta.get("owner"), meta.get("schema_version") or SCHEMA_VERSION))
+    try:
+        found = project_files(root)
+    except Exception as exc:  # a broken results file must not hide the other checks
+        report.add("stores", "results", FAIL, "Cannot list the results files: %s" % exc)
+        return conn
+    if not found.results:
+        report.add("stores", "results", SKIP, "no results file yet (each person's is made by their first task)")
+    for item in found.results:
+        report.add("stores", "results", OK, "%s (owner %s)" % (item.path, item.owner))
+    for item in found.skipped:
+        report.add("stores", "results", WARN, "skipped %s: %s" % (item.path, item.reason),
+                   "Move the file out of .nerd/results/ if it is not this project's.")
     return conn
 
 
@@ -473,19 +485,18 @@ def _check_fastqs(report: DoctorReport, conn, project: Optional[ProjectConfig], 
         normalize_source, profile_for_source,
     )
 
+    from nerd.inputs import resolve_input_path
+
     if conn is None:
-        report.add("fastqs", "fastqs", SKIP, "no database to read samples from")
+        report.add("fastqs", "fastqs", SKIP, "no inputs store to read samples from")
         return
     try:
-        rows = conn.execute(
-            "SELECT fq_source, fq_dir, r1_file, r2_file FROM sequencing_samples "
-            "WHERE to_drop = 0"
-        ).fetchall()
+        rows = conn.execute("SELECT fq_source, fq_dir, r1_file, r2_file FROM samples").fetchall()
     except Exception as exc:
-        report.add("fastqs", "fastqs", FAIL, "cannot read sequencing_samples: %s" % exc)
+        report.add("fastqs", "fastqs", FAIL, "cannot read the samples: %s" % exc)
         return
     if not rows:
-        report.add("fastqs", "fastqs", SKIP, "no samples in the database")
+        report.add("fastqs", "fastqs", SKIP, "no samples in the inputs store")
         return
     groups: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
     for row in rows:
@@ -493,7 +504,11 @@ def _check_fastqs(report: DoctorReport, conn, project: Optional[ProjectConfig], 
             source = normalize_source(row["fq_source"])
         except FastqSourceError:
             source = str(row["fq_source"])
-        groups.setdefault((source, str(row["fq_dir"])), []).append(
+        directory = str(row["fq_dir"])
+        if source == LOCAL and project is not None:
+            # Local folders are stored relative to the project root (project:...).
+            directory = str(resolve_input_path(project.root, directory))
+        groups.setdefault((source, directory), []).append(
             (str(row["r1_file"]), str(row["r2_file"])))
     executors = project.executors if project is not None else {}
     for (source, directory), pairs in sorted(groups.items()):
@@ -514,7 +529,7 @@ def _check_fastqs(report: DoctorReport, conn, project: Optional[ProjectConfig], 
             if missing:
                 report.add("fastqs", label, FAIL, "%d of %d file(s) missing: %s" % (
                     len(missing), 2 * len(pairs), ", ".join(missing[:_LISTED])),
-                    "Restore the files, or re-create the samples with the new location.")
+                    "Restore the files; the inputs store keeps each sample's FASTQ location.")
             else:
                 report.add("fastqs", label, OK, "%s, all files present" % count)
             continue
@@ -565,7 +580,7 @@ def run_doctor(
     ssh_cache: Dict[str, Tuple[bool, str]] = {}
     _check_settings(report)
     project = _check_project(report, context)
-    conn = _check_database(report, context) if project is not None or context.db else None
+    conn = _check_stores(report, project) if project is not None else None
     try:
         if project is not None:
             names = [profile] if profile else sorted(set(project.executors) | (

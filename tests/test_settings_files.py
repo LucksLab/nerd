@@ -160,10 +160,17 @@ def test_lab_needs_a_name_and_a_lab_toml(tmp_path):
 
 def test_defaults_may_leave_out_required_keys(tmp_path):
     write(tmp_path / "lab" / "lab.toml", '[lab]\nname = "L"\n\n'
-          "[defaults.probe_timecourse]\nengine = \"python_baseline\"\n"
-          "[defaults.tempgrad_fit]\nengine = \"arrhenius_python\"\n")
+          "[defaults.timecourse]\nengine = \"python_baseline\"\n"
+          "[defaults.tempgrad]\nengine = \"arrhenius_python\"\n")
     lab = load_lab(tmp_path / "lab")
-    assert set(lab.defaults) == {"probe_timecourse", "tempgrad_fit"}
+    assert set(lab.defaults) == {"timecourse", "tempgrad"}
+
+
+def test_defaults_under_a_0_2_workflow_name_name_the_new_one(tmp_path):
+    write(tmp_path / "lab" / "lab.toml", '[lab]\nname = "L"\n\n'
+          "[defaults.probe_timecourse]\nengine = \"python_baseline\"\n")
+    with pytest.raises(SettingsError, match="Did you mean 'timecourse'"):
+        load_lab(tmp_path / "lab")
 
 
 # ------------------------------------------------------------------ TOML writing

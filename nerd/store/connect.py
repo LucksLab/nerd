@@ -29,10 +29,10 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Dict, Iterator, Optional, Union
+from typing import Any, Dict, Iterator, Optional, Union
 
 from nerd.store import dictionary, roles, schema
-from nerd.store.errors import LegacyDatabaseError, RoleError, StoreError
+from nerd.store.errors import LegacyDatabaseError, RoleError, StoreError, legacy_database_error
 
 BUSY_TIMEOUT_MS = 5000
 _SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -116,12 +116,44 @@ def _refuse_foreign_file(path: Path, header: bytes) -> None:
             conn.close()
     except sqlite3.Error:
         tables, meta = set(), {}
-    if tables & set(LEGACY_TABLES) or ("nerd_meta" in tables and not meta.get("role")):
-        raise LegacyDatabaseError(
-            "%s is a nerd 0.2 database, which this nerd does not read or migrate; create a new "
-            "project with 'nerd project new' and re-import its samples." % path
-        )
+    if _legacy_tables(tables, meta):
+        raise legacy_database_error(path)
     raise StoreError("%s is an SQLite file but not a nerd store; check the path." % path)
+
+
+def _legacy_tables(tables: set, meta: Dict[str, Any]) -> bool:
+    return bool(tables & set(LEGACY_TABLES)) or ("nerd_meta" in tables and not meta.get("role"))
+
+
+def is_legacy_database(path: PathLike) -> bool:
+    """True when ``path`` is a nerd 0.2 database (read without leaving -wal or -shm files)."""
+    path = Path(path)
+    try:
+        with path.open("rb") as handle:
+            if not handle.read(16).startswith(_SQLITE_MAGIC):
+                return False
+        conn = sqlite3.connect("%s?mode=ro&immutable=1" % path.resolve().as_uri(), uri=True)
+        try:
+            tables = {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            meta = read_meta(conn) if "nerd_meta" in tables else {}
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        return False
+    return _legacy_tables(tables, meta)
+
+
+def refuse_legacy_project(root: PathLike, database: Optional[PathLike] = None) -> None:
+    """Raise :class:`LegacyDatabaseError` for a 0.2 project: a 0.2 database and no inputs store.
+
+    ``database`` is the project's ``[paths].database`` (default ``.nerd/nerd.sqlite``).
+    """
+    root = Path(root)
+    if (root / ".nerd" / "inputs.sqlite").exists():
+        return
+    for candidate in dict.fromkeys([Path(database) if database else None, root / ".nerd" / "nerd.sqlite"]):
+        if candidate is not None and candidate.is_file() and is_legacy_database(candidate):
+            raise legacy_database_error(candidate)
 
 
 def _upsert_meta(conn: sqlite3.Connection, key: str, value: Optional[str]) -> None:
@@ -309,5 +341,5 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
 __all__ = [
     "open_store", "read_meta", "store_role", "transaction", "derived_fingerprint",
-    "LEGACY_TABLES", "BUSY_TIMEOUT_MS",
+    "LEGACY_TABLES", "BUSY_TIMEOUT_MS", "is_legacy_database", "refuse_legacy_project",
 ]
