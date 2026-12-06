@@ -254,11 +254,7 @@ def kdeg_context(project: ProjectLike = None, result_id: str = "") -> Dict[str, 
         return PL.kdeg_context(conn, header, limits, chosen_results(conn))
 
 
-def find_result(roots: Mapping[str, Path], result_id: str) -> Optional[Tuple[str, Path]]:
-    """(experiment ID, folder) of the known experiment whose results files hold ``result_id``, or None.
-
-    Opens each results file read-only for one indexed lookup; no reader is built.
-    """
+def _find_in(roots: Mapping[str, Path], table: str, ident: str) -> Optional[Tuple[str, Path]]:
     from nerd.store.connect import open_store
 
     for exp_id, root in roots.items():
@@ -268,11 +264,26 @@ def find_result(roots: Mapping[str, Path], result_id: str) -> Optional[Tuple[str
             except Exception:  # noqa: BLE001 - an unreadable or foreign file holds nothing we can serve
                 continue
             try:
-                if conn.execute("SELECT 1 FROM results WHERE id = ?", (result_id,)).fetchone() is not None:
+                if conn.execute("SELECT 1 FROM %s WHERE id = ?" % table, (ident,)).fetchone() is not None:
                     return exp_id, Path(root)
+            except Exception:  # noqa: BLE001 - a file from before the table existed
+                continue
             finally:
                 conn.close()
     return None
+
+
+def find_result(roots: Mapping[str, Path], result_id: str) -> Optional[Tuple[str, Path]]:
+    """(experiment ID, folder) of the known experiment whose results files hold ``result_id``, or None.
+
+    Opens each results file read-only for one indexed lookup; no reader is built.
+    """
+    return _find_in(roots, "results", result_id)
+
+
+def find_staged(roots: Mapping[str, Path], staged_id: str) -> Optional[Tuple[str, Path]]:
+    """(experiment ID, folder) of the known experiment that holds the staged drop, or None."""
+    return _find_in(roots, "staged_exclusions", staged_id)
 
 
 def accepted_results(project: ProjectLike = None, *, step: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -768,6 +779,6 @@ def history(project: ProjectLike = None, *, before: Optional[str] = None, limit:
 
 __all__ = [
     "ReviewNotFound", "StaleResult", "thresholds", "people", "result_row", "list_results", "get_result",
-    "find_result", "residuals", "kdeg_context", "accepted_results", "accept", "unaccept", "reject", "list_staged", "stage", "unstage",
+    "find_result", "find_staged", "residuals", "kdeg_context", "accepted_results", "accept", "unaccept", "reject", "list_staged", "stage", "unstage",
     "refit_config", "refit", "history",
 ]

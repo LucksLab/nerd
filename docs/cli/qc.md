@@ -142,23 +142,24 @@ all checks.
 
 `nerd status` prints a matrix of reaction groups by `mut_count`,
 `timecourse` and `tempgrad`, followed by the NMR reactions with their fit.
-Each cell sums up the selected result of every subject the step covers:
-`✓` (done), `⚠` (done, with warnings), `◐` (partial), `…` (running), `✗`
-(failed or failed QC) or `·` (not run). A `timecourse` cell also shows the
-most advanced round its fits reached: `C` (constrained), `G` (global or
-global profiled) or `F` (free), for example `✓C` or `⚠G`, and `*` when it is
-stale. `--json` returns the same data. See
-[Stores, status and queries](db-and-query.md) for the full legend.
+Each cell shows its review progress: `✓` (accepted), `●` (ran, waiting for a
+verdict), `⚠` (ran with warnings), `◐` (partial), `…` (running), `✗`
+(failed, nothing usable), `·` (not run) or `⊘` (excluded). A mut_count result
+that completed with no QC warning counts as accepted; a warning needs someone
+to accept it. A `timecourse` cell also shows the most advanced round its fits
+reached: `C` (constrained), `G` (global or global profiled) or `F` (free), for
+example `●C` or `✓G`, and `*` when it is stale. `--json` returns the same
+data. See [Stores, status and queries](db-and-query.md) for the full legend.
 
 ```text
 Reaction groups
 group ┃ varies ┃ temp °C ┃ mut_count ┃ timecourse ┃ tempgrad ┃ latest
-70_3  │ time   │ 70      │ ✓ 7/7     │ ✓C         │ ✓        │ abc123 v1
-75_3  │ time   │ 75      │ ✓ 7/7     │ ✓C         │ ✓        │ abc123 v1
+70_3  │ time   │ 70      │ ✓ 7/7     │ ✓C         │ ●        │ abc123 v1
+75_3  │ time   │ 75      │ ✓ 7/7     │ ●C         │ ●        │ abc123 v1
 
 NMR reactions
 reaction      ┃ type ┃ temp °C ┃ fit ┃ k         ┃ units   ┃ r2     ┃ tempgrad ┃ latest
-ATP_20C_rep1  │ add  │ 20      │ ✓   │ 0.0008566 │ 1/(M·s) │ 0.9937 │ ✓        │ abc123 v1
+ATP_20C_rep1  │ add  │ 20      │ ●   │ 0.0008566 │ 1/(M·s) │ 0.9937 │ ●        │ abc123 v1
 ```
 
 ## Check catalog

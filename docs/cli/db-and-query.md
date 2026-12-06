@@ -47,23 +47,38 @@ with `nerd create samples`.
 | `nerd db check [--json]` | Checks that every reference between the files resolves (a result's uses, subject and task). Exits 1 when one does not. |
 | `nerd query "<SQL>" [--limit N] [--json \| --csv]` | Rows from one read-only `SELECT` or `WITH` statement. |
 
-`nerd status` marks each cell:
+`nerd status` marks each cell with its review progress (the same states the
+web UI's sidebar shows):
 
 | Mark | Meaning |
 | --- | --- |
-| `✓` | done: every subject has a usable result |
-| `⚠` | done, with warnings (`completed_with_warnings` or a QC warn) |
-| `◐` | partial: some subjects done |
+| `✓` | accepted: the current version is accepted (picked by its owner; a mut_count result with status `completed` counts without a pick) |
+| `●` | ran: a usable result waits for a verdict |
+| `⚠` | ran, with warnings: needs a real accept |
+| `◐` | partial: some subjects accepted or ran, not all |
 | `…` | running: a result is pending or running |
-| `✗` | failed (or failed QC), none usable |
+| `✗` | failed, nothing usable |
 | `·` | not run |
+| `⊘` | excluded from the group's fit |
 | `–` | does not apply to this row |
 
-A mut_count cell counts samples (`7/7`). A timecourse cell adds the round its
-fits reached (`C`onstrained, `G`lobal or `F`ree), and `*` when it is stale:
-the mut_count results it used are no longer each sample's most recent. The
-`latest` column names the owner and version of the newest selected result.
-`--json` writes the matrix (schema 2.0).
+The *current version* of a result is the highest usable version of its
+lineage (owner, step, subject) that is not rejected, so a newer version needs
+a new verdict, and rejecting it makes the version before it current again.
+Accepted is computed, never stored. A mut_count cell counts accepted samples
+out of those the group's fit did not leave out (`7/7`). A timecourse cell adds
+the round its fits reached (`C`onstrained, `G`lobal or `F`ree), and `*` when
+it is stale: the mut_count results it used are no longer each sample's most
+recent. The `latest` column names the owner and version of the newest
+selected result. `--owner NETID` counts only that person's results.
+
+`--json` writes the matrix (schema 2.0). Each cell keeps its `state` (`done`,
+`partial`, `running`, `failed`, `not_run`, `n/a`: whether a usable result
+exists) and adds `progress`: `{state, counts | result_id, owner, version,
+status, accepted_via, fresh, n_failed}`, and a timecourse cell `n_staged`
+(drops staged for its next refit). `nerd results pick` and `reject` set the
+same marks the web UI's accept and reject set; the UI's also record a history
+event.
 
 `nerd db check` reports errors (`dangling_use`, `dangling_subject`,
 `dangling_task`, `duplicate_result`), warnings (`unknown_person`, for a
