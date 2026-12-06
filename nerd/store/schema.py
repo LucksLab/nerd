@@ -471,6 +471,8 @@ CREATE TABLE nmr_params (
     # --- review: staged drops and the history of verdicts (B3b) -----------------
     # Neither table points at results by foreign key: a staged drop outlives
     # the result it was staged against, and an event outlives a retried result.
+    # task_id is the refit task using the drop (NULL while it waits); the
+    # drop is deleted when that task's result is usable, released otherwise.
     ("staged_exclusions", RESULTS, """
 CREATE TABLE staged_exclusions (
     id TEXT PRIMARY KEY %(staged_exclusion)s,
@@ -482,6 +484,7 @@ CREATE TABLE staged_exclusions (
     valtype TEXT,
     reason TEXT,
     created_at TEXT NOT NULL DEFAULT %(now)s,
+    task_id TEXT,
     CHECK ((kind = 'point' AND site IS NOT NULL AND valtype IS NOT NULL)
            OR (kind = 'sample' AND site IS NULL AND valtype IS NULL))
 )"""),

@@ -381,6 +381,8 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "reason": ("Why it is dropped, in the person's words; the refit's settings keep it under notes.",
                    None, None),
         "created_at": _CREATED,
+        "task_id": ("core_tasks.id of the refit using the drop; NULL while it waits for one. The drop is deleted "
+                    "when that refit's result is usable, and waits again when it is not.", None, None),
     },
     "events": {
         "id": ("Event ID (evt_, UUIDv7, so IDs sort by time).", None, None),

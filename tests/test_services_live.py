@@ -87,7 +87,7 @@ def test_watchers_added_later_and_tables_a_file_lacks(experiment, monkeypatch):
     seen = []
 
     def watch_events(conn, store, memory):
-        conn.execute("SELECT * FROM events")  # no such table yet: skipped, not an error
+        conn.execute("SELECT * FROM a_table_added_later")  # no such table yet: skipped, not an error
         seen.append(store.path)
         return []
 

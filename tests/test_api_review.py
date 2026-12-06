@@ -4,6 +4,8 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+from nerd.services import review  # noqa: E402
+
 from tests.helpers_api_review import review_client, review_project  # noqa: E402
 
 
@@ -54,7 +56,8 @@ def test_result_with_payload(api):
     assert body["step"] == "timecourse" and body["payload"]["best_round"] == "constrained"
     assert body["payload"]["kdeg"]["value_per_s"] > 0 and body["changes"] is None
     counts = _ok(api.get("/results/%s" % api.project.results["ekc_count_first"]))
-    assert counts["accepted_via"] == "qc" and counts["payload"]["metrics"] == []
+    assert counts["accepted_via"] == "qc"
+    assert [m["name"] for m in counts["payload"]["metrics"]] == ["median_depth", "median_mutation_rate"]
     assert api.get("/results/res_%s" % ("0" * 32)).status_code == 404
 
 
@@ -138,10 +141,13 @@ def test_refit(api):
     _ok(api.post("/experiments/%s/staged" % api.e, json={"kind": "sample", "sample_id": treated[0]["id"],
                                                          "group_id": group["id"], "reason": "bubble"}))
     body = _ok(api.post("/experiments/%s/groups/45_3/refit" % api.e))
-    assert body["task_id"].startswith("tsk_") and body["version"] == 2 and len(body["cleared"]) == 1
-    assert body["changes"]["dropped"][0]["reason"] == "bubble"
-    result = _ok(api.get("/results/%s" % body["result_id"]))
+    assert body["task_id"].startswith("tsk_") and len(body["staged"]) == 1 and body["group_label"] == "45_3"
+    assert review.wait_refit(body["task_id"], timeout=300)
+    assert _ok(api.get("/tasks/%s" % body["task_id"]))["state"] in ("completed", "completed_with_warnings")
+    event = next(e for e in _ok(api.get("/experiments/%s/history" % api.e))["events"] if e["kind"] == "refit")
+    result = _ok(api.get("/results/%s" % event["result_id"]))
     assert result["changes"]["refit_of"] == api.project.results["ekc_tc_45_3"] and result["fresh"]
+    assert result["changes"]["dropped"][0]["reason"] == "bubble"
     assert api.post("/experiments/%s/groups/45_3/refit" % api.e).status_code == 400  # nothing staged now
 
 
@@ -169,3 +175,9 @@ def test_openapi_names_the_review_models(api):
     schemas = _ok(api.get("/openapi.json"))["components"]["schemas"]
     assert {"TreeOut", "ResultList", "ResultFull", "VerdictOut", "ResidualsOut", "KdegContextOut", "StagedList",
             "StageOut", "RefitOut", "HistoryOut"} <= set(schemas)
+
+
+def test_the_review_watchers_join_the_event_stream(api):
+    from nerd.services import live
+
+    assert review.watch_events in live.WATCHERS and review.watch_staged in live.WATCHERS

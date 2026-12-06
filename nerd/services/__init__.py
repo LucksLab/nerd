@@ -33,7 +33,14 @@ For the web API (imported on use, not here):
 * :mod:`~nerd.services.launch`: a run's dry run, or a run started in a
   thread that answers with its task ID;
 * :mod:`~nerd.services.live`: everyone's tasks, their logs, a result's run
-  log and the event stream's tracker (all read-only).
+  log and the event stream's tracker (all read-only);
+* :mod:`~nerd.services.review`: results with their verdicts, accept,
+  unaccept and reject, staged drops, the refit, residuals, k_deg context,
+  history and accepted results, and the stream's event and staged watchers;
+* :mod:`~nerd.services.progress`: the sidebar tree with each node's review
+  progress (the states ``nerd status`` shows);
+* :mod:`~nerd.services.payloads`: a result's payload by step, its k_deg
+  summary, residuals and k_deg candidates (read-only).
 
 The lab and its registry are :mod:`nerd.settings.services`'; they are
 re-exported here too.

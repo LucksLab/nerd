@@ -69,7 +69,10 @@ class RunRequest:
     and booleans are taken as they are). ``uses`` maps a subject to the
     result it uses; ``exclude`` lists samples to leave out; ``outliers``
     is timecourse's ``outliers`` list. ``missing`` runs every subject
-    without a result (``--missing``).
+    without a result (``--missing``). ``values`` is a step block merged
+    after ``set``, for callers inside nerd (B3b's refit carries the base
+    version's settings in it); the API does not take it, and
+    :func:`command_line` does not show it.
     """
 
     step: str
@@ -82,6 +85,7 @@ class RunRequest:
     force: bool = False
     dry_run: bool = False
     missing: bool = False
+    values: Mapping[str, Any] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +159,7 @@ def step_request(run: RunRequest, root: Path) -> runs.StepRequest:
         step, missing=bool(run.missing), groups=found["reaction_group"], samples=found["sample"],
         exclude=[str(item) for item in run.exclude or ()], sets=_sets(run, found),
         uses=["%s=%s" % (subject, result) for subject, result in dict(run.uses or {}).items()],
-        force=bool(run.force), executor=run.executor or None, cwd=Path(root))
+        force=bool(run.force), executor=run.executor or None, cwd=Path(root), values=dict(run.values or {}))
 
 
 def command_line(request: runs.StepRequest, *, remote: bool) -> str:
@@ -367,20 +371,21 @@ def _output_dir(built: runs.StepConfig, root: Path) -> Path:
 
 
 def start(run: RunRequest, root: Path, *, person: Optional[str] = None, wait: float = START_WAIT,
-          follow: bool = True) -> Dict[str, Any]:
+          follow: bool = True, task_id: Optional[str] = None) -> Dict[str, Any]:
     """Start a run in a thread and return ``{task_id, step, executor, remote, state, command}`` without
     waiting for it to finish.
 
     Raises the run's error when it fails before its task exists (a bad
     key, nothing selected, another writer holding the file). ``follow``
     (remote executors) keeps collecting the task until it ends.
+    ``task_id`` names the task (default: a new ID).
     """
     from nerd.settings.services import current_person
 
     who = person or current_person()
     request, built = build(run, root)
     executor, remote = _executor(built, root)
-    task_id = ids.new_id("task")
+    task_id = task_id or ids.new_id("task")
     job = _Run(task_id, Path(root), who, built, executor, remote, run_log_path(_output_dir(built, root), task_id),
                follow=follow)
     with _LOCK:

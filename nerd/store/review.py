@@ -3,7 +3,10 @@
 * ``staged_exclusions``: a sample (a time point) or one point (sample, site,
   valtype) that the owner wants left out of the next fit of a reaction group.
   A refit turns them into the timecourse ``exclude`` and ``outliers`` of a new
-  version and then clears them.
+  version. While the refit runs, its rows carry its ``task_id``
+  (:func:`claim_staged`); when its result is usable they are deleted
+  (:func:`clear_claimed`), and otherwise they wait for the next refit again
+  (:func:`release_staged`).
 * ``events``: what a person did to their results (accept, unaccept, reject,
   stage_drop, unstage_drop, refit, save). The table is append-only: triggers
   refuse UPDATE and DELETE.
@@ -27,7 +30,7 @@ from nerd.store.errors import StoreError
 
 STAGED_KINDS = ("sample", "point")
 
-_STAGED_COLUMNS = "id, owner, group_id, kind, sample_id, site, valtype, reason, created_at"
+_STAGED_COLUMNS = "id, owner, group_id, kind, sample_id, site, valtype, reason, created_at, task_id"
 _EVENT_COLUMNS = "id, owner, at, kind, subject_kind, subject_id, result_id, detail_json"
 
 
@@ -157,9 +160,15 @@ def list_staged(
     *,
     owner: Optional[str] = None,
     group_id: Optional[str] = None,
+    waiting: Optional[bool] = None,
+    task_id: Optional[str] = None,
     table: str = "staged_exclusions",
 ) -> List[Dict[str, Any]]:
-    """Staged rows, oldest first, optionally for one owner or group."""
+    """Staged rows, oldest first, optionally for one owner or group.
+
+    ``waiting`` True keeps the rows no refit is using, False the rows one is;
+    ``task_id`` keeps the rows that refit is using.
+    """
     where, params = [], []
     if owner is not None:
         where.append("owner = ?")
@@ -167,6 +176,11 @@ def list_staged(
     if group_id is not None:
         where.append("group_id = ?")
         params.append(group_id)
+    if waiting is not None:
+        where.append("task_id IS NULL" if waiting else "task_id IS NOT NULL")
+    if task_id is not None:
+        where.append("task_id = ?")
+        params.append(task_id)
     sql = "SELECT %s FROM %s" % (_STAGED_COLUMNS, table)
     if where:
         sql += " WHERE " + " AND ".join(where)
@@ -183,6 +197,9 @@ def delete_staged(conn: sqlite3.Connection, staged_id: str, *, by: str) -> Dict[
             raise StoreError("No staged drop %s in this results file." % staged_id)
         if row["owner"] != who:
             raise NotOwnerError("Only %s can unstage %s, not %s." % (row["owner"], staged_id, who))
+        if row["task_id"]:
+            raise StoreError("Refit %s is using staged drop %s; it can be unstaged when that refit ends."
+                             % (row["task_id"], staged_id))
         conn.execute("DELETE FROM staged_exclusions WHERE id = ?", (staged_id,))
     return row
 
@@ -198,7 +215,39 @@ def clear_staged(conn: sqlite3.Connection, staged_ids: List[str], *, by: str) ->
     return removed
 
 
+def claim_staged(conn: sqlite3.Connection, staged_ids: List[str], task_id: str, *, by: str) -> List[str]:
+    """Mark the owner's waiting rows with these IDs as used by refit ``task_id``; return the IDs marked."""
+    who = schema.person_id(by)
+    claimed = []
+    with transaction(conn):
+        for staged_id in staged_ids:
+            cursor = conn.execute("UPDATE staged_exclusions SET task_id = ? WHERE id = ? AND owner = ? "
+                                  "AND task_id IS NULL", (task_id, staged_id, who))
+            if cursor.rowcount:
+                claimed.append(staged_id)
+    return claimed
+
+
+def release_staged(conn: sqlite3.Connection, task_id: str, *, by: str) -> int:
+    """The refit ``task_id`` made nothing usable: its rows wait for the next refit again. Returns how many."""
+    with transaction(conn):
+        cursor = conn.execute("UPDATE staged_exclusions SET task_id = NULL WHERE task_id = ? AND owner = ?",
+                              (task_id, schema.person_id(by)))
+    return cursor.rowcount
+
+
+def clear_claimed(conn: sqlite3.Connection, task_id: str, *, by: str) -> List[str]:
+    """The refit ``task_id`` made a usable result: delete the rows it used. Returns their IDs."""
+    who = schema.person_id(by)
+    with transaction(conn):
+        gone = [str(row[0]) for row in conn.execute(
+            "SELECT id FROM staged_exclusions WHERE task_id = ? AND owner = ? ORDER BY created_at, id",
+            (task_id, who))]
+        conn.execute("DELETE FROM staged_exclusions WHERE task_id = ? AND owner = ?", (task_id, who))
+    return gone
+
+
 __all__ = [
     "STAGED_KINDS", "add_event", "list_events", "add_staged", "find_staged", "get_staged", "list_staged",
-    "delete_staged", "clear_staged",
+    "delete_staged", "clear_staged", "claim_staged", "release_staged", "clear_claimed",
 ]

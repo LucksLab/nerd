@@ -13,15 +13,21 @@ Each route is a thin call into :mod:`nerd.services.review` (and
 :mod:`nerd.services.progress`); the person is the one running the server.
 A result path has no experiment in it, so the result is looked up in the
 results files of the experiments the person has opened. The services'
-:class:`~nerd.services.review.ReviewNotFound` becomes 404 and
-:class:`~nerd.services.review.StaleResult` 409.
+:class:`~nerd.services.review.ReviewNotFound` is a
+:class:`~nerd.errors.NotFoundError` (404) and
+:class:`~nerd.services.review.StaleResult` a
+:class:`~nerd.errors.ConflictError` (409).
+
+Importing this module adds the review watchers to the event stream
+(:func:`nerd.services.live.add_watcher`): ``{type: "event", event}`` for
+each new history event and ``{type: "staged"}`` when someone's staged drops
+change.
 """
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Body, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -369,6 +375,8 @@ class StagedRow(Model):
     reason: Optional[str] = None
     created_at: str
     created: Optional[bool] = None
+    task_id: Optional[str] = Field(None, description="The refit using this drop; null while it waits for one.")
+    task_state: Optional[str] = Field(None, description="That refit's task state (starting until it is recorded).")
 
 
 class StagedList(Model):
@@ -409,14 +417,18 @@ class RefitIn(BaseModel):
 
 
 class RefitOut(Model):
-    task_id: Optional[str] = None
-    status: str
-    result_id: Optional[str] = None
-    version: Optional[int] = None
-    cached: bool
-    refit_of: str
-    cleared: List[str]
-    changes: Optional[Changes] = None
+    task_id: str
+    state: Optional[str] = Field(None, description="The task's state when the answer was sent.")
+    step: str = "timecourse"
+    executor: Optional[str] = None
+    remote: Optional[bool] = None
+    command: Optional[str] = Field(None, description="The nerd run line for the subjects and drops; the base "
+                                                     "version's settings travel with the request.")
+    group_id: str
+    group_label: Optional[str] = None
+    refit_of: str = Field(description="The version the refit starts from.")
+    staged: List[str] = Field(description="The staged drops it uses; deleted when its result is usable.")
+    kdeg_seed: Optional[str] = None
     person: str
 
 
@@ -444,16 +456,14 @@ class HistoryOut(Model):
 # Helpers
 # ---------------------------------------------------------------------------
 
-@contextmanager
-def _mapped() -> Iterator[None]:
-    from nerd.services.review import ReviewNotFound, StaleResult
+def _add_watchers() -> None:
+    from nerd.services import live, review
 
-    try:
-        yield
-    except ReviewNotFound as exc:
-        raise deps.NotFoundError(str(exc), hint=exc.hint) from exc
-    except StaleResult as exc:
-        raise deps.ConflictError(str(exc), hint=exc.hint) from exc
+    live.add_watcher(review.watch_events)
+    live.add_watcher(review.watch_staged)
+
+
+_add_watchers()
 
 
 def _result_home(result_id: str) -> Tuple[str, Path]:
@@ -475,8 +485,7 @@ def get_tree(e: str, owner: Optional[str] = Query(None, description="Count only 
     from nerd.services.progress import tree
 
     root = deps.experiment_root(e)
-    with _mapped():
-        return dict(tree(root, owner=owner), experiment=e)
+    return dict(tree(root, owner=owner), experiment=e)
 
 
 @router.get("/experiments/{e}/results", response_model=ResultList)
@@ -485,9 +494,8 @@ def get_results(e: str, step: Optional[str] = None, subject: Optional[str] = Non
     from nerd.services import review
 
     root = deps.experiment_root(e)
-    with _mapped():
-        return {"experiment": e, "results": review.list_results(root, step=step, subject=subject, owner=owner,
-                                                                latest=latest)}
+    return {"experiment": e, "results": review.list_results(root, step=step, subject=subject, owner=owner,
+                                                            latest=latest)}
 
 
 @router.get("/results/{result_id}", response_model=ResultFull)
@@ -495,16 +503,14 @@ def get_result(result_id: str):
     from nerd.services import review
 
     _, root = _result_home(result_id)
-    with _mapped():
-        return review.get_result(root, result_id)
+    return review.get_result(root, result_id)
 
 
 def _verdict(result_id: str, action: str) -> Dict[str, Any]:
     from nerd.services import review
 
     _, root = _result_home(result_id)
-    with _mapped():
-        return getattr(review, action)(result_id, project=root, person=deps.current_person())
+    return getattr(review, action)(result_id, project=root, person=deps.current_person())
 
 
 @router.post("/results/{result_id}/accept", response_model=VerdictOut)
@@ -527,8 +533,7 @@ def get_residuals(result_id: str, valtype: Optional[str] = None):
     from nerd.services import review
 
     _, root = _result_home(result_id)
-    with _mapped():
-        return review.residuals(root, result_id, valtype=valtype)
+    return review.residuals(root, result_id, valtype=valtype)
 
 
 @router.get("/results/{result_id}/kdeg-context", response_model=KdegContextOut)
@@ -536,8 +541,7 @@ def get_kdeg_context(result_id: str):
     from nerd.services import review
 
     _, root = _result_home(result_id)
-    with _mapped():
-        return review.kdeg_context(root, result_id)
+    return review.kdeg_context(root, result_id)
 
 
 @router.get("/experiments/{e}/staged", response_model=StagedList)
@@ -545,8 +549,7 @@ def get_staged(e: str, group: Optional[str] = Query(None, description="A group l
     from nerd.services import review
 
     root = deps.experiment_root(e)
-    with _mapped():
-        return {"experiment": e, "staged": review.list_staged(root, person=deps.current_person(), group=group)}
+    return {"experiment": e, "staged": review.list_staged(root, person=deps.current_person(), group=group)}
 
 
 @router.post("/experiments/{e}/staged", response_model=StageOut)
@@ -554,10 +557,9 @@ def post_staged(e: str, body: StageIn):
     from nerd.services import review
 
     root = deps.experiment_root(e)
-    with _mapped():
-        return {"staged": review.stage(root, person=deps.current_person(), kind=body.kind, sample_id=body.sample_id,
-                                       group_id=body.group_id, site=body.site, valtype=body.valtype,
-                                       reason=body.reason)}
+    return {"staged": review.stage(root, person=deps.current_person(), kind=body.kind, sample_id=body.sample_id,
+                                   group_id=body.group_id, site=body.site, valtype=body.valtype,
+                                   reason=body.reason)}
 
 
 @router.delete("/staged/{staged_id}", response_model=Unstaged)
@@ -568,8 +570,7 @@ def delete_staged(staged_id: str):
     if found is None:
         raise deps.NotFoundError("No open experiment has a staged drop %s." % staged_id,
                                  hint="GET /experiments/{e}/staged lists yours.")
-    with _mapped():
-        return review.unstage(staged_id, project=found[1], person=deps.current_person())
+    return review.unstage(staged_id, project=found[1], person=deps.current_person())
 
 
 @router.post("/experiments/{e}/groups/{g}/refit", response_model=RefitOut)
@@ -578,9 +579,8 @@ def post_refit(e: str, g: str, body: Optional[RefitIn] = Body(None)):
 
     root = deps.experiment_root(e)
     body = body or RefitIn()
-    with _mapped():
-        return review.refit(root, g, person=deps.current_person(), result_id=body.result_id,
-                            kdeg_seed=body.kdeg_seed)
+    return review.refit(root, g, person=deps.current_person(), result_id=body.result_id,
+                        kdeg_seed=body.kdeg_seed)
 
 
 @router.get("/experiments/{e}/history", response_model=HistoryOut)
@@ -588,8 +588,7 @@ def get_history(e: str, before: Optional[str] = None, limit: int = Query(50, ge=
     from nerd.services import review
 
     root = deps.experiment_root(e)
-    with _mapped():
-        return dict(review.history(root, before=before, limit=limit), experiment=e)
+    return dict(review.history(root, before=before, limit=limit), experiment=e)
 
 
 @router.get("/experiments/{e}/accepted", response_model=ResultList)
@@ -597,5 +596,4 @@ def get_accepted(e: str, step: Optional[str] = None):
     from nerd.services import review
 
     root = deps.experiment_root(e)
-    with _mapped():
-        return {"experiment": e, "results": review.accepted_results(root, step=step)}
+    return {"experiment": e, "results": review.accepted_results(root, step=step)}

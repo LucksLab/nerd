@@ -25,6 +25,26 @@ def _row(project, result_id):
     return next(r for r in review.list_results(project.root, latest=False) if r["id"] == result_id)
 
 
+def _refit(project, group, **options):
+    """Refit, wait for the run and its settling, and return (the answer, the refit event)."""
+    out = review.refit(project.root, group, person="ekc", **options)
+    assert out["task_id"].startswith("tsk_") and review.wait_refit(out["task_id"], timeout=300)
+    events = [e for e in review.history(project.root, limit=500)["events"]
+              if e["kind"] == "refit" and e["detail"].get("task_id") == out["task_id"]]
+    return out, (events[0] if events else None)
+
+
+def _task_row(project, task_id, state):
+    conn = open_store(results_path(project.root, "ekc"), "results", owner="ekc")
+    try:
+        with transaction(conn):
+            conn.execute("INSERT OR REPLACE INTO core_tasks (id, owner, task_name, scope_kind, scope_id, output_dir, "
+                         "label, state) VALUES (?, 'ppl_ekc', 'timecourse', 'reaction_group', ?, ?, 'refit', ?)",
+                         (task_id, project.groups["45_3"], str(project.root), state))
+    finally:
+        conn.close()
+
+
 # -- verdicts (S1, S2) -------------------------------------------------------
 
 def test_mut_count_that_passed_qc_is_accepted_without_a_pick(project):
@@ -105,7 +125,7 @@ def test_a_sample_the_fit_left_out_is_excluded(project):
         sample = conn.execute("SELECT sample_id FROM temp.reaction_group_members WHERE group_id = ? "
                               "ORDER BY sample_id LIMIT 1", (group,)).fetchone()[0]
     review.stage(project.root, person="ekc", kind="sample", sample_id=sample, group_id=group, reason="bubble")
-    review.refit(project.root, group, person="ekc")
+    _refit(project, group)
     with open_project_reader(project.root) as conn:
         cell = {row.label: row for row in status_matrix(conn).groups}["37_4"].cells["mut_count"]
     assert cell.subjects[sample].state == P.EXCLUDED
@@ -166,11 +186,11 @@ def test_refit_drops_the_staged_rows_and_records_changes(project):
                  reason="bubble in the tube")
     review.stage(project.root, person="ekc", kind="point", sample_id=second["id"], group_id=group, site=25,
                  valtype="modrate", reason="spike")
-    out = review.refit(project.root, "45_3", person="ekc")
-    assert out["status"] in ("completed", "completed_with_warnings") and out["version"] == 2
-    assert out["refit_of"] == base and len(out["cleared"]) == 2
+    out, event = _refit(project, "45_3")
+    assert out["refit_of"] == base and len(out["staged"]) == 2
     assert review.list_staged(project.root, person="ekc") == []
-    result = review.get_result(project.root, out["result_id"])
+    result = review.get_result(project.root, event["result_id"])
+    assert result["status"] in ("completed", "completed_with_warnings") and result["version"] == 2
     notes = result["settings"]["notes"]
     assert notes["refit_of"] == base
     assert [d["reason"] for d in notes["drops"]] == ["bubble in the tube", "spike"]
@@ -180,8 +200,35 @@ def test_refit_drops_the_staged_rows_and_records_changes(project):
     assert changes["refit_of"] == base and len(changes["dropped"]) == 2
     assert changes["median_r2_before"] is not None and changes["median_r2_after"] is not None
     assert isinstance(changes["n_sites_moved"], int)
-    event = next(e for e in review.history(project.root)["events"] if e["kind"] == "refit")
-    assert event["result_id"] == out["result_id"] and event["detail"]["n_dropped"] == 2
+    assert event["detail"]["n_dropped"] == 2 and event["detail"]["refit_of"] == base
+    # Settling again finds nothing left to do.
+    assert review.finish_refit(out["task_id"], project=project.root, person="ekc") == []
+
+
+def test_drops_a_running_refit_uses_wait_for_it(project):
+    group = project.groups["45_3"]
+    sample = _members(project, "45_3")[1]
+    (row,) = review.stage(project.root, person="ekc", kind="sample", sample_id=sample["id"], group_id=group)
+    task_id = "tsk_" + "1" * 32
+    _task_row(project, task_id, "running")
+    conn = open_store(results_path(project.root, "ekc"), "results", owner="ekc")
+    try:
+        from nerd.store import review as store_review
+
+        assert store_review.claim_staged(conn, [row["id"]], task_id, by="ekc") == [row["id"]]
+        conn.commit()
+    finally:
+        conn.close()
+    (listed,) = review.list_staged(project.root, person="ekc")
+    assert (listed["task_id"], listed["task_state"]) == (task_id, "running")
+    with pytest.raises(review.StaleResult, match="still running"):
+        review.refit(project.root, "45_3", person="ekc")
+    with pytest.raises(review.StaleResult, match="is using"):
+        review.unstage(row["id"], project=project.root, person="ekc")
+    # The refit failed: its drop waits for the next one again.
+    _task_row(project, task_id, "failed")
+    assert review.finish_refit(task_id, project=project.root, person="ekc")[0]["released"] == 1
+    assert review.list_staged(project.root, person="ekc")[0]["task_id"] is None
 
 
 def test_refit_with_nothing_staged_is_refused(project):
@@ -191,8 +238,9 @@ def test_refit_with_nothing_staged_is_refused(project):
 
 def test_refit_with_a_kdeg_seed_records_the_use(project):
     seed = project.results["ekc_nmr_37"]
-    out = review.refit(project.root, "37_4", person="ekc", kdeg_seed=seed)
-    result = review.get_result(project.root, out["result_id"])
+    out, event = _refit(project, "37_4", kdeg_seed=seed)
+    assert out["kdeg_seed"] == seed and event["detail"]["kdeg_seed"] == seed and event["detail"]["n_dropped"] == 0
+    result = review.get_result(project.root, event["result_id"])
     assert {"kind": "result", "id": seed, "role": "kdeg_seed"} in result["uses"]
     assert result["settings"]["global_metadata"]["initial_kdeg_source"] == "nmr:%s" % seed
     kdeg = result["payload"]["kdeg"]
@@ -205,10 +253,11 @@ def test_notes_alone_are_a_cache_hit(project):
     group = project.groups["45_3"]
     sample = _members(project, "45_3")[1]
     review.stage(project.root, person="ekc", kind="sample", sample_id=sample["id"], group_id=group, reason="a")
-    first = review.refit(project.root, "45_3", person="ekc")
+    _, first = _refit(project, "45_3")
     review.stage(project.root, person="ekc", kind="sample", sample_id=sample["id"], group_id=group, reason="b")
-    again = review.refit(project.root, "45_3", person="ekc", result_id=project.results["ekc_tc_45_3"])
-    assert again["result_id"] == first["result_id"] and again["cached"]
+    _, again = _refit(project, "45_3", result_id=project.results["ekc_tc_45_3"])
+    assert again["result_id"] == first["result_id"] and again["detail"]["cached"]
+    assert review.list_staged(project.root, person="ekc") == []
 
 
 # -- payloads, residuals and k_deg (S4, S5) ----------------------------------------
@@ -216,7 +265,8 @@ def test_notes_alone_are_a_cache_hit(project):
 def test_result_payloads_by_step(project):
     mc = review.get_result(project.root, project.results["ekc_count_first"])["payload"]
     assert len(mc["reactivity"]["site"]) == len(mc["reactivity"]["modrate"]) == len(mc["reactivity"]["depth"])
-    assert mc["metrics"] == [] and mc["qc"]["status"] == "completed"
+    assert {m["name"] for m in mc["metrics"]} == {"median_depth", "median_mutation_rate"}  # from the profile
+    assert mc["qc"]["status"] == "completed"
     tcp = review.get_result(project.root, project.results["ekc_tc_37_4"])["payload"]
     assert tcp["best_round"] == "constrained" and tcp["temperature_c"] == 37.0
     assert {r["round"] for r in tcp["rounds"]} >= {"free", "global", "constrained"}
@@ -273,6 +323,38 @@ def test_kdeg_context_lists_candidates_and_never_picks(project):
     assert nmr_37["match"]["same_probe"] and nmr_37["match"]["temperature_diff_c"] == 0
     assert len(context["free_round_kdeg"]) == 16
     assert {g["label"] for g in context["groups"]} >= {"25_4", "37_4", "45_3"}
+
+
+def test_mut_count_metrics_in_the_dictionarys_order(project):
+    result_id = project.results["ekc_count_first"]
+    conn = open_store(results_path(project.root, "ekc"), "results", owner="ekc")
+    try:
+        with transaction(conn):
+            conn.execute("INSERT INTO mut_count_metrics (result_id, name, value, units) VALUES (?, ?, ?, ?)",
+                         (result_id, "read_pairs", 1.2e6, "pairs"))
+    finally:
+        conn.close()
+    metrics = review.get_result(project.root, result_id)["payload"]["metrics"]
+    assert [m["name"] for m in metrics] == ["read_pairs", "median_depth", "median_mutation_rate"]
+    assert metrics[0]["units"] == "pairs" and metrics[0]["description"].startswith("Read pairs")
+
+
+# -- the event stream's watchers ---------------------------------------------------------
+
+def test_watchers_report_new_events_and_staged_changes(project):
+    from nerd.services import live
+
+    tracker = live.Tracker(project.root, "exp", watchers=[review.watch_events, review.watch_staged])
+    assert tracker.poll() == []  # the first read only fills the memories
+    review.accept(project.results["ekc_tc_45_3"], project=project.root, person="ekc")
+    (message,) = tracker.poll()
+    assert message["type"] == "event" and message["event"]["kind"] == "accept"
+    assert message["event"]["person"]["netid"] == "ekc"
+    sample = _members(project, "45_3")[1]
+    review.stage(project.root, person="ekc", kind="sample", sample_id=sample["id"], group_id=project.groups["45_3"])
+    types = [m["type"] for m in tracker.poll()]
+    assert types == ["event", "staged"]
+    assert tracker.poll() == []
 
 
 # -- history (S8) ---------------------------------------------------------------------

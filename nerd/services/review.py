@@ -21,11 +21,12 @@ or one point (sample, site, valtype) to leave out of a group's next fit;
 without a group a sample is staged in every time-axis group that holds it.
 :func:`refit` runs timecourse on the group with the person's staged rows
 turned into ``exclude`` and ``outliers`` of a new version (and, optionally,
-the k_deg reference the person chose as ``kdeg_seed``), records why in the
-new version's ``settings.notes`` (out of the settings hash, D3), clears the
-rows it used once the result completes, and returns the result with its
-``changes``. It runs in the foreground, as ``nerd run`` does for a local
-step.
+the k_deg reference the person chose as ``kdeg_seed``), and records why in
+the new version's ``settings.notes`` (out of the settings hash, D3). It
+starts the run as ``POST /experiments/{e}/run`` does and returns its task
+ID; the rows it uses carry that ID until the task ends, and are then
+deleted if the result is usable (with the ``refit`` event) or wait for the
+next refit if not. The new result's ``changes`` say what the refit did.
 
 **History (S8).** Events are appended by these services only: accept,
 unaccept, reject, stage_drop, unstage_drop and refit (``save`` is A6's).
@@ -41,18 +42,20 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from nerd.errors import NerdUserError, NotOwnerError
+from nerd import ids
+from nerd.errors import ConflictError, NerdUserError, NotFoundError, NotOwnerError
 from nerd.read import progress as P
 from nerd.services import payloads as PL
 from nerd.services.common import ProjectLike, find_project, open_reader, open_session
 
 
-class ReviewNotFound(NerdUserError):
+class ReviewNotFound(NotFoundError):
     """No such result, group, sample or staged drop (the API answers 404)."""
 
 
-class StaleResult(NerdUserError):
-    """A verdict on a result that is not the current version, or still running (the API answers 409)."""
+class StaleResult(ConflictError):
+    """A verdict on a result that is not the current version or still running, a drop a running refit
+    uses, or a second refit of a group while one runs (the API answers 409)."""
 
 
 #: Order of steps in lists.
@@ -404,7 +407,10 @@ def _staged_row(conn, row: Mapping[str, Any], who: Mapping[str, Dict[str, Any]])
     group = conn.execute("SELECT label FROM temp.reaction_groups WHERE id = ?", (row["group_id"],)).fetchone()
     sample = conn.execute("SELECT sample_name FROM temp.samples WHERE id = ?", (row["sample_id"],)).fetchone()
     out = {k: row[k] for k in ("id", "owner", "group_id", "kind", "sample_id", "site", "valtype", "reason",
-                               "created_at")}
+                               "created_at", "task_id")}
+    task = conn.execute("SELECT state FROM temp.core_tasks WHERE id = ?", (row["task_id"],)).fetchone() \
+        if row["task_id"] else None
+    out["task_state"] = (str(task[0]) if task else "starting") if row["task_id"] else None
     out["group_label"] = group[0] if group else None
     out["sample_name"] = sample[0] if sample else None
     out["person"] = who.get(row["owner"]) or {"id": row["owner"], "netid": _netid(row["owner"]),
@@ -443,6 +449,7 @@ def stage(project: ProjectLike = None, *, person: Optional[str] = None, kind: st
                             hint="kind: sample drops a time point, point one (sample, site, valtype).")
     session = open_session(project, person)
     try:
+        _settle(session)
         with _reading(session.root) as (_, conn):
             sample = _sample(conn, sample_id)
             holding = [dict(r) for r in conn.execute(
@@ -519,6 +526,15 @@ def unstage(staged_id: str, *, project: ProjectLike = None, person: Optional[str
                 raise NotOwnerError("Staged drop %s is %s's; only %s can unstage it." % (
                     staged_id, _netid(row["owner"]), _netid(row["owner"])),
                     hint="Unstage your own drops.")
+        _settle(session)
+        with _reading(session.root) as (_, conn):
+            row = conn.execute("SELECT * FROM temp.staged_exclusions WHERE id = ?", (staged_id,)).fetchone()
+            if row is not None and row["task_id"]:
+                raise StaleResult("Refit %s is using staged drop %s; unstage it when that refit has ended."
+                                  % (row["task_id"], staged_id), hint="GET /tasks/%s follows it." % row["task_id"])
+            if row is None:
+                raise ReviewNotFound("Staged drop %s was used by a refit that has ended." % staged_id,
+                                     hint="GET /experiments/{e}/staged lists yours.")
         writer = _write(session)
         try:
             with writer.write() as wconn:
@@ -634,79 +650,227 @@ def refit_config(conn, base: Mapping[str, Any], staged: Sequence[Mapping[str, An
     return {key: value for key, value in block.items() if value is not None}
 
 
+def _refit_request(group_id: str, label: str, block: Mapping[str, Any]):
+    """The run request of a refit: what ``POST /run`` takes, and the base version's settings as ``values``."""
+    from nerd.services.launch import RunRequest
+
+    values = {key: value for key, value in block.items()
+              if key not in ("reaction_groups", "exclude", "uses", "outliers")}
+    return RunRequest(step="timecourse", subjects=[group_id], set={"run.label": "refit-%s" % label},
+                      uses=dict(block.get("uses") or {}), exclude=list(block.get("exclude") or []),
+                      outliers=list(block.get("outliers") or []), values=values)
+
+
+def _task_result(conn, task_id: str, group_id: str) -> Optional[Dict[str, Any]]:
+    """The group's result a task made, or the identical one it found (a cache hit), or None."""
+    from nerd.tasks.base import read_unit_plan
+
+    row = conn.execute("SELECT * FROM temp.v_results WHERE task_id = ? AND subject_id = ? "
+                       "ORDER BY version DESC LIMIT 1", (task_id, group_id)).fetchone()
+    if row is not None:
+        return dict(row)
+    # A cache hit records no result of its own; the task's unit plan names the one it found.
+    found = conn.execute("SELECT path FROM temp.core_artifacts WHERE task_id = ? AND kind = 'run_dir'",
+                         (task_id,)).fetchone()
+    if found is None:
+        return None
+    try:
+        plan = read_unit_plan(Path(found[0]))
+    except ValueError:
+        return None
+    for item in plan.get("cached") or []:
+        if item.get("subject_id") == group_id and item.get("result_id"):
+            row = conn.execute("SELECT * FROM temp.v_results WHERE result_id = ?", (item["result_id"],)).fetchone()
+            if row is not None:
+                return dict(row, cached=True)
+    return None
+
+
+def _ended(state: Any) -> bool:
+    from nerd.services.live import ENDED
+
+    return str(state) in ENDED
+
+
+def _settle(session, task_ids: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
+    """Finish your refits that have ended: delete the drops a usable result used, and record the ``refit``
+    event; release the drops of one that made nothing usable. Returns what was done, per task.
+
+    ``task_ids`` limits it to these tasks (each is settled even when it used
+    no drop, as a k_deg-only refit does); by default every task that holds
+    one of your drops is checked.
+    """
+    from nerd.services import launch
+    from nerd.store import review as store_review
+
+    me = session.person
+    plans: List[Tuple[str, List[Dict[str, Any]], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]] = []
+    with _reading(session.root) as (_, conn):
+        claimed: Dict[str, List[Dict[str, Any]]] = {}
+        for row in store_review.list_staged(conn, owner=me, waiting=False, table="temp.staged_exclusions"):
+            claimed.setdefault(str(row["task_id"]), []).append(row)
+        for task_id in (list(task_ids) if task_ids is not None else list(claimed)):
+            rows = claimed.get(task_id, [])
+            task = conn.execute("SELECT state, scope_id FROM temp.core_tasks WHERE id = ? AND owner = ?",
+                                (task_id, me)).fetchone()
+            if task is None:
+                if task_id not in launch.running() and rows:
+                    plans.append((task_id, rows, None, None))  # it never started: the drops wait again
+                continue
+            if not _ended(task["state"]):
+                continue
+            group_id = rows[0]["group_id"] if rows else str(task["scope_id"] or "")
+            new = _task_result(conn, task_id, group_id)
+            plans.append((task_id, rows, new, PL.changes(conn, new) if new is not None else None))
+    if not plans:
+        return []
+    done: List[Dict[str, Any]] = []
+    writer = _write(session)
+    try:
+        with writer.write() as wconn:
+            for task_id, rows, new, changes in plans:
+                if new is None or new["status"] not in USABLE:
+                    released = store_review.release_staged(wconn, task_id, by=me)
+                    done.append({"task_id": task_id, "result_id": new["result_id"] if new else None,
+                                 "cleared": [], "released": released})
+                    continue
+                cleared = store_review.clear_claimed(wconn, task_id, by=me)
+                recorded = any(_json(row[0]).get("task_id") == task_id for row in wconn.execute(
+                    "SELECT detail_json FROM events WHERE kind = 'refit' AND result_id = ?", (new["result_id"],)))
+                if (rows and not cleared) or recorded:
+                    continue  # settled meanwhile by another request
+                notes = (_json(new.get("settings_json")).get("notes") or {})
+                store_review.add_event(
+                    wconn, owner=me, kind="refit", subject_kind="reaction_group", subject_id=new["subject_id"],
+                    result_id=new["result_id"],
+                    detail={"refit_of": notes.get("refit_of"), "version": int(new["version"]), "task_id": task_id,
+                            "n_dropped": len(cleared), "kdeg_seed": notes.get("kdeg_seed"),
+                            "status": new["status"], "cached": bool(new.get("cached")),
+                            "median_r2_before": changes and changes["median_r2_before"],
+                            "median_r2_after": changes and changes["median_r2_after"],
+                            "n_sites_moved": changes and changes["n_sites_moved"]})
+                done.append({"task_id": task_id, "result_id": new["result_id"], "cleared": cleared, "released": 0})
+    finally:
+        writer.close()
+    return done
+
+
+def finish_refit(task_id: str, *, project: ProjectLike = None, person: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Settle one refit after its task ended (the server does this itself; see :func:`refit`)."""
+    session = open_session(project, person)
+    try:
+        return _settle(session, [task_id])
+    finally:
+        session.close()
+
+
+#: The threads settling the refits this process started, by task ID, with the group each refits.
+_SETTLING: Dict[str, Tuple[Any, str]] = {}
+
+
+def _refitting(group_id: str) -> Optional[str]:
+    """The task of a refit of this group that this process started and has not settled, if any."""
+    for task_id, (thread, group) in list(_SETTLING.items()):
+        if group == group_id and thread.is_alive():
+            return task_id
+    return None
+
+
+def _finish_later(root: Path, netid: str, task_id: str, group_id: str) -> None:
+    """Wait in a thread for the refit to stop, then settle it."""
+    import logging
+    import threading
+
+    from nerd.services import launch
+
+    def wait_and_settle() -> None:
+        launch.join(task_id)
+        try:
+            finish_refit(task_id, project=root, person=netid)
+        except Exception as exc:  # the next stage, unstage or refit settles it again
+            logging.getLogger("nerd.web.review").warning("Refit %s: could not settle its staged drops: %s",
+                                                         task_id, exc)
+
+    thread = threading.Thread(target=wait_and_settle, name="nerd-refit-%s" % task_id, daemon=True)
+    _SETTLING[task_id] = (thread, group_id)
+    thread.start()
+
+
+def wait_refit(task_id: str, timeout: Optional[float] = None) -> bool:
+    """Wait until a refit this process started has run and been settled (tests, shutdown); False on timeout."""
+    import time
+
+    from nerd.services import launch
+
+    deadline = None if timeout is None else time.monotonic() + timeout
+    launch.join(task_id, timeout)
+    thread = (_SETTLING.get(task_id) or (None, None))[0]
+    if thread is not None:
+        thread.join(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        if thread.is_alive():
+            return False
+        _SETTLING.pop(task_id, None)
+    return True
+
+
 def refit(project: ProjectLike = None, group: str = "", *, person: Optional[str] = None,
           result_id: Optional[str] = None, kdeg_seed: Optional[str] = None) -> Dict[str, Any]:
     """Refit a group's timecourse with your staged drops (and a k_deg reference); see the module docstring.
 
     The base version is ``result_id``, else your current version of the
-    group, else the most recent usable one by anyone. Returns ``task_id``,
-    ``status``, ``result_id``, ``version``, ``cached``, ``cleared`` (the
-    staged IDs used and removed) and the new result's ``changes``.
+    group, else the most recent usable one by anyone. The run starts as
+    ``POST /experiments/{e}/run`` starts one (:func:`nerd.services.launch.start`)
+    and this returns as soon as its task is recorded: ``task_id``,
+    ``state``, ``refit_of``, ``staged`` (the drops it uses) and the
+    ``command``. The drops are marked with the task; when it ends they are
+    deleted if its result is usable (with a ``refit`` event) and wait for
+    the next refit otherwise. While one refit of the group runs, another is
+    refused (409).
     """
-    from nerd.services.runs import StepRequest, run_step
+    from nerd.services import launch
     from nerd.store import review as store_review
     from nerd.store import schema
 
     session = open_session(project, person)
     try:
         me, root = session.person, session.root
+        _settle(session)
         with _reading(root) as (_, conn):
             group_row = _group(conn, group)
             if group_row["varies"] != "time":
                 raise NerdUserError("Reaction group %s varies %s; only time-axis groups are refitted." % (
                     group_row["label"], group_row["varies"]), hint="Choose a timecourse group.")
+            busy = [row["task_id"] for row in store_review.list_staged(
+                conn, owner=me, group_id=group_row["id"], waiting=False, table="temp.staged_exclusions")]
+            busy = busy[0] if busy else _refitting(group_row["id"])
+            if busy:
+                raise StaleResult("Refit %s of reaction group %s is still running; refit again when it has ended."
+                                  % (busy, group_row["label"]), hint="GET /tasks/%s follows it." % busy)
             base = _base_result(conn, group_row["id"], me, result_id)
-            staged = store_review.list_staged(conn, owner=me, group_id=group_row["id"], table="temp.staged_exclusions")
+            staged = store_review.list_staged(conn, owner=me, group_id=group_row["id"], waiting=True,
+                                              table="temp.staged_exclusions")
             if not staged and not kdeg_seed:
                 raise NerdUserError("Nothing is staged for reaction group %s, and no k_deg reference was chosen."
                                     % group_row["label"],
                                     hint="Stage a drop (POST /experiments/{e}/staged) or choose a kdeg_seed first.")
             block = refit_config(conn, base, staged, kdeg_seed)
+        task_id = ids.new_id("task")
+        started = launch.start(_refit_request(group_row["id"], group_row["label"], block), root,
+                               person=_netid(me), task_id=task_id)
+        writer = _write(session)
+        try:
+            with writer.write() as wconn:
+                claimed = store_review.claim_staged(wconn, [row["id"] for row in staged], task_id, by=me)
+        finally:
+            writer.close()
     finally:
         session.close()
-    request = StepRequest(step="timecourse", values=block, sets=["run.label=refit-%s" % group_row["label"]],
-                          cwd=root)
-    outcome = run_step(request, project=root, person=_netid(me))
-    task_id = outcome.outcome.task_id
-    summary = outcome.outcome.summary
-    reported = [item.get("result_id") for item in ((summary.metrics or {}).get("results") or [] if summary else [])
-                if item.get("subject_id") == group_row["id"] and item.get("result_id")]
-    with _reading(root) as (_, conn):
-        made = None
-        if reported:  # the result the task recorded, or the cache hit it returned
-            made = conn.execute("SELECT * FROM temp.v_results WHERE result_id = ?", (reported[0],)).fetchone()
-        if made is None:
-            made = conn.execute(
-                "SELECT * FROM temp.v_results WHERE step = 'timecourse' AND subject_id = ? AND owner = ? "
-                "ORDER BY (task_id = ?) DESC, created_at DESC LIMIT 1", (group_row["id"], me, task_id)).fetchone()
-        new = dict(made) if made is not None else None
-        changes = PL.changes(conn, new) if new is not None else None
-    cleared: List[str] = []
-    if new is not None and new["status"] in USABLE:
-        session = open_session(root, _netid(me))
-        try:
-            writer = _write(session)
-            try:
-                with writer.write() as wconn:
-                    cleared = [row["id"] for row in staged]
-                    store_review.clear_staged(wconn, cleared, by=me)
-                    store_review.add_event(
-                        wconn, owner=me, kind="refit", subject_kind="reaction_group", subject_id=group_row["id"],
-                        result_id=new["result_id"],
-                        detail={"refit_of": base["result_id"], "version": int(new["version"]),
-                                "task_id": task_id, "n_dropped": len(staged), "kdeg_seed": kdeg_seed,
-                                "status": new["status"],
-                                "median_r2_before": changes and changes["median_r2_before"],
-                                "median_r2_after": changes and changes["median_r2_after"],
-                                "n_sites_moved": changes and changes["n_sites_moved"]})
-            finally:
-                writer.close()
-        finally:
-            session.close()
-    return {"task_id": task_id, "status": outcome.status, "result_id": new["result_id"] if new else None,
-            "version": int(new["version"]) if new else None,
-            "cached": outcome.status == "cached", "refit_of": base["result_id"], "cleared": cleared,
-            "changes": changes, "person": schema.person_id(me)}
+    _finish_later(root, _netid(me), task_id, group_row["id"])
+    return {"task_id": task_id, "state": started.get("state"), "step": "timecourse",
+            "executor": started.get("executor"), "remote": started.get("remote"),
+            "command": started.get("command"), "group_id": group_row["id"], "group_label": group_row["label"],
+            "refit_of": base["result_id"], "staged": claimed, "kdeg_seed": block.get("kdeg_seed"),
+            "person": schema.person_id(me)}
 
 
 # ---------------------------------------------------------------------------
@@ -777,8 +941,55 @@ def history(project: ProjectLike = None, *, before: Optional[str] = None, limit:
     return {"events": page, "next_before": _cursor(page[-1]) if len(entries) > limit else None}
 
 
+
+# ---------------------------------------------------------------------------
+# The event stream's watchers (nerd.services.live)
+# ---------------------------------------------------------------------------
+
+def watch_events(conn, store, memory: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """``{type: event, event}`` for each history event appended to a results file since the last read.
+
+    ``events`` is append-only, so its rowid only grows. ``event`` has the
+    fields of a history entry except the labels the inputs store holds.
+    """
+    if store.role != "results":
+        return []
+    last = int(memory.get("events_rowid", 0))
+    messages = []
+    for row in conn.execute("SELECT rowid, id, owner, at, kind, subject_kind, subject_id, result_id, detail_json "
+                            "FROM events WHERE rowid > ? ORDER BY rowid", (last,)):
+        last = max(last, int(row[0]))
+        owner = row["owner"]
+        messages.append({"type": "event", "event": {
+            "id": row["id"], "owner": owner, "person": {"id": owner, "netid": _netid(owner), "name": _netid(owner)},
+            "at": row["at"], "kind": row["kind"], "subject_kind": row["subject_kind"],
+            "subject_id": row["subject_id"], "result_id": row["result_id"], "detail": _json(row["detail_json"]),
+            "derived": False}})
+    memory["events_rowid"] = last
+    return messages
+
+
+def watch_staged(conn, store, memory: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """``{type: staged, owner, groups}`` when a results file's staged drops change (staged, unstaged, used
+    by a refit, or deleted after one); ``groups`` are the groups whose drops changed."""
+    if store.role != "results":
+        return []
+    rows = {str(row[0]): (str(row[1]), row[2], str(row[3])) for row in conn.execute(
+        "SELECT id, group_id, task_id, owner FROM staged_exclusions")}
+    before = memory.get("staged")
+    memory["staged"] = rows
+    if before is None or before == rows:
+        return []
+    changed = {rows[k][0] for k in rows if before.get(k) != rows[k]} | {
+        before[k][0] for k in before if k not in rows}
+    owner = next((value[2] for value in list(rows.values()) + list(before.values())), None)
+    return [{"type": "staged", "owner": owner, "groups": sorted(changed)}]
+
+
 __all__ = [
     "ReviewNotFound", "StaleResult", "thresholds", "people", "result_row", "list_results", "get_result",
-    "find_result", "find_staged", "residuals", "kdeg_context", "accepted_results", "accept", "unaccept", "reject", "list_staged", "stage", "unstage",
-    "refit_config", "refit", "history",
+    "find_result", "find_staged", "residuals", "kdeg_context", "accepted_results", "accept", "unaccept", "reject",
+    "list_staged", "stage", "unstage", "refit_config", "refit", "finish_refit", "wait_refit", "history",
+    "watch_events",
+    "watch_staged",
 ]

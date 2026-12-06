@@ -6,8 +6,9 @@ and writes nothing. Units follow the store: seconds, M, °C, 1/s, kcal/mol.
 * :func:`payload`: a result's ``payload`` (``GET /results/{id}``):
 
   - mut_count: ``reactivity`` per valtype (``site[]``, ``base``, one value
-    list per valtype, ``depth[]``), ``metrics`` (``mut_count_metrics`` rows
-    when that table exists, else ``[]``) and ``qc``;
+    list per valtype, ``depth[]``), ``metrics`` (the result's
+    ``mut_count_metrics``: ``{name, value, units, description}`` in the
+    dictionary's order; a metric the tool did not report is absent) and ``qc``;
   - timecourse: ``temperature_c``, ``sites`` (each site's best fit),
     ``rounds`` (each round's status, note, metrics and per-site params),
     ``best_round`` and ``kdeg`` (:func:`kdeg_summary`);
@@ -54,11 +55,6 @@ def _json(text: Any) -> Any:
         return json.loads(text) if text else {}
     except (TypeError, ValueError):
         return {}
-
-
-def _table_exists(conn, name: str) -> bool:
-    return conn.execute("SELECT 1 FROM sqlite_temp_master WHERE type = 'view' AND name = ? UNION ALL "
-                        "SELECT 1 FROM sqlite_master WHERE name = ?", (name, name)).fetchone() is not None
 
 
 # ---------------------------------------------------------------------------
@@ -307,10 +303,15 @@ def mut_count_payload(conn, header: Mapping[str, Any]) -> Dict[str, Any]:
     for valtype, by_site in values.items():
         reactivity[valtype] = [by_site.get(site, (None, None))[0] for site in sites]
     reactivity["depth"] = [values[depth_from].get(site, (None, None))[1] for site in sites] if depth_from else []
-    metrics: List[Dict[str, Any]] = []
-    if _table_exists(conn, "mut_count_metrics"):
-        metrics = [dict(row) for row in conn.execute(
-            "SELECT name, value, units FROM temp.mut_count_metrics WHERE result_id = ? ORDER BY name", (result_id,))]
+    from nerd.store.dictionary import MUT_COUNT_METRICS
+
+    order = {name: index for index, name in enumerate(MUT_COUNT_METRICS)}
+    metrics = sorted(
+        ({"name": str(row["name"]), "value": row["value"], "units": row["units"],
+          "description": MUT_COUNT_METRICS.get(str(row["name"]), (None, None))[1]}
+         for row in conn.execute("SELECT name, value, units FROM temp.mut_count_metrics WHERE result_id = ?",
+                                 (result_id,))),
+        key=lambda m: (order.get(m["name"], len(order)), m["name"]))
     return {"reactivity": reactivity, "valtypes": sorted(values), "metrics": metrics,
             "qc": qc_block(conn, result_id, header["status"])}
 
