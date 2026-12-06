@@ -32,6 +32,8 @@ skipped).
 from __future__ import annotations
 
 import json
+import logging
+import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +45,7 @@ STEPS = ("mut_count", "timecourse", "tempgrad", "nmr_kinetic_fit")
 ENDED = ("completed", "completed_with_warnings", "partial_success", "failed", "failed_qc", "cancelled", "cached")
 #: Result statuses that are a made result (``failed`` and the in-progress ones are not).
 MADE = ("completed", "completed_with_warnings", "failed_qc")
+_log = logging.getLogger("nerd.web.live")
 #: Subject kinds, in words, for a task's scope.
 _PLURAL = {"sample": "samples", "reaction_group": "reaction groups", "nmr_reaction": "NMR reactions",
            "derived_sample": "derived samples"}
@@ -411,6 +414,10 @@ def add_watcher(watcher: Watcher) -> Watcher:
     return watcher
 
 
+#: A results file's name: a NetID and .sqlite (a sync copy's name has spaces or brackets).
+_RESULTS_NAME = re.compile(r"[A-Za-z0-9_.-]+\.sqlite")
+
+
 def _signature(path: Path) -> Optional[Tuple[int, int]]:
     try:
         stat = path.stat()
@@ -441,8 +448,9 @@ class Tracker:
         found = [StoreRef(inputs_path(self.root), "inputs", self.experiment)]
         folder = results_dir(self.root)
         if folder.is_dir():
-            # Sync copies ("ekc (conflicted copy).sqlite") are read too: a watcher reads, never trusts, a name.
-            found += [StoreRef(path, "results", self.experiment) for path in sorted(folder.glob("*.sqlite"))]
+            # <netid>.sqlite only: the read layer skips sync copies ("ekc (conflicted copy).sqlite") too.
+            found += [StoreRef(path, "results", self.experiment) for path in sorted(folder.glob("*.sqlite"))
+                      if _RESULTS_NAME.fullmatch(path.name)]
         return found
 
     def _read(self, store: StoreRef) -> Optional[List[Dict[str, Any]]]:
@@ -459,8 +467,10 @@ class Tracker:
                 except sqlite3.Error as exc:
                     if _no_table(exc):
                         continue
+                    _log.debug("Reading %s again later: %s", store.path, exc)
                     return None
-        except Exception:
+        except Exception as exc:  # a watcher's bug must not end the stream
+            _log.warning("Event stream: cannot read %s: %s", store.path, exc, exc_info=True)
             return None
         finally:
             conn.close()

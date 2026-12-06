@@ -202,13 +202,15 @@ def experiments(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any
 
 
 def experiment_header(root: Path, *, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """The header of one experiment: Home's item plus ``default_executor`` and ``executors``.
+    """The header of one experiment: Home's item plus ``default_executor``, ``executors`` (the
+    experiment's and the lab's) and ``output_dir``.
 
     Raises the experiment's own error (a missing inputs store, a 0.2
     project) instead of returning ``loaded: False``.
     """
     from nerd.project import load_project
     from nerd.read import open_project_reader
+    from nerd.settings.services import known_executors
 
     project = load_project(Path(root))
     conn = open_project_reader(project.root)
@@ -217,12 +219,13 @@ def experiment_header(root: Path, *, environ: Optional[Mapping[str, str]] = None
     finally:
         conn.close()
     me_id = _me_id(environ)
+    executors = list(known_executors(project, environ=environ))
     owner = person(project.owner)["id"] if project.owner else None
     return dict(activity, **{
         "id": project.project_uuid, "name": project.name, "title": None, "kind": _kind(activity["counts"]),
         "owner": owner, "role": "owner" if owner == me_id else "collaborator", "path": str(project.root),
         "loaded": True, "problem": None, "default_executor": project.default_executor,
-        "executors": sorted(project.executors), "output_dir": str(project.output_dir),
+        "executors": executors, "output_dir": str(project.output_dir),
         "last_activity": activity["last_activity"],
     })
 

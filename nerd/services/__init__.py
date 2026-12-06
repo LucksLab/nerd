@@ -23,6 +23,15 @@ Modules:
 * :mod:`~nerd.services.tasks`: list, show, follow and manage your tasks;
 * :mod:`~nerd.services.status`: the status matrix and the store files.
 
+For the web API (imported on use, not here):
+
+* :mod:`~nerd.services.who`: you, your experiments, an experiment's header
+  and inputs, a step's form, the quick executor check;
+* :mod:`~nerd.services.launch`: a run's dry run, or a run started in a
+  thread that answers with its task ID;
+* :mod:`~nerd.services.live`: everyone's tasks, their logs, a result's run
+  log and the event stream's tracker (all read-only).
+
 The lab and its registry are :mod:`nerd.settings.services`'; they are
 re-exported here too.
 """

@@ -73,6 +73,16 @@ def test_a_results_file_that_arrives_later_is_news(experiment, tmp_path):
     assert owners == {"ppl_smf"} and messages[-1] == {"type": "tree"}
 
 
+def test_a_sync_copy_is_not_news(experiment):
+    import shutil
+
+    tracker = live.Tracker(experiment.root, EXP)
+    tracker.poll()
+    results = experiment.root / ".nerd" / "results"
+    shutil.copy(results / "smf.sqlite", results / "smf (conflicted copy 2026-12-06).sqlite")
+    assert tracker.poll() == []
+
+
 def test_watchers_added_later_and_tables_a_file_lacks(experiment, monkeypatch):
     seen = []
 
