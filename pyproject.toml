@@ -18,6 +18,7 @@ dependencies = [
     "lmfit>=1.2",         # Fitting models
     "pyyaml>=6.0",        # YAML config parsing
     "pydantic>=2,<3",     # Workflow and engine specs (nerd.specs)
+    "questionary>=2.0",   # Terminal questions (nerd setup, executor add, defaults edit)
 ]
 
 [project.scripts]
