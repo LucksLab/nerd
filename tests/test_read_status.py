@@ -118,5 +118,6 @@ def test_the_matrix_renders(matrix):
     console = Console(record=True, width=160)
     render_status(matrix, console=console)
     text = console.export_text()
-    assert "Reaction groups" in text and "NMR reactions" in text and "25_4" in text and "✓C" in text
+    assert "Reaction groups" in text and "NMR reactions" in text and "25_4" in text and "●C" in text
+    assert "✓ 7/7" in text  # counts that passed QC are accepted (S2)
     assert "dms_schwalbe_37C_rep1" in text

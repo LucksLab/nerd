@@ -67,7 +67,9 @@ class StepRequest:
     (``run.label=retry``); a leading ``<step>.`` is allowed. Values are read
     as YAML scalars or lists (``true``, ``4``, ``[a, b]``); underscores keep
     a value a string (``70_3``). ``uses`` are ``SUBJECT=res_...`` strings.
-    ``executor`` is the executor profile a submission uses.
+    ``executor`` is the executor profile a submission uses. ``values`` are
+    step-block keys given as Python values, for callers that build a config
+    rather than parse one (the review's refit); they apply after ``sets``.
     """
 
     step: str
@@ -81,6 +83,7 @@ class StepRequest:
     force: bool = False
     executor: Optional[str] = None
     cwd: Optional[PathLike] = None
+    values: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -226,6 +229,7 @@ def overrides(request: StepRequest, step: str) -> Dict[str, Dict[str, Any]]:
     for text in request.sets:
         block, parts, value = parse_set(text, step)
         _assign(blocks[block], parts, value, text)
+    blocks[step] = _merge(blocks[step], dict(request.values or {}))
     fields = specs.OPTION_MODELS[step].model_fields
     values = {
         "missing": True if request.missing else None,

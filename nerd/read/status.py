@@ -17,6 +17,11 @@ is running, ``partial`` when some are done, ``failed`` when some failed,
 timecourse needs a group that varies time; a tempgrad series a group that
 varies time or temperature).
 
+Each cell also carries its review ``progress`` (S7, :mod:`nerd.read.progress`):
+accepted, ran, running, excluded, none, partial or na, with counts. The
+table that :func:`render_status` prints shows progress; ``state`` keeps its
+0.3.0 meaning in the JSON. The web API's tree reads the same cells.
+
 :func:`status_matrix` returns plain data (``to_dict()`` is JSON-ready);
 :func:`render_status` prints it with rich. Nothing here touches the CLI.
 """
@@ -29,6 +34,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from nerd.read import progress as P
 from nerd.read import views
 from nerd.read.select import Selection, as_selection, select_rows
 
@@ -40,13 +46,7 @@ DONE, PARTIAL, RUNNING, FAILED, NOT_RUN, NOT_APPLICABLE = "done", "partial", "ru
 SYMBOLS = {DONE: "✓", PARTIAL: "◐", RUNNING: "…", FAILED: "✗", NOT_RUN: "·", NOT_APPLICABLE: "–"}
 WARNED = "⚠"
 LEGEND = {
-    "✓": "done: every subject has a usable result",
-    "⚠": "done, with warnings (completed_with_warnings or a QC warn)",
-    "◐": "partial: some subjects done",
-    "…": "running: a result is pending or running",
-    "✗": "failed (or failed QC), none usable",
-    "·": "not run",
-    "–": "does not apply to this row",
+    **P.LEGEND,
     "C/G/F": "timecourse round reached: constrained, global, free",
     "*": "stale: the counts a timecourse used are no longer each sample's most recent",
 }
@@ -72,6 +72,9 @@ class Cell:
     warnings: bool = False
     latest: Optional[Dict[str, Any]] = None
     extra: Dict[str, Any] = field(default_factory=dict)
+    #: Review progress of the cell (S7) and of each of its subjects.
+    progress: P.Progress = field(default_factory=P.not_applicable)
+    subjects: Dict[str, P.Progress] = field(default_factory=dict)
 
     @property
     def n_not_run(self) -> int:
@@ -86,13 +89,20 @@ class Cell:
         letter = self.extra.get("round_letter") or ""
         return base + letter + ("*" if self.extra.get("stale") else "")
 
+    @property
+    def progress_symbol(self) -> str:
+        """The table's mark: the progress symbol, the round letter, and ``*`` when stale."""
+        letter = self.extra.get("round_letter") or ""
+        return self.progress.symbol + letter + ("*" if self.extra.get("stale") else "")
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "step": self.step, "state": self.state, "symbol": self.symbol, "n_subjects": self.n_subjects,
             "n_done": self.n_done, "n_running": self.n_running, "n_failed": self.n_failed,
             "n_not_run": self.n_not_run, "n_results": self.n_results, "owners": list(self.owners),
             "latest_owners": list(self.latest_owners), "versions": dict(self.versions), "qc": self.qc,
-            "warnings": self.warnings, "latest": dict(self.latest) if self.latest else None, **self.extra,
+            "warnings": self.warnings, "latest": dict(self.latest) if self.latest else None,
+            "progress": self.progress.to_dict(), **self.extra,
         }
 
 
@@ -156,7 +166,7 @@ def _results(conn: sqlite3.Connection, selection: Selection) -> _Results:
     every: Dict[Tuple[str, str], List[Dict[str, Any]]] = defaultdict(list)
     for row in conn.execute(
             "SELECT v.result_id, v.step, v.subject_kind, v.subject_id, v.owner, v.version, v.status, v.created_at, "
-            "v.qc_warn, v.qc_fail, v.source FROM temp.v_results v JOIN (%s) s ON s.result_id = v.result_id "
+            "v.qc_warn, v.qc_fail, v.pick, v.source FROM temp.v_results v JOIN (%s) s ON s.result_id = v.result_id "
             "AND s.source = v.source ORDER BY v.created_at, v.result_id" % wide_sql, wide_params):
         every[(row["step"], row["subject_id"])].append(dict(row))
     chosen: Dict[Tuple[str, str], Dict[str, Any]] = {}
@@ -178,13 +188,19 @@ def _subject_state(every: Sequence[Dict[str, Any]], chosen: Optional[Dict[str, A
     return NOT_RUN
 
 
-def _cell(step: str, subjects: Iterable[str], results: _Results) -> Cell:
+def _cell(step: str, subjects: Iterable[str], results: _Results, excluded: Iterable[str] = ()) -> Cell:
+    """``excluded``: subjects (samples) the group's chosen timecourse fit leaves out."""
     subjects = list(dict.fromkeys(subjects))
     cell = Cell(step=step, state=NOT_RUN, n_subjects=len(subjects))
     everyone: List[Dict[str, Any]] = []
     chosen: List[Dict[str, Any]] = []
+    left_out = set(excluded)
     for subject in subjects:
         every, picked = results.subject(step, subject)
+        progress = P.subject_progress(step, every, picked)
+        if subject in left_out and progress.state != P.RUNNING:
+            progress = P.excluded()
+        cell.subjects[subject] = progress
         state = _subject_state(every, picked)
         cell.n_done += state == DONE
         cell.n_running += state == RUNNING
@@ -211,11 +227,39 @@ def _cell(step: str, subjects: Iterable[str], results: _Results) -> Cell:
         cell.warnings = any(r["status"] == "completed_with_warnings" for r in chosen)
         newest = max(chosen, key=lambda r: (r["created_at"], r["result_id"]))
         cell.latest = {k: newest[k] for k in ("result_id", "owner", "version", "status", "created_at")}
+    cell.progress = P.aggregate(list(cell.subjects.values()))
+    if len(subjects) == 1:
+        # One subject (a group's timecourse, a reaction's fit): the cell is that subject.
+        only = cell.subjects[subjects[0]]
+        cell.progress = P.Progress(**{**only.__dict__, "counts": cell.progress.counts})
     return cell
 
 
 def _not_applicable(step: str) -> Cell:
     return Cell(step=step, state=NOT_APPLICABLE)
+
+
+def _excluded_samples(conn: sqlite3.Connection, result_ids: Sequence[str]) -> Dict[str, Set[str]]:
+    """Per timecourse result: the samples it leaves out (uses with role ``excluded``)."""
+    out: Dict[str, Set[str]] = defaultdict(set)
+    if not result_ids:
+        return out
+    names = ["r%d" % i for i in range(len(result_ids))]
+    for row in conn.execute(
+            "SELECT result_id, used_id FROM temp.result_uses WHERE role = 'excluded' AND result_id IN (%s)"
+            % ", ".join(":" + n for n in names), dict(zip(names, result_ids))):
+        out[str(row[0])].add(str(row[1]))
+    return out
+
+
+def _staged_counts(conn: sqlite3.Connection, owner: Optional[str]) -> Dict[str, int]:
+    """Staged drops per reaction group (everyone's, or one owner's)."""
+    sql = "SELECT group_id, COUNT(*) FROM temp.staged_exclusions"
+    params: List[Any] = []
+    if owner:
+        sql += " WHERE owner = ?"
+        params.append(owner)
+    return {str(row[0]): int(row[1]) for row in conn.execute(sql + " GROUP BY group_id", params)}
 
 
 def _rounds(conn: sqlite3.Connection, result_ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
@@ -315,11 +359,15 @@ def status_matrix(
     timecourse_ids = [r["result_id"] for (step, _), r in results.chosen.items() if step == "timecourse"]
     rounds = _rounds(conn, timecourse_ids)
     stale = _stale(conn, timecourse_ids)
+    left_out = _excluded_samples(conn, timecourse_ids)
+    staged = _staged_counts(conn, chosen.owner)
 
     rows: List[StatusRow] = []
     for g in group_rows:
         gid = g["rg_id"]
-        cells = {"mut_count": _cell("mut_count", members.get(gid, []), results)}
+        fitted = results.chosen.get(("timecourse", gid)) if g["varies"] == "time" else None
+        excluded = left_out.get(fitted["result_id"], set()) if fitted else set()
+        cells = {"mut_count": _cell("mut_count", members.get(gid, []), results, excluded)}
         if not members.get(gid):
             cells["mut_count"] = _not_applicable("mut_count")
         if g["varies"] == "time":
@@ -328,6 +376,7 @@ def status_matrix(
             if latest is not None:
                 cell.extra.update(rounds.get(latest["result_id"], {}))
                 cell.extra["stale"] = latest["result_id"] in stale
+            cell.extra["n_staged"] = staged.get(gid, 0)
             cells["timecourse"] = cell
         else:
             cells["timecourse"] = _not_applicable("timecourse")
@@ -364,6 +413,19 @@ def status_matrix(
     return StatusMatrix(groups=rows, nmr=nmr_rows, selection=chosen, owners=owners)
 
 
+def chosen_results(conn: sqlite3.Connection, selection: Optional[Selection] = None,
+                   **filters: Any) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """(step, subject_id) -> the result header the selection reads for that subject (the matrix's choice)."""
+    return dict(_results(conn, as_selection(selection, **filters)).chosen)
+
+
+def progress_for(conn: sqlite3.Connection, step: str, subject_ids: Iterable[str],
+                 selection: Optional[Selection] = None, **filters: Any) -> Dict[str, P.Progress]:
+    """Each subject's progress for one step, under the same selection rules as :func:`status_matrix`."""
+    results = _results(conn, as_selection(selection, **filters))
+    return {subject: P.subject_progress(step, *results.subject(step, subject)) for subject in subject_ids}
+
+
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
@@ -394,11 +456,13 @@ def status_tables(matrix: StatusMatrix) -> List[Any]:
         groups.add_column(name, no_wrap=True)
     for row in matrix.groups:
         mc = row.cells["mut_count"]
-        counts = "%s %d/%d" % (mc.symbol, mc.n_done, mc.n_subjects) if mc.state != NOT_APPLICABLE else mc.symbol
+        tally = mc.progress.counts or {}
+        counts = ("%s %d/%d" % (mc.progress_symbol, tally.get(P.ACCEPTED, 0), tally.get("total", 0) - tally.get(
+            P.EXCLUDED, 0)) if mc.state != NOT_APPLICABLE else mc.progress_symbol)
         newest = max((c for c in row.cells.values() if c.latest), default=None,
                      key=lambda c: (c.latest["created_at"], c.latest["result_id"]))
         groups.add_row(row.label, str(row.info.get("varies") or ""), _fmt(row.info.get("temperature_c")), counts,
-                       row.cells["timecourse"].symbol, row.cells["tempgrad"].symbol,
+                       row.cells["timecourse"].progress_symbol, row.cells["tempgrad"].progress_symbol,
                        _who(newest) if newest else "")
     out.append(groups if matrix.groups else Text("Reaction groups: none in this experiment."))
     if matrix.nmr:
@@ -408,8 +472,8 @@ def status_tables(matrix: StatusMatrix) -> List[Any]:
         for row in matrix.nmr:
             fit = row.cells["nmr_kinetic_fit"]
             nmr.add_row(row.label, str(row.info.get("reaction_type") or ""), _fmt(row.info.get("temperature_c")),
-                        fit.symbol, _fmt(fit.extra.get("k_value")), str(fit.extra.get("k_units") or ""),
-                        _fmt(fit.extra.get("r2")), row.cells["tempgrad"].symbol, _who(fit))
+                        fit.progress_symbol, _fmt(fit.extra.get("k_value")), str(fit.extra.get("k_units") or ""),
+                        _fmt(fit.extra.get("r2")), row.cells["tempgrad"].progress_symbol, _who(fit))
         out.append(nmr)
     out.append(Text("  ".join("%s %s" % (k, v.split(":")[0]) for k, v in LEGEND.items()), style="dim"))
     return out
@@ -424,6 +488,7 @@ def render_status(matrix: StatusMatrix, console: Any = None) -> None:
         console.print(renderable)
 
 
-__all__ = ["Cell", "StatusRow", "StatusMatrix", "status_matrix", "status_tables", "render_status", "SYMBOLS",
+__all__ = ["Cell", "StatusRow", "StatusMatrix", "status_matrix", "progress_for", "chosen_results", "status_tables",
+           "render_status", "SYMBOLS",
            "LEGEND", "GROUP_STEPS", "NMR_STEPS", "DONE", "PARTIAL", "RUNNING", "FAILED", "NOT_RUN",
            "NOT_APPLICABLE", "STATUS_SCHEMA_VERSION"]
