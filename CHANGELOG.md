@@ -374,6 +374,58 @@ nerd now reads settings from three levels. See
   See [the mut_count guide](docs/guides/probe-mutcount.md#mut_count_metrics).
 - `run_step`, `submit_step` and the task service take `task_id=` to name a
   new task.
+- **The review loop** as services (`nerd.services.review`,
+  `nerd.services.progress`, `nerd.services.payloads`) and web API routes
+  ([ui-handoff-v7.md §4](docs/design/ui-handoff-v7.md)):
+  `GET /experiments/{e}/tree`, `/results`, `/accepted`, `/staged`,
+  `/history`; `GET /results/{id}`, `/results/{id}/residuals`,
+  `/results/{id}/kdeg-context`; `POST /results/{id}/accept|unaccept|reject`;
+  `POST /experiments/{e}/staged`, `DELETE /staged/{id}`; and
+  `POST /experiments/{e}/groups/{g}/refit`. The event stream adds `event`
+  and `staged` messages.
+- **Accept, unaccept and reject** set a result's pick, as `nerd results pick`
+  and `reject` do, and record a history event. Accepted is computed, never
+  stored: a result is accepted when it is the *current version* of its
+  lineage (the highest usable version that is not rejected) and its owner
+  picked it. A mut_count result that completed with no QC warning counts as
+  accepted without a pick. A newer version needs a new verdict; accepting
+  an older one is refused, and rejecting the newest makes the one before it
+  current again. Only the owner gives a verdict.
+- Two new results tables. **`staged_exclusions`**: the samples (time points)
+  and points (sample, site, valtype) a person staged to leave out of a
+  group's next fit. A refit turns them into the new version's `exclude` and
+  `outliers`, and deletes them once its result is usable.
+  **`events`**: the review history (accept, unaccept, reject, stage_drop,
+  unstage_drop, refit), append-only: triggers refuse UPDATE and DELETE. The
+  history also lists every task, read from the task rows. A store made by
+  an earlier 0.3 build gets both tables on its next write, and reads as
+  having none of their rows until then.
+- **Refit** (`POST /experiments/{e}/groups/{g}/refit`) starts timecourse on
+  the group from your current version, with your staged drops and,
+  optionally, a k_deg reference, as `POST /run` starts a run. The new result
+  says what changed: the drops, median R² before and after, and the sites
+  whose k_obs moved more than 1.5×.
+- timecourse **`kdeg_seed: RESULT_ID`** seeds the global fit's k_deg from a
+  timecourse result (its global k_deg), an `nmr_kinetic_fit` result (its
+  degradation rate) or a tempgrad Arrhenius fit (`RES_ID[:TARGET]`, at the
+  group's temperature), of the same experiment. It is recorded as a
+  `kdeg_seed` use; it and `engine_options.initialize_kdeg_arrhenius` cannot
+  both be set. timecourse **`notes:`** is a mapping stored with the
+  result's settings and left out of its settings hash, so notes alone never
+  make a new version.
+- The global rounds record **`chi2_red`** (the global fit's SSE per degree
+  of freedom over the free round's, on the same sites: about 1 when one
+  shared k_deg fits as well as one per site) and **`n_sites_total`** (the
+  sites the group selected) beside `n_sites`.
+- **Review QC checks with packaged thresholds** (D4):
+  `timecourse.residual_outlier_sd` (3.0), `kdeg_ci95_rel` (0.3),
+  `global_sites_fraction` (0.5), `global_chi2_red` (1.5) and
+  `kdeg_reference_fold` (2.0), warn levels. No run observes them, so they
+  never change a result's status; the review shows them with where each
+  threshold came from (experiment, lab or nerd's default). `nerd lab init`
+  writes them into the new lab's `[qc]`, commented. `residual_outlier_sd`
+  is a placeholder until the lab sets its own. See
+  [docs/cli/qc.md](docs/cli/qc.md#review-thresholds).
 
 ### Changed
 
@@ -406,6 +458,16 @@ nerd now reads settings from three levels. See
   against the engine's options even when it names no engine (the workflow's
   default engine is assumed), so an unknown `params` key is now an error when
   the experiment loads.
+- **`nerd status`** marks each cell with its review progress, the states the
+  web UI's sidebar shows: `✓` accepted, `●` ran (waiting for a verdict),
+  `⚠` ran with warnings, `◐` partial, `…` running, `✗` failed, `·` not run,
+  `⊘` excluded from the group's fit, `–` does not apply. A mut_count cell
+  counts accepted samples (`✓ 7/7`). `--json` keeps each cell's `state` and
+  adds `progress` (and a timecourse cell's `n_staged`). See
+  [docs/cli/db-and-query.md](docs/cli/db-and-query.md).
+- A QC check with no threshold in the experiment, lab or flags now falls
+  back to nerd's packaged default, where it has one (only the review checks
+  do); `nerd config where qc.WORKFLOW.CHECK.warn` names the source `default`.
 
 ## 0.2.0 (2026-11-15)
 

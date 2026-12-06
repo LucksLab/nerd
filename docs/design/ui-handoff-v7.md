@@ -122,7 +122,7 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 ### The tree and progress (S7)
 | Method and path | Returns |
 |---|---|
-| `GET /experiments/{e}/tree` | groups, each with its reactions and their sequencing samples, or the NMR reactions. Each node carries `progress: {step: {state, n_accepted, n_ran, n_total, running, note}}`. |
+| `GET /experiments/{e}/tree?owner=` | `{experiment, kind, owner, group_steps, nmr_steps, groups, nmr_reactions, states, legend}`: groups, each with its reactions and their sequencing samples, or the NMR reactions. Each node carries `progress: {step: {state, n_accepted, n_ran, n_total, running, note}}`, plus `n_excluded`, `n_failed`, `fresh`, `n_staged` (drops staged for the group's next refit), `round` (timecourse: the round its fits reached), `symbol`, and for one subject its `result_id`, `version`, `owner` and `accepted_via`. `state` is `none`, `ran`, `accepted`, `running`, `excluded` (the group's chosen fit left the sample out), `na`, or `partial` for a node over several subjects of which some, not all, are accepted or ran. `nerd status` shows the same states. `owner=` counts one person's results. |
 
 ### Inputs
 | Method and path | Returns |
@@ -132,25 +132,25 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 ### Results
 | Method and path | Returns |
 |---|---|
-| `GET /experiments/{e}/results?step=&subject=&owner=&latest=` | a list as in `results.json`, without `payload`, plus `accepted`, `is_latest` and `fresh` (a newer version is waiting for a verdict) |
-| `GET /results/{id}` | the full result and `payload`, by step (below) |
+| `GET /experiments/{e}/results?step=&subject=&owner=&latest=` | `{experiment, results}`: a list as in `results.json`, without `payload`, plus `accepted`, `accepted_via` (`pick`, or `qc` for a mut_count that completed with no QC warning), `is_latest` (the current version: the highest usable version not rejected), `fresh` (the current version, waiting for a verdict), `current_version`, `latest_version` and `person`. `latest=false` lists every version; `subject` is an ID or a label. |
+| `GET /results/{id}` | the full result and `payload`, by step (below), and `changes` (a refit's, below; else null) |
 | `GET /results/{id}/log` | the raw run log, as text (S6): ShapeMapper's log for mut_count, else the task's logs. 404 when the run directory is not in this folder. |
-| `POST /results/{id}/accept`, `/unaccept`, `/reject` | the updated result (S1). Refused for someone else's result. |
+| `POST /results/{id}/accept`, `/unaccept`, `/reject` | the updated result (S1), with `changed` (false when it already had that verdict). Refused for someone else's result (403). Accepting a version that is not the current one, or a result still pending or running, is 409; a failed result is 400. Rejecting the current version makes the one before it current again. Each verdict records a history event. |
 
 `payload` for each step:
-- **mut_count:** `reactivity` per valtype and site (fmod, depth); `metrics` (S6); `qc`.
-- **timecourse:** the rounds, and for each round the per-site params (kobs, kobs_err, model, r2); `best_round`; `kdeg` (S5): `{value_per_s, se_per_s, half_life_s, ci95, n_sites, n_sites_total, chi2_red, nmr_ratio, flags[]}`.
+- **mut_count:** `reactivity` per valtype and site (`site[]`, `base`, one list per valtype, `depth[]`); `metrics` (S6): `[{name, value, units, description}]` in the S6 order, only what the tool reported; `qc`.
+- **timecourse:** `temperature_c`; `sites` (each site's best fit); the `rounds`, and for each round its status, note, metrics and the per-site params (kobs, kobs_err, model, r2); `best_round`; `kdeg` (S5): `{round, value_per_s, se_per_s, half_life_s, ci95, ci95_rel, n_sites, n_sites_total, chi2_red, nmr_ratio, reference, checks[], flags[]}`. `checks` are the review checks (`kdeg_ci95_rel`, `global_sites_fraction`, `global_chi2_red`, `kdeg_reference_fold`), each `{name, value, warn, fail, level, source, comparator, placeholder}` (D4); `reference` is the seed's `{result_id, step, kdeg_per_s, ratio, nmr}` when the fit was seeded.
 - **tempgrad** and **nmr_kinetic_fit:** as in the fixtures.
 
 ### Review loop (S3, S4, S5)
 | Method and path | Returns |
 |---|---|
-| `GET /results/{id}/residuals` | `{times[], sites[], cells: [[resid_sd \| null]], samples[], suggested: [{sample_id, site, valtype}]}` |
-| `GET /results/{id}/kdeg-context` | `{groups: [{group_id, temperature_c, kdeg_per_s, se}], nmr: [{temperature_c, k_per_s, se}], nmr_fit: {ea_kcal_per_mol, ln_a}, free_round_kdeg: [..]}` |
-| `GET /experiments/{e}/staged?group=` | staged exclusions, mine |
-| `POST /experiments/{e}/staged` | `{group_id?, kind, sample_id, site?, valtype?, reason}`. Without `group_id`, it stages the sample in every group that holds it. |
-| `DELETE /staged/{id}` | — |
-| `POST /experiments/{e}/groups/{g}/refit` | runs timecourse with the staged exclusions, then returns `{task_id}`. When the task finishes, the result has a `changes` block: what was dropped, median R² before and after, and the number of sites whose k_obs moved more than 1.5×. |
+| `GET /results/{id}/residuals?valtype=` | `{result_id, group_id, valtype, valtypes, times[], sites: [{site, base, round}], cells: [[resid_sd \| null]], observed, fitted, residual_sd, samples: [{sample_id, sample_name, time_s, treated, excluded}], left_out, threshold: {warn, fail, source, placeholder}, suggested: [{sample_id, sample_name, site, base, valtype, resid_sd}]}`. Rows are samples (time points), columns sites; `suggested` are the cells past the `residual_outlier_sd` warn level (D4). A timecourse result only (400 otherwise). |
+| `GET /results/{id}/kdeg-context` | `{result_id, group_id, temperature_c, kdeg, groups: [{group_id, label, temperature_c, kdeg_per_s, se, result_id, this_group}], nmr: [{temperature_c, k_per_s, se, result_id}], nmr_fit: {result_id, target_label, ea_kcal_per_mol, ln_a} \| null, free_round_kdeg: [{site, valtype, kdeg_per_s, r2}], candidates, chosen}`. `kdeg` is the payload's. `candidates` (D5) are `[{kind: timecourse \| nmr \| nmr_arrhenius \| saved, seed, result_id, label, kdeg_per_s, se_per_s, temperature_c, probe_id, buffer_id, probe_concentration_m, match: {same_probe, same_buffer, probe_concentration_diff_m, temperature_diff_c}, ratio, chosen}]`, from this experiment, best match first; nerd never picks one. `seed` is the refit's `kdeg_seed` value; `chosen` is the result this version was seeded from. `saved` waits for A6. |
+| `GET /experiments/{e}/staged?group=` | `{experiment, staged}`: my staged exclusions, each `{id, owner, person, group_id, group_label, kind, sample_id, sample_name, site, valtype, reason, created_at, task_id, task_state}`. `task_id` is the refit using the drop (null while it waits). |
+| `POST /experiments/{e}/staged` | `{group_id?, kind, sample_id, site?, valtype?, reason}`. Without `group_id`, it stages the sample in every time group that holds it (a point: in its one time group). Returns `{staged: [row]}`, each row with `created` (false when the same drop was already staged). |
+| `DELETE /staged/{id}` | the removed row. 403 for someone else's drop, 409 while a refit uses it. |
+| `POST /experiments/{e}/groups/{g}/refit` | `{result_id?, kdeg_seed?}` (optional; default: your current version, no seed). Starts timecourse with the staged exclusions as `POST /run` does, and returns `{task_id, state, step, executor, remote, command, group_id, group_label, refit_of, staged[], kdeg_seed, person}` as soon as the task is recorded. When the task finishes with a usable result, the drops it used are deleted and a `refit` event is recorded; otherwise they wait for the next refit. The result has a `changes` block: `{refit_of, dropped[], kdeg_seed, median_r2_before, median_r2_after, n_sites_moved, moved[]}`, `n_sites_moved` counting the sites whose k_obs moved more than 1.5×. Nothing staged and no seed is 400; a second refit of the group while one runs is 409. |
 
 ### Running steps
 | Method and path | Returns |
@@ -158,13 +158,13 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 | `GET /specs/{step}?experiment=` | the step's JSON Schema, as `nerd describe --json` gives it (`schema`), and the form: `properties: {key: {type, x-kind, description, default, x-nerd-default, x-source, x-origin, x-unit, enum, x-optional}}`, one per dotted key. `default` is what a run gets; `x-source` is `nerd`, `lab` or `experiment` (with `?experiment=`, that experiment's defaults count). |
 | `POST /experiments/{e}/run` | `{step, subjects[], set{}, uses{}, exclude[], outliers[], executor, force, dry_run, missing}`. `subjects` are `grp_` IDs (or labels), `smp_` IDs and `nmr_` IDs. With `dry_run`, it returns `{selection, commands, makes}`, plus `units`, `skipped`, `notes`, `executor`, `remote`, `label`, `command` (the equivalent `nerd run` line), `config` and `sources`. Without it, it returns `{task_id, step, executor, remote, state, command}` as soon as the task is recorded, while the run goes on in the server; an error before that (a bad key, nothing selected, another writer) is a 400 or 409. It mirrors `nerd run STEP` (`--detach --profile NAME` for a remote executor, which the server then follows until it ends). |
 | `GET /experiments/{e}/tasks?owner=&state=&step=&limit=`, `GET /tasks/{id}?refresh=`, `GET /tasks/{id}/logs?tail=` | tasks, as in `tasks.json` (`{experiment, tasks}`), everyone's, newest first; each task adds `experiment`, `subjects[]` (the subject IDs it runs on), `results[]` (the results it made), `progress` (0–1), `label`, `ended_at` and `units` (a batch's work units). `state` is nerd's task state (pending, submitted, running, awaiting_collection, collecting, completed, completed_with_warnings, partial_success, failed, failed_qc, cancelled). `GET /tasks/{id}` adds `unit_tasks`, `transitions`, `artifacts`, `run_dir`, `output_dir` and `refreshed`; `refresh=true` asks the executor first (your own task only). Logs are text. |
-| `GET /experiments/{e}/events?poll=&heartbeat=` (Server-Sent Events) | task state changes, new results and new events, so the right panel and the sidebar update live. Each message's `data` is one of `{type: "ready", experiment, at}` (first), `{type: "task", task}`, `{type: "result", result}` (a summary: id, step, subject, owner, version, task, status, qc, pick, message, created_at), `{type: "event", event}`, `{type: "staged"}`, `{type: "tree"}` (progress changed: re-read the tree). The stream only reads the store files; `event` and `staged` come from B3b's watchers (`nerd.services.live.add_watcher`). |
+| `GET /experiments/{e}/events?poll=&heartbeat=` (Server-Sent Events) | task state changes, new results and new events, so the right panel and the sidebar update live. Each message's `data` is one of `{type: "ready", experiment, at}` (first), `{type: "task", task}`, `{type: "result", result}` (a summary: id, step, subject, owner, version, task, status, qc, pick, message, created_at), `{type: "event", event}` (a history event, as `GET /history` gives it, without `subject_label`), `{type: "staged", owner, groups}` (someone's staged drops changed in these groups), `{type: "tree"}` (progress changed: re-read the tree). The stream only reads the store files; `event` and `staged` come from B3b's watchers (`nerd.services.live.add_watcher`). |
 | `POST /executors/{name}/check?experiment=` | `{ok, host, user, message, checked_at}` (S9), plus `executor`, `remote_base_dir`, `entries` (how many names the folder holds) and `hint` |
 
 ### History (S8)
 | Method and path | Returns |
 |---|---|
-| `GET /experiments/{e}/history?before=&limit=` | events from every person, newest first |
+| `GET /experiments/{e}/history?before=&limit=` | `{experiment, events, next_before}`: events from every person, newest first, each `{id, owner, person, at, kind, subject_kind, subject_id, subject_label, result_id, detail, derived}`. `kind` is `accept`, `unaccept`, `reject`, `stage_drop`, `unstage_drop` or `refit` (stored, append-only), or `run`: one per top-level task, derived at read time from the task rows (`derived: true`, its task ID as `id`). `before` is the previous page's `next_before`; `limit` is 1–500 (default 50). |
 
 ### Create (S10; experiment owner only, read-only for others)
 
@@ -202,10 +202,24 @@ The tables above now say these:
 - The event stream's messages are typed; the first is `ready`; `poll` and `heartbeat` tune it.
 - The executor check takes `?experiment=` and adds `executor`, `remote_base_dir`, `entries` and `hint`.
 
+### Changes made while building the API (B3b)
+The tables above now say these:
+- The tree takes `?owner=`; its wrapper and the extra progress fields are spelled out, and `partial` joins the states.
+- The results list is `{experiment, results}` and adds `accepted_via`, `current_version`, `latest_version` and `person`; `GET /results/{id}` adds `changes`.
+- A verdict returns `changed`; the 409 and 400 cases are spelled out.
+- The payloads are spelled out: mut_count's `metrics` items, timecourse's `temperature_c`, `sites`, round metrics, and `kdeg`'s `round`, `ci95_rel`, `reference` and `checks`.
+- Residuals add `result_id`, `group_id`, `valtype(s)`, `observed`, `fitted`, `residual_sd`, `left_out` and `threshold`; `samples` and `sites` are objects; `suggested` items add `resid_sd`.
+- k_deg context adds `kdeg`, the `candidates` the person chooses from (D5) and `chosen`; groups and NMR points carry their result IDs; `nmr_fit` is the NMR Arrhenius fit, or null.
+- Staged lists are `{experiment, staged}`; `POST` returns `{staged}`; `DELETE` returns the removed row; a row adds `task_id` and `task_state`.
+- Refit takes `{result_id?, kdeg_seed?}` and answers like `POST /run`, with the drops it uses; the drops are deleted only when its result is usable.
+- The stream's `staged` message carries `owner` and `groups`.
+- History is `{experiment, events, next_before}` and pages with `before`; `run` entries are derived from the task rows.
+- Accepted is `{experiment, results}`.
+
 ### Interpret
 | Method and path | Returns |
 |---|---|
-| `GET /experiments/{e}/accepted?step=` | accepted results, everyone's. Until A6 exists, Interpret reads these (D1). |
+| `GET /experiments/{e}/accepted?step=` | `{experiment, results}`: accepted results, everyone's, as in the results list. Until A6 exists, Interpret reads these (D1). |
 
 ## 5. Decisions
 
