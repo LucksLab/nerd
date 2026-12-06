@@ -6,7 +6,7 @@
 #   KEEP_DEMO=1 scripts/run_demo.sh  # keep the temp copy for inspection
 #
 # Everything happens in one temp folder: the user config (NERD_CONFIG and
-# HOME point there), a lab made with `nerd lab init`, and the demo project,
+# HOME point there), a lab made with `nerd lab init`, and the demo experiment,
 # so the run exercises the lab path and never touches your real home.
 #
 # ShapeMapper is replaced by scripts/demo_stubs/shapemapper, which writes
@@ -34,7 +34,7 @@ $nerd_cmd demo "$work/demo" > /dev/null
 cd "$work/demo"
 export PATH="$repo/scripts/demo_stubs:$PATH"
 
-# Rows in the project's store files: the inputs store and every results file.
+# Rows in the experiment's store files: the inputs store and every results file.
 store_rows() {
   python3 - <<'PY'
 import pathlib, sqlite3
@@ -85,7 +85,7 @@ task create samples 01_create_samples/configs/create_probing_samples.yaml
 # The NMR configs hold an nmr_create: block.
 task create nmr 01_create_samples/configs/create_nmr_deg_samples.yaml
 task create nmr 01_create_samples/configs/create_nmr_add_samples.yaml
-# The joined lab now holds the constructs and buffers the project defined.
+# The joined lab now holds the constructs and buffers the experiment defined.
 test -n "$(ls "$work/lab/registry/constructs")"
 # `nerd run create` was replaced: it exits 2 and names `nerd create samples`.
 set +e
@@ -139,7 +139,7 @@ test "$($nerd_cmd --quiet results show "$latest" --json | python3 -c 'import jso
 # A new reaction group of imported samples: the 120 s point of the 70 and 75 C time courses.
 task create group end120 --varies temperature --samples 017-fourU-WT-70c-a-5-p,030-fourU-WT-75c-a-6-p
 
-# Every run wrote to the demo project's store files and output directory.
+# Every run wrote to the demo experiment's store files and output directory.
 test -f .nerd/inputs.sqlite
 test -f .nerd/results/demo123.sqlite
 test -d outputs/01_create_samples/create

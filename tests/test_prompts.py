@@ -158,7 +158,7 @@ def test_edit_form_returns_only_what_changed():
 
 def test_edit_form_clears_optional_values_and_drops_no_op_edits():
     fields = _fields()
-    fields[2].value, fields[2].source = 8, "project"
+    fields[2].value, fields[2].source = 8, "experiment"
     keys = (ENTER + "y"                       # dms_mode stays true: no change
             + DOWN + DOWN + ENTER + CLEAR + ENTER  # n_proc cleared
             + DOWN + DOWN + ENTER)            # Save

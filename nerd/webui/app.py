@@ -9,11 +9,11 @@ resolution, validation summary) so the frontend never has to stitch
 together partial updates or re-query to find out what changed.
 
 Only the create workspace writes, and only through the create task: the
-edit workspace browses the project's inputs read-only, because correcting
+edit workspace browses the experiment's inputs read-only, because correcting
 inputs in place is not designed for the 0.3 stores yet.
 
-Launch inside a project with ``nerd webui create``, ``edit``, ``view`` or
-``analyze``; each command also accepts ``--project``.
+Launch inside an experiment with ``nerd webui create``, ``edit``, ``view`` or
+``analyze``; each command also accepts ``--experiment``.
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ _mode = "create"
 
 def _require_session() -> Session:
     if not session.connected:
-        raise HTTPException(400, "Connect to a project folder first.")
+        raise HTTPException(400, "Connect to an experiment folder first.")
     return session
 
 
@@ -116,9 +116,9 @@ def _state(save: bool = True) -> Dict[str, Any]:
     return {
         "mode": _mode,
         "connected": session.connected,
-        "project_dir": str(session.project_dir) if session.project_dir else None,
-        "project_id": session.project_config.name if session.project_config else None,
-        "project_file": str(session.project_config.source_path) if session.project_config else None,
+        "experiment_dir": str(session.project_dir) if session.project_dir else None,
+        "experiment_name": session.project_config.name if session.project_config else None,
+        "experiment_file": str(session.project_config.source_path) if session.project_config else None,
         "inputs_store": str(session.inputs_store) if session.inputs_store else None,
         "output_dir": str(session.output_dir) if session.output_dir else None,
         "label": session.label,
@@ -173,16 +173,16 @@ def index() -> FileResponse:
 # ---------------------------------------------------------------- session
 
 class ConnectRequest(BaseModel):
-    project_dir: str
+    experiment_dir: str
     label: str = "sample_import"
 
 
 @app.post("/api/session/connect")
 def connect(req: ConnectRequest) -> Dict[str, Any]:
     try:
-        info = session.connect(req.project_dir, req.label, read_only=_mode != "create")
+        info = session.connect(req.experiment_dir, req.label, read_only=_mode != "create")
     except Exception as exc:
-        raise HTTPException(400, "Could not open project: %s" % exc)
+        raise HTTPException(400, "Could not open the experiment: %s" % exc)
     return {**info, "state": _state(save=False)}
 
 
@@ -195,12 +195,12 @@ def get_state() -> Dict[str, Any]:
 
 @contextmanager
 def _reader() -> Iterator[Any]:
-    """A project reader for one request: it sees results written since the last one."""
+    """An experiment reader for one request: it sees results written since the last one."""
     active = _require_session()
     try:
         conn = open_project_reader(active.project_dir)
     except Exception as exc:
-        raise HTTPException(400, "Could not read the project: %s" % exc) from exc
+        raise HTTPException(400, "Could not read the experiment: %s" % exc) from exc
     try:
         yield conn
     except ValueError as exc:
@@ -528,7 +528,7 @@ def list_entities() -> Dict[str, Any]:
 
 @app.get("/api/database/entities")
 def database_entities() -> Dict[str, Any]:
-    """The project's inputs, for the read-only view and edit workspaces."""
+    """The experiment's inputs, for the read-only view and edit workspaces."""
     with _reader() as conn:
         return {"mode": _mode, **analysis.browse_entities(conn)}
 

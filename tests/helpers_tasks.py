@@ -26,7 +26,7 @@ from nerd.tasks.records import StoreTaskRecords
 from tests.steps_helpers import NMR_DEG, Project, count, time_course
 from tests.tasks_store_helpers import new_project, write_config
 
-PROJECT_UUID = "prj_" + "0" * 31 + "1"
+PROJECT_UUID = "exp_" + "0" * 31 + "1"
 
 
 def nmr_fit_config(**block: Any) -> Dict[str, Any]:

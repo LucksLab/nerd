@@ -14,8 +14,8 @@ check that and fall back to flags otherwise.
 * :func:`quest_branch`: SSH alias, connection test, allocation, module and
   scratch folders, shared by ``nerd setup`` and ``nerd executor add``;
 * :func:`executor_add_wizard`: ``nerd executor add`` in a terminal;
-* :func:`offer_personal_setup`: "This project runs jobs on Quest. Set up
-  your Quest login?" on first use in a labmate's project (not wired into
+* :func:`offer_personal_setup`: "This experiment runs jobs on Quest. Set up
+  your Quest login?" on first use in a labmate's experiment (not wired into
   ``nerd run`` yet);
 * :func:`defaults_form`: ``nerd defaults edit``.
 """
@@ -129,8 +129,8 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
 
     Values already given in ``answers`` (from flags) are not asked again.
     Personal fields go to the user config; shared ones to ``scope`` (asked
-    when both a project and a lab could hold them; the lab only after a
-    yes). ``personal_only`` never writes the project or the lab.
+    when both an experiment and a lab could hold them; the lab only after a
+    yes). ``personal_only`` never writes the experiment or the lab.
     """
     from nerd.settings.executors import _first
     from nerd.settings.remote import make_dirs, preamble_module, singularity_modules
@@ -237,12 +237,12 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
         # Nowhere to define it: keep the personal half, and say how to add the rest.
         plan = plan_executor(name, answers, settings=settings, project=project,
                              personal_only=True)
-        plan.notes = ["No project or lab defines %r yet, so only your own settings were saved. "
-                      "Inside a project, `nerd executor add %s` adds the shared part." % (name, name)]
+        plan.notes = ["No experiment or lab defines %r yet, so only your own settings were saved. "
+                      "Inside an experiment, `nerd executor add %s` adds the shared part." % (name, name)]
     if plan.shared and scope is None and project is not None and settings.lab is not None:
         chosen = p.select("Where should the shared part of %r go?" % name, [
-            p.Choice("This project (.nerd/project.toml)", "project"),
-            p.Choice("The lab (lab.toml, used by everyone in the lab)", "lab")], default="project")
+            p.Choice("This experiment (.nerd/experiment.toml)", "experiment"),
+            p.Choice("The lab (lab.toml, used by everyone in the lab)", "lab")], default="experiment")
         if chosen != plan.scope:
             plan = plan_executor(name, answers, settings=settings, project=project, scope=chosen,
                                  make_default=make_default, personal_only=personal_only)
@@ -290,7 +290,7 @@ def executor_add_wizard(name: str, answers: ExecutorAnswers, *, settings: Settin
         else:
             answers.type = kind
     if make_default is None and project is not None and project.default_executor != name:
-        make_default = p.confirm("Run this project's jobs on %s by default?" % name, default=False)
+        make_default = p.confirm("Run this experiment's jobs on %s by default?" % name, default=False)
     if kind == "ssh_slurm":
         if defined and name in settings.user.executors:
             status = missing_personal_fields(name, settings=settings, ssh_config=ssh_config)
@@ -365,7 +365,7 @@ def _ask_lab(current: Optional[Path], *, environ: Optional[Mapping[str, str]]) -
 
 
 def _quest_executor_name(settings: Settings) -> str:
-    """The executor the Quest question sets up: an ssh_slurm one the lab or project defines, else quest."""
+    """The executor the Quest question sets up: an ssh_slurm one the lab or experiment defines, else quest."""
     candidates = []
     for name in settings.executor_names():
         try:
@@ -380,7 +380,7 @@ def _quest_executor_name(settings: Settings) -> str:
 
 
 def setup_checks(settings: Settings, executor: Optional[str], *, runner_factory: Any = None) -> Any:
-    """The doctor checks that need no project: settings, then one executor."""
+    """The doctor checks that need no experiment: settings, then one executor."""
     from nerd import doctor
     from nerd.settings.executors import executor_test
 
@@ -440,7 +440,7 @@ def setup_wizard(*, name: Optional[str] = None, netid: Optional[str] = None,
     report = setup_checks(settings, executor if uses_quest else None, runner_factory=runner_factory)
     payload["checks"] = report.to_dict()
     payload["summary"] = plain_summary(report)
-    payload["next_command"] = "nerd create samples" if project is not None else "nerd project new PATH"
+    payload["next_command"] = "nerd create samples" if project is not None else "nerd experiment new PATH"
     return payload
 
 
@@ -453,7 +453,7 @@ def defaults_form(step: str, *, scope: str, settings: Settings, project: Any = N
 
     found = step_fields(step, settings, include_extra=False)
     step = found["step"]
-    where = "the lab (lab.toml)" if scope == "lab" else "this project (.nerd/project.toml)"
+    where = "the lab (lab.toml)" if scope == "lab" else "this experiment (.nerd/experiment.toml)"
     p.say("Defaults for %s, saved to %s. Each line shows the value and where it comes from."
           % (step, where))
     if found["engine"]:

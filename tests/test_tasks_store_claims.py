@@ -150,11 +150,11 @@ def test_each_person_records_tasks_and_results_in_their_own_file(nmr_project):
 def test_only_the_owner_imports_inputs(tmp_path):
     root = new_project(tmp_path, owner="ekc")
     lab = make_lab(tmp_path)
-    with pytest.raises(NerdUserError, match=r"Only the project owner \(ekc\) can import inputs; you are smf"):
+    with pytest.raises(NerdUserError, match=r"Only the experiment owner \(ekc\) can import inputs; you are smf"):
         service.run_task("create", DEMO_CONFIGS / "create_meta.yaml", project=root, person="smf",
                          task_kwargs={"lab": lab})
     assert not (root / ".nerd" / "inputs.sqlite").exists()
-    with pytest.raises(NerdUserError, match="Only the project owner"):
+    with pytest.raises(NerdUserError, match="Only the experiment owner"):
         service.run_task("create", DEMO_CONFIGS / "create_meta.yaml", project=root, person="smf", dry_run=True,
                          task_kwargs={"lab": lab})
 
@@ -187,7 +187,7 @@ def test_create_qc_and_its_dry_run(tmp_path):
 
 
 def test_the_store_records_implement_the_interface(tmp_path):
-    store = StoreTaskRecords(tmp_path / "results" / "ekc.sqlite", "results", "ekc", "prj_" + "0" * 31 + "1")
+    store = StoreTaskRecords(tmp_path / "results" / "ekc.sqlite", "results", "ekc", "exp_" + "0" * 31 + "1")
     assert isinstance(store, TaskRecords)
 
     config = tmp_path / "config.yaml"

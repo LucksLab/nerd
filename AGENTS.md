@@ -2,7 +2,7 @@
 
 <!-- Generated from nerd/specs by scripts/gen_docs.py; do not edit by hand. -->
 
-How to drive nerd in the nerd repository. nerd turns YAML configs into tasks. The project owner's imports go in `.nerd/inputs.sqlite`; each person's results go in `.nerd/results/<netid>.sqlite`.
+How to drive nerd in the nerd repository. nerd turns YAML configs into tasks. An experiment is a folder with `.nerd/experiment.toml` and one owner. The owner's imports go in `.nerd/inputs.sqlite`; each person's results go in `.nerd/results/<netid>.sqlite`.
 
 ## Workflows, in step order
 
@@ -28,15 +28,15 @@ How to drive nerd in the nerd repository. nerd turns YAML configs into tasks. Th
 
 - `nerd run STEP CONFIG --dry-run` validates and shows what would be selected (samples, reaction groups, sites and points, reactions, series, ShapeMapper commands). It writes no store row and no directory. Do this first.
 - `nerd run STEP CONFIG` runs synchronously; `--detach` submits a durable task (`nerd task list|show|wait|logs`). `--json` writes one JSON result to stdout.
-- Flags work with or without CONFIG: `--missing` (what has no result yet), `--groups A,B`, `--samples A,B`, `--exclude A,B`, `--uses SUBJECT=RESULT_ID`, `--force`, and `--set KEY=VALUE` for any key of the step's block (`run.KEY` for the run block). Values merge in order: lab defaults, project defaults, CONFIG, flags; the result is validated like a YAML config, and `--dry-run` shows each value with its source. With no CONFIG and no selection, the run stops and the hint says what to select.
+- Flags work with or without CONFIG: `--missing` (what has no result yet), `--groups A,B`, `--samples A,B`, `--exclude A,B`, `--uses SUBJECT=RESULT_ID`, `--force`, and `--set KEY=VALUE` for any key of the step's block (`run.KEY` for the run block). Values merge in order: lab defaults, experiment defaults, CONFIG, flags; the result is validated like a YAML config, and `--dry-run` shows each value with its source. With no CONFIG and no selection, the run stops and the hint says what to select.
 - An identical config with unchanged inputs is a cache hit; set `force: true` in the workflow block (or pass `--force`) to make new result versions.
-- Only the project owner imports inputs with `nerd create`; anyone with the project folder runs the steps and records results in their own results file.
+- Only the experiment owner imports inputs with `nerd create`; anyone with the experiment folder runs the steps and records results in their own results file. `--experiment PATH` (or `NERD_EXPERIMENT`) names the experiment when you are not inside it.
 
 ## Sample sheets and environment checks
 
 - `nerd samples infer FASTQ_DIR -o SHEET.csv` builds a sample sheet from FASTQ names; `nerd samples check SHEET` checks rows and references; `nerd samples tokens` lists the filename pattern tokens.
 - `nerd create samples SHEET.csv` imports a sheet without writing a YAML config.
-- `nerd doctor [CONFIG...]` checks the project, its store files, executors, ShapeMapper, R and FASTQs (`--offline` skips SSH checks).
+- `nerd doctor [CONFIG...]` checks the experiment, its store files, executors, ShapeMapper, R and FASTQs (`--offline` skips SSH checks).
 - `nerd setup`, `nerd executor add` and `nerd defaults edit` ask questions only in a terminal. Without one (or with `--no-input` or `NERD_NO_INPUT=1`) they ask nothing: pass flags (`nerd setup --name NAME --netid NETID`, `nerd executor add quest --preset quest --netid NETID --ssh-host quest --no-input`, `nerd defaults set STEP KEY=VALUE`). A missing answer exits 2 naming its flag; a change to the shared `lab.toml` needs `--yes`.
 - `nerd executor test NAME [--offline]` checks SSH, Slurm, remote folders and the container image; `nerd defaults show [STEP]` lists step defaults with their sources.
 
@@ -66,3 +66,4 @@ Errors print one line and a hint; add `--verbose` for the traceback.
 - After changing a spec, run `python scripts/gen_docs.py`; `tests/test_generated_docs.py` fails when `docs/reference/` or this file is stale.
 - Tests: `python -m pytest -q`. Demo: `NERD="python -m nerd.cli" bash scripts/run_demo.sh`.
 - Breaking changes go in `CHANGELOG.md`.
+- In the code, an experiment is still called a project (`ProjectConfig`, `find_project`).

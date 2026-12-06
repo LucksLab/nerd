@@ -1,20 +1,20 @@
-"""Local paths in the inputs store, relative to the project root.
+"""Local paths in the inputs store, relative to the experiment root.
 
-A project lives in a synced folder (Dropbox) that each labmate sees at a
+An experiment lives in a synced folder (Dropbox) that each labmate sees at a
 different place (``/Users/smf/...``, ``/Users/ekc/...``), so an absolute
 path stored by the owner breaks on everyone else's computer. Local paths
 (a local sample's ``fq_dir``, an NMR reaction's ``kinetic_data_dir``,
 ``mnova_analysis_dir`` and ``raw_fid_dir``, and each NMR trace file's
-``path``) are therefore stored relative to the project root, marked with
-the prefix ``project:``::
+``path``) are therefore stored relative to the experiment root, marked
+with the prefix ``experiment:``::
 
-    project:../demo_data/probe_data
+    experiment:../demo_data/probe_data
 
-The relative part may climb out of the project with ``..``; it still
-resolves wherever the project and its data sit in the same synced tree.
+The relative part may climb out of the experiment with ``..``; it still
+resolves wherever the experiment and its data sit in the same synced tree.
 It is written with ``/`` on every system.
 
-Only data on another drive or volume than the project (where a relative
+Only data on another drive or volume than the experiment (where a relative
 path would not survive the move to another computer) is stored absolute,
 as resolved, and the import warns ``path_not_portable``. Remote paths
 (``fq_source`` ``remote_hpc:<executor>``) are stored as written and never
@@ -30,8 +30,8 @@ import os
 from pathlib import Path, PurePath
 from typing import Optional, Union
 
-#: Marks a stored path as relative to the project root.
-PROJECT_PREFIX = "project:"
+#: Marks a stored path as relative to the experiment root (the folder holding ``.nerd/``).
+PROJECT_PREFIX = "experiment:"
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -73,7 +73,7 @@ def is_project_relative(stored: str) -> bool:
 def resolve_input_path(project_root: PathLike, stored: str) -> Path:
     """A usable path for a local path the inputs store holds.
 
-    ``project:<relative>`` resolves against ``project_root`` (the folder
+    ``experiment:<relative>`` resolves against ``project_root`` (the folder
     that holds ``.nerd/``, wherever this computer sees it); an absolute
     path (stored with a ``path_not_portable`` warning) is returned as it
     is. Anything else is not a local path the inputs store wrote.
@@ -83,7 +83,7 @@ def resolve_input_path(project_root: PathLike, stored: str) -> Path:
         relative = text[len(PROJECT_PREFIX):]
         root = Path(project_root).expanduser().resolve()
         # normpath, not resolve(): the folder may not exist on this computer
-        # yet, and '..' should apply to the project's path as this computer sees it.
+        # yet, and '..' should apply to the experiment's path as this computer sees it.
         return Path(os.path.normpath(root / relative))
     path = Path(text)
     if path.is_absolute():

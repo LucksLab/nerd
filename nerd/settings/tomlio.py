@@ -1,7 +1,7 @@
 """Reading and atomically writing the small TOML files nerd owns.
 
-nerd writes three TOML files: the user config, a lab's ``lab.toml`` and a
-project's ``.nerd/project.toml``. They hold only strings, numbers, booleans,
+nerd writes three TOML files: the user config, a lab's ``lab.toml`` and an
+experiment's ``.nerd/experiment.toml``. They hold only strings, numbers, booleans,
 lists of those, nested tables and arrays of tables, so a short writer is
 enough and no dependency is needed. Every write is checked by parsing the
 text back with :mod:`tomllib` before the file is replaced.

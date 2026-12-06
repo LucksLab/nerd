@@ -273,7 +273,7 @@ def test_check_uses_the_project_inputs_store(tmp_path, monkeypatch, cli_runner):
 
     result = cli_runner.invoke(app, ["samples", "check", str(sheet)])
     assert result.exit_code == 0, result.output
-    assert "references: checked against project %s (inputs store and lab)" % root.resolve() in result.output
+    assert "references: checked against experiment %s (inputs store and lab)" % root.resolve() in result.output
 
     # A construct the inputs store does not hold is an error.
     bad = _sheet(root / "bad.csv", [_good_rows()[0].replace(",wt,", ",mutant,")])
@@ -340,7 +340,7 @@ def test_create_samples_accepts_a_csv(cli_runner, tmp_path, monkeypatch):
     assert summary["task_id"].startswith("tsk_")
 
     # fq_dir resolves against the sheet and is kept relative to the project root.
-    assert set(_inputs(root, "SELECT fq_dir FROM samples")) == {("project:fastq",)}
+    assert set(_inputs(root, "SELECT fq_dir FROM samples")) == {("experiment:fastq",)}
     labels = {row[0] for row in _inputs(root, "SELECT label FROM core_tasks")}
     assert {"meta", "plate_7"} <= labels
 

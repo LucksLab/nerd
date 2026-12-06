@@ -106,11 +106,11 @@ def _schema_names(files: Sequence[StoreFile]) -> List[str]:
 def _check_files(files: Sequence[StoreFile]) -> None:
     if not any(f.role in INPUT_ROLES for f in files):
         raise StoreError("A reader needs an inputs store; none was given.",
-                         hint="Open a project with open_project_reader, or pass its inputs store first.")
+                         hint="Open an experiment with open_project_reader, or pass its inputs store first.")
     projects = {f.project_uuid for f in files if f.project_uuid}
     if len(projects) > 1:
-        raise StoreError("These stores belong to different projects (%s)." % ", ".join(sorted(projects)),
-                         hint="Read one project at a time.")
+        raise StoreError("These stores belong to different experiments (%s)." % ", ".join(sorted(projects)),
+                         hint="Read one experiment at a time.")
     for store in files:
         if store.role not in INPUT_ROLES + RESULT_ROLES:
             raise StoreError("A reader cannot read a %r store (%s)." % (store.role, store.path),
@@ -218,7 +218,7 @@ def _merge_all(conn: ProjectReader, files: Sequence[StoreFile], limit: int) -> T
     if has_saved:
         if limit < 1:
             raise StoreError("This SQLite allows no attached databases, which reading saved results needs.",
-                             hint="Read the project without its saved results, or use a SQLite build "
+                             hint="Read the experiment without its saved results, or use a SQLite build "
                                   "with SQLITE_MAX_ATTACHED of at least 1.")
         conn.execute("ATTACH DATABASE ':memory:' AS saved")
     with _Transaction(conn):
@@ -232,7 +232,7 @@ def _merge_all(conn: ProjectReader, files: Sequence[StoreFile], limit: int) -> T
             copy(conn, store, target, "main")
         except sqlite3.IntegrityError as exc:
             raise StoreError("%s repeats a result already read from another file (%s)." % (store.path, exc),
-                             hint="Run nerd.read.check.check_references on the project to find the duplicate.") \
+                             hint="Run nerd.read.check.check_references on the experiment to find the duplicate.") \
                 from exc
         names.append(target)
     with _Transaction(conn):
@@ -304,7 +304,7 @@ def open_reader(
             conn.execute("PRAGMA foreign_keys = OFF")
             layout, names = _merge_all(conn, files, limit)
         conn.execute("CREATE TEMP TABLE nerd_files (schema_name TEXT, role TEXT, owner TEXT, path TEXT, "
-                      "project_uuid TEXT)")
+                      "experiment_id TEXT)")
         conn.executemany("INSERT INTO temp.nerd_files VALUES (?, ?, ?, ?, ?)",
                          [(n, f.role, f.owner, str(f.path), f.project_uuid) for f, n in zip(files, names)])
         build_views(conn, layout)
@@ -344,7 +344,7 @@ def open_project_reader(
 def describe_files(conn: ProjectReader) -> List[Dict[str, Optional[str]]]:
     """The files a reader reads, with the schema each is in."""
     return [dict(row) for row in conn.execute(
-        "SELECT schema_name, role, owner, path, project_uuid FROM temp.nerd_files ORDER BY rowid")]
+        "SELECT schema_name, role, owner, path, experiment_id FROM temp.nerd_files ORDER BY rowid")]
 
 
 __all__ = ["ProjectReader", "open_reader", "open_project_reader", "describe_files", "ATTACHED", "MERGED",

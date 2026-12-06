@@ -1,4 +1,4 @@
-"""``nerd doctor``: check the project, its stores, executors, ShapeMapper, R and FASTQs."""
+"""``nerd doctor``: check the experiment, its stores, executors, ShapeMapper, R and FASTQs."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def doctor(
     project: Optional[Path] = PROJECT_OPTION,
     json_output: bool = JSON_OPTION,
 ):
-    """Check the project, its store files, executors, ShapeMapper, R and FASTQs (exit 0/3/1)."""
+    """Check the experiment, its store files, executors, ShapeMapper, R and FASTQs (exit 0/3/1)."""
     from nerd.doctor import render, run_doctor
 
     if json_output:

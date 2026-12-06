@@ -2,21 +2,21 @@
 
 Like the workflow specs, these files are strict: an unknown key is an error
 with a did-you-mean, and a key in the wrong file (a NetID in lab.toml) is an
-error naming the right file. ``.nerd/project.toml`` executor tables stay
-permissive so project files written before 0.3 keep loading.
+error naming the right file. ``.nerd/experiment.toml`` executor tables stay
+permissive (older executor spellings still load there).
 
 Executor fields split by owner:
 
 * **shared** facts about a cluster and the lab's allocation (type, account,
   partition, preamble, resources, container runtime) live in ``lab.toml``
-  or a project;
+  or an experiment;
 * **personal** facts about one person on one computer (the SSH alias, the
   NetID, their own ``/scratch`` folders) live in the user config.
 
 ``remote_base_dir`` and ``container_cache_dir`` may be either: the lab can
 write ``/scratch/{user}/nerd-runs`` once for everyone, and a person can
 override it. Whatever the user config may set (:data:`USER_EXECUTOR_FIELDS`)
-beats the project and stays out of the cache hash.
+beats the experiment and stays out of the cache hash.
 """
 
 from __future__ import annotations
@@ -59,8 +59,8 @@ RESOURCE_KEYS = ("account", "partition", "qos", "constraint", "time", "cpus", "m
 
 #: Fields a person may set for an executor in their user config: where their
 #: work runs and on whose allocation, never what it computes. A person's
-#: value beats the project's (re-running in a labmate's project must use
-#: your SSH alias and /scratch without editing their project.toml), and
+#: value beats the experiment's (re-running in a labmate's experiment must
+#: use your SSH alias and /scratch without editing their experiment.toml), and
 #: these fields never enter the cache hash, so two people running the same
 #: analysis share one cache key.
 USER_EXECUTOR_FIELDS = ("host", "netid", "remote_base_dir", "container_cache_dir",
@@ -69,7 +69,7 @@ USER_EXECUTOR_FIELDS = ("host", "netid", "remote_base_dir", "container_cache_dir
 LAB_EXECUTOR_FIELDS = tuple(name for name, (owner, _) in EXECUTOR_FIELDS.items()
                             if owner != PERSONAL)
 
-#: Older spellings nerd still reads in project.toml, refused in new files.
+#: Older spellings nerd still reads in experiment.toml, refused in new files.
 EXECUTOR_RENAMED = {"runtime": "container_runtime", "options": "ssh_options"}
 
 #: Keys that never belong in any nerd file.

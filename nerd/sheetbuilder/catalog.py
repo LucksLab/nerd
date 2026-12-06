@@ -1,7 +1,7 @@
 """One in-memory view of every entity a sheet can reference.
 
 The sheet references constructs, buffers and sequencing runs by name. Those
-names have to resolve either to a row already in the project's inputs store
+names have to resolve either to a row already in the experiment's inputs store
 (or the lab registry, which an import copies from) or to something the user
 staged in this session. Resolving that per cell over HTTP does not scale --
 a real sheet is >1000 rows across three entity columns -- so the catalog
@@ -151,7 +151,7 @@ class EntityCatalog:
             return None
         if identity(existing.record, entity_type) == identity(candidate, entity_type):
             return None
-        where = "the project or lab registry" if existing.status == "db" else "this session"
+        where = "the experiment or lab registry" if existing.status == "db" else "this session"
         differing = [
             f for f in ENTITY_KEYS[entity_type]
             if str(existing.record.get(f, "")).strip() != str(candidate.get(f, "")).strip()

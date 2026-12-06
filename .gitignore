@@ -74,10 +74,10 @@ site/
 # Egg metadata in repo (keep ignored even if already present)
 /nerd.egg-info
 # Demo run outputs. Demo inputs (demo_data/, the configs, nt_info and the
-# to_import sheets) and .nerd/project.toml stay tracked.
+# to_import sheets) and .nerd/experiment.toml stay tracked.
 /demo_folder/outputs/
 /demo_folder/.nerd/*
-!/demo_folder/.nerd/project.toml
+!/demo_folder/.nerd/experiment.toml
 /demo_folder/run_logs/
 /demo_folder/*/run_logs/
 /demo_folder/*/create/

@@ -214,7 +214,7 @@ def choose_result(
     if override:
         found = ws.results.get(str(override).strip())
         if found is None:
-            raise SelectionError("Result %s (chosen for %s) is not in any results file of this project."
+            raise SelectionError("Result %s (chosen for %s) is not in any results file of this experiment."
                                  % (override, label), hint="Check the ID with 'nerd results list'.")
         result = found.result
         if (result.step, result.subject_kind, result.subject_id) != (step, subject_kind, subject_id):

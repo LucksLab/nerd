@@ -44,7 +44,7 @@ def test_run_outside_a_project_is_refused(cli_runner, tmp_path, monkeypatch):
     config_path = config_dir / "config.yaml"
     config_path.write_text(META)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("NERD_PROJECT", raising=False)
+    monkeypatch.delenv("NERD_EXPERIMENT", raising=False)
 
     (config_dir / "step.yaml").write_text("run:\n  label: x\nmut_count:\n  missing_only: true\n")
     for command in (["create", "samples", str(config_path), "--dry-run"], ["create", "samples", str(config_path)],
@@ -52,8 +52,8 @@ def test_run_outside_a_project_is_refused(cli_runner, tmp_path, monkeypatch):
                     ["run", "mut_count", str(config_dir / "step.yaml")], ["run", "mut_count", "--missing"]):
         result = cli_runner.invoke(app, command)
         assert result.exit_code == 1, (command, result.output)
-        assert "No NERD project found" in result.output
-        assert "--project" in result.output
+        assert "No NERD experiment found" in result.output
+        assert "--experiment" in result.output
         assert "Traceback" not in result.output
         assert not (config_dir / "relative-output").exists()
     assert not list(tmp_path.rglob("*.sqlite"))
@@ -84,8 +84,8 @@ def test_a_session_for_a_config_outside_a_project_is_refused(tmp_path, monkeypat
     config_path = tmp_path / "config.yaml"
     config_path.write_text("run:\n  output_dir: scheduler-output\n")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("NERD_PROJECT", raising=False)
-    with pytest.raises(ContextResolutionError, match="No NERD project found"):
+    monkeypatch.delenv("NERD_EXPERIMENT", raising=False)
+    with pytest.raises(ContextResolutionError, match="No NERD experiment found"):
         open_session(config_path=config_path)
     assert not (tmp_path / "scheduler-output").exists()
 
@@ -118,11 +118,11 @@ def test_config_project_and_cwd_project_must_agree(cli_runner, tmp_path, monkeyp
     config_path.write_text("run:\n  label: x\ncreate:\n  samples: s.csv\n")
     monkeypatch.chdir(second)
 
-    with pytest.raises(ContextResolutionError, match="belongs to project 'first'.*project 'second'"):
+    with pytest.raises(ContextResolutionError, match="belongs to experiment 'first'.*experiment 'second'"):
         ProjectContext().resolve_project(config_path=config_path)
     result = cli_runner.invoke(app, ["create", "samples", str(config_path)])
     assert result.exit_code == 1
-    assert "belongs to project 'first'" in result.output
+    assert "belongs to experiment 'first'" in result.output
     # An explicit --project settles the choice.
     assert ProjectContext(project=first).resolve_project(config_path=config_path).root == first.resolve()
 
@@ -148,7 +148,7 @@ def test_config_show_resolved_lists_yaml_sheet_and_trace_paths(cli_runner, tmp_p
         "        peak_trace:\n          path: ../data/b.csv\n"
     )
     monkeypatch.chdir(tmp_path)  # outside any project: show still works
-    monkeypatch.delenv("NERD_PROJECT", raising=False)
+    monkeypatch.delenv("NERD_EXPERIMENT", raising=False)
 
     result = cli_runner.invoke(app, ["config", "show", str(create), "--resolved", "--json"])
     assert result.exit_code == 0, result.output

@@ -145,14 +145,14 @@ def test_export_cli_writes_csv_to_a_file_or_stdout(fitted, cli_runner, tmp_path)
     from nerd.cli import app
 
     out = tmp_path / "out" / "tc.csv"
-    result = cli_runner.invoke(app, ["--project", str(fitted["root"]), "export", "timecourse", GROUP, "-o", str(out)])
+    result = cli_runner.invoke(app, ["--experiment", str(fitted["root"]), "export", "timecourse", GROUP, "-o", str(out)])
     assert result.exit_code == 0, result.output
     with out.open(newline="") as handle:
         reader = csv.DictReader(handle)
         rows = list(reader)
     assert reader.fieldnames == ex.TIMECOURSE_COLUMNS
     assert [(r["site"], r["kobs"], r["result_id"]) for r in rows] == [("1", "0.4", fitted["fit"])]
-    stdout = cli_runner.invoke(app, ["--project", str(fitted["root"]), "export", "mut_count", "time-30"])
+    stdout = cli_runner.invoke(app, ["--experiment", str(fitted["root"]), "export", "mut_count", "time-30"])
     assert stdout.exit_code == 0, stdout.output
     lines = stdout.output.splitlines()
     assert lines[0] == ",".join(ex.MUT_COUNT_COLUMNS) and len(lines) == 1 + 12
@@ -167,7 +167,7 @@ def test_export_cli_writes_csv_to_a_file_or_stdout(fitted, cli_runner, tmp_path)
 def test_export_cli_needs_exactly_one_selector(fitted, cli_runner, argv, names):
     from nerd.cli import app
 
-    result = cli_runner.invoke(app, ["--project", str(fitted["root"]), "export", *argv])
+    result = cli_runner.invoke(app, ["--experiment", str(fitted["root"]), "export", *argv])
     assert result.exit_code == 2
     assert "Choose exactly one of %s, --all or --task-id." % names in result.stderr
 
@@ -181,6 +181,6 @@ def test_export_to_a_closed_pipe_is_quiet(fitted, cli_runner, monkeypatch):
         raise BrokenPipeError(32, "Broken pipe")
 
     monkeypatch.setattr(nerd.read, "export_csv", closed)
-    result = cli_runner.invoke(app, ["--project", str(fitted["root"]), "export", "mut_count", "--all"])
+    result = cli_runner.invoke(app, ["--experiment", str(fitted["root"]), "export", "mut_count", "--all"])
     assert result.exit_code == 0, result.output
     assert "Export failed" not in result.output and result.exception is None

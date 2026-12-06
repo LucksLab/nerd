@@ -117,7 +117,7 @@ def test_check_parameter_is_accepted_only_where_declared():
 
 
 def _append_project_toml(root, text):
-    path = Path(root) / ".nerd" / "project.toml"
+    path = Path(root) / ".nerd" / "experiment.toml"
     path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
 
 
@@ -239,7 +239,7 @@ def test_cli_exit_codes_for_qc_statuses(cli_runner, tmp_path):
     as_person("ekc")
 
     def run(path):
-        return cli_runner.invoke(app, ["--project", str(root), "run", "nmr_kinetic_fit", str(path), "--json"])
+        return cli_runner.invoke(app, ["--experiment", str(root), "run", "nmr_kinetic_fit", str(path), "--json"])
 
     plain = run(config)
     assert plain.exit_code == 0, plain.output
@@ -253,7 +253,7 @@ def test_cli_exit_codes_for_qc_statuses(cli_runner, tmp_path):
     assert passed.exit_code == 0, passed.output
 
     task_id = json.loads(warned.stdout)["task_id"]
-    shown = cli_runner.invoke(app, ["--project", str(root), "task", "show", task_id, "--json"])
+    shown = cli_runner.invoke(app, ["--experiment", str(root), "task", "show", task_id, "--json"])
     assert shown.exit_code == 3, shown.output
     payload = json.loads(shown.stdout)
     assert payload["status"] == "completed_with_warnings"

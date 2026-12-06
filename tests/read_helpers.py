@@ -49,7 +49,7 @@ from tests.steps_helpers import REPO, write_profile
 
 FIXTURE = (REPO / "tests" / "data" / "samples" / "fourU_WT_65c_rep1_tp1__subsample-n10000-s42"
            / ("fourU_WT_65c_rep1_tp1__subsample-n10000-s42_" * 2).rstrip("_"))
-PROJECT_UUID = "prj_" + "0" * 31 + "a"
+PROJECT_UUID = "exp_" + "0" * 31 + "a"
 #: Sites fitted by the timecourse results: enough to be realistic, few enough to be quick.
 FIT_SITES = tuple(range(20, 36))
 TIMECOURSE_GROUPS = ("25_4", "37_4", "45_3")

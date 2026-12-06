@@ -1,6 +1,6 @@
-"""The create task: import a create config's inputs into the project's inputs store.
+"""The create task: import a create config's inputs into the experiment's inputs store.
 
-Only the project owner writes the inputs store, so only the owner may run
+Only the experiment owner writes the inputs store, so only the owner may run
 this task; its task record goes in the inputs store too (no results file is
 involved). The config is read by :func:`nerd.inputs.read_create_config`
 (the ``create:`` block's sections, each a list, a mapping or a sheet path,
@@ -59,7 +59,7 @@ class CreateTask(StepTask):
         session = self.session
         if not session.is_owner:
             raise NerdUserError(
-                "Only the project owner (%s) can import inputs; you are %s."
+                "Only the experiment owner (%s) can import inputs; you are %s."
                 % (netid_of(session.owner), netid_of(session.person)),
                 hint="Ask %s to run the create task, or record your results with the other tasks."
                      % netid_of(session.owner))

@@ -24,7 +24,7 @@ def config_validate(
     ctx: typer.Context,
     file: Path = typer.Argument(..., exists=True, file_okay=True, dir_okay=False, readable=True, resolve_path=True),
     workflow: Optional[str] = typer.Option(None, "--workflow", help="Expected workflow."),
-    project: Optional[Path] = typer.Option(None, "--project", help="Project root or project.toml."),
+    project: Optional[Path] = typer.Option(None, "--experiment", help="Experiment root or experiment.toml."),
     json_output: bool = JSON_OPTION,
 ):
     """Validate an analysis config, its input files and sheets, without writing anything."""
@@ -36,7 +36,7 @@ def config_validate(
         payload = {
             "schema_version": "1.0", "status": "valid", "workflow": chosen,
             "config_file": str(cfg.source_path),
-            "project_id": project_cfg.name if project_cfg else None,
+            "experiment": project_cfg.name if project_cfg else None,
             "warnings": warnings,
         }
         if json_output:
@@ -61,12 +61,12 @@ def config_validate(
 def config_show(
     ctx: typer.Context,
     file: Path = typer.Argument(..., exists=True, file_okay=True, dir_okay=False, readable=True, resolve_path=True),
-    resolved: bool = typer.Option(False, "--resolved", help="Show project defaults and resolved paths."),
+    resolved: bool = typer.Option(False, "--resolved", help="Show experiment defaults and resolved paths."),
     workflow: Optional[str] = typer.Option(None, "--workflow", help="Expected workflow."),
-    project: Optional[Path] = typer.Option(None, "--project", help="Project root or project.toml."),
+    project: Optional[Path] = typer.Option(None, "--experiment", help="Experiment root or experiment.toml."),
     json_output: bool = JSON_OPTION,
 ):
-    """Show authored or fully resolved config without mutating project state."""
+    """Show authored or fully resolved config without changing the experiment."""
     name = workflow_arg(workflow)
     try:
         cfg, project_cfg = resolve_config(file, context=command_context(ctx, project))
@@ -77,8 +77,8 @@ def config_show(
         elif not resolved:
             typer.echo(yaml.safe_dump(payload, sort_keys=False), nl=False)
         else:
-            typer.echo("project_id: %s" % (payload["project"]["id"] or "-"))
-            typer.echo("project_root: %s" % (payload["project"]["root"] or "-"))
+            typer.echo("experiment: %s" % (payload["experiment"]["name"] or "-"))
+            typer.echo("experiment_root: %s" % (payload["experiment"]["root"] or "-"))
             typer.echo("inputs_store: %s" % (payload.get("inputs_store") or "-"))
             typer.echo("results_file: %s" % (payload.get("results_file") or "-"))
             typer.echo("output_directory: %s" % payload["output_directory"])

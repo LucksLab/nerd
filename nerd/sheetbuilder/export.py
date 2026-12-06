@@ -1,6 +1,6 @@
 """Write the sheet out as nerd `create` inputs.
 
-Default mode is "hybrid", which is what the demo project already does and
+Default mode is "hybrid", which is what the demo experiment already does and
 what scales: buffers/constructs/sequencing runs inline in a YAML (a
 handful of entries, and YAML keeps the nt_info references readable), and
 the samples as a CSV (hundreds to thousands of rows, where YAML would be
@@ -111,7 +111,7 @@ def export(
     """Write the create configs and sheets for ``sheet``; return what was written and how to import it.
 
     The configs are what `nerd create samples` reads (and what the web UI's
-    "Import into project" runs): the staged constructs, buffers and
+    "Import into experiment" runs): the staged constructs, buffers and
     sequencing runs in ``configs/create_meta.yaml`` and the samples in
     ``configs/to_import/probing_samples.csv``.
     """
@@ -149,9 +149,9 @@ def export(
     _write_csv(samples_csv, columns, rows)
     written.append(str(samples_csv))
 
-    # Phase 4 owns output/executor defaults in project.toml. Omitting them
-    # here lets resolve_config inherit those settings. Legacy projects keep
-    # an explicit output directory: '..' from configs/ is the project root.
+    # Phase 4 owns output/executor defaults in experiment.toml. Omitting them
+    # here lets resolve_config inherit those settings. Without an experiment
+    # config the output directory is explicit: '..' from configs/ is the root.
     run_block = (
         {"label": label}
         if project_config is not None
@@ -208,7 +208,7 @@ def export(
     def command_for(config_path: Path) -> str:
         args = ["nerd"]
         if project_config is not None:
-            args.extend(["--project", str(project_config.root)])
+            args.extend(["--experiment", str(project_config.root)])
         args.extend(["create", "samples", str(config_path)])
         return shlex.join(args)
 

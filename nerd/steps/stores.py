@@ -215,7 +215,7 @@ class ResultsWriter:
         # so it happens under the lease too.
         if self._conn is None:
             if not self.project_uuid:
-                raise StoreError("Cannot create %s without the project's UUID; open the project "
+                raise StoreError("Cannot create %s without the experiment's UUID; open the experiment "
                                  "through its inputs store." % self.path)
             self._conn = open_store(self.path, "results", create=True, owner=self.owner,
                                     project_uuid=self.project_uuid)
@@ -251,7 +251,7 @@ class Workspace:
         self.project = Path(project)
         self.owner = schema.person_id(person)
         self.inputs = open_inputs(inputs_path(self.project), project_uuid=project_uuid)
-        self.project_uuid = project_uuid or read_meta(self.inputs).get("project_uuid")
+        self.project_uuid = project_uuid or read_meta(self.inputs).get("experiment_id")
         self.results = ResultsFiles(results_dir(self.project), project_uuid=self.project_uuid)
         self.writer = ResultsWriter(results_path(self.project, person), self.owner, self.project_uuid,
                                     lease_options=lease_options)

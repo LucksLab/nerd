@@ -227,7 +227,7 @@ def test_session_uses_the_project_inputs_store_output_and_draft_location(cli_run
     assert session.inputs_store == (root / ".nerd" / "inputs.sqlite").resolve()
     assert session.output_dir == (root / "results").resolve()
     assert session.draft_path == (root / ".nerd" / "sample-draft.json").resolve()
-    assert info["project_id"] == "EKC.07.00.000"
+    assert info["experiment_name"] == "EKC.07.00.000"
     assert info["inputs_store"] == str(session.inputs_store) and info["is_new_store"] is False
     assert info["db_entity_counts"] == {"construct": 0, "buffer": 0, "sequencing_run": 0}
     assert not list(root.rglob("nerd.sqlite"))
@@ -247,7 +247,7 @@ def test_session_accepts_project_toml(cli_runner, tmp_path):
 def test_session_needs_a_project(tmp_path):
     folder = tmp_path / "not-a-project"
     folder.mkdir()
-    with pytest.raises(ValueError, match="No nerd project at .*nerd project new"):
+    with pytest.raises(ValueError, match="No nerd experiment at .*nerd experiment new"):
         Session().connect(str(folder), "import-01")
     assert list(folder.iterdir()) == []
 
@@ -270,7 +270,7 @@ def test_project_export_inherits_project_defaults_and_quotes_commands(cli_runner
     assert validate_config(resolved, workflow="create", check_inputs=False) == "create"
     assert result["configs"] == [str(config_path)]
     assert "'" in result["commands"][-1]
-    assert "--project" in result["commands"][-1]
+    assert "--experiment" in result["commands"][-1]
     assert "--db" not in result["commands"][-1]
 
 
@@ -282,7 +282,7 @@ def test_export_without_a_project_is_self_contained_and_quoted(tmp_path):
     authored = yaml.safe_load((root / "configs" / "create_probing_samples.yaml").read_text())
 
     assert authored["run"]["output_dir"] == ".."
-    assert "--project" not in result["commands"][-1]
+    assert "--experiment" not in result["commands"][-1]
     assert "'" in result["commands"][-1]
 
 
@@ -294,7 +294,7 @@ def test_webui_modes_use_global_project_context(
     project = _init_project(cli_runner, root)
     observed = _stub_uvicorn_server(monkeypatch)
     result = cli_runner.invoke(app, [
-        "--project", str(root), "webui", mode, "--no-open-browser",
+        "--experiment", str(root), "webui", mode, "--no-open-browser",
     ])
 
     assert result.exit_code == 0, result.output
@@ -326,7 +326,7 @@ def test_webui_create_discovers_project_from_nested_directory(
     result = cli_runner.invoke(app, ["webui", "create", "--no-open-browser"])
 
     assert result.exit_code == 0, result.output
-    assert "project: %s" % root.resolve() in result.output
+    assert "experiment: %s" % root.resolve() in result.output
     assert "inputs_store: %s" % project.inputs_store in result.output
 
 
@@ -336,7 +336,7 @@ def test_webui_explicit_port_override_is_preserved(cli_runner, tmp_path, monkeyp
     observed = _stub_uvicorn_server(monkeypatch)
 
     result = cli_runner.invoke(app, [
-        "--project", str(root), "webui", "edit", "--port", "9123",
+        "--experiment", str(root), "webui", "edit", "--port", "9123",
         "--no-open-browser",
     ])
 
@@ -362,7 +362,7 @@ def test_webui_refuses_an_occupied_port_before_starting(
     )
     port = 9124
     result = cli_runner.invoke(app, [
-        "--project", str(root), "webui", "analyze", "--port", str(port),
+        "--experiment", str(root), "webui", "analyze", "--port", str(port),
         "--no-open-browser",
     ])
 
@@ -436,7 +436,7 @@ def test_browse_workspaces_read_the_project_inputs(webui, tmp_path, mode):
 
     project = fit_project(tmp_path)
     webui.set_mode(mode)
-    info = webui.connect(webui.ConnectRequest(project_dir=str(project["root"])))
+    info = webui.connect(webui.ConnectRequest(experiment_dir=str(project["root"])))
     assert info["is_new_store"] is False and info["db_entity_counts"]["construct"] == 2
 
     browsed = webui.database_entities()
@@ -458,7 +458,7 @@ def test_analyze_endpoints_read_through_the_project_reader(webui, tmp_path):
 
     project = fit_project(tmp_path)
     webui.set_mode("analyze")
-    webui.connect(webui.ConnectRequest(project_dir=str(project["root"])))
+    webui.connect(webui.ConnectRequest(experiment_dir=str(project["root"])))
     catalog = webui.get_analysis_catalog()
     (group,) = catalog["reaction_groups"]
     run = catalog["fmod_runs"][0]
@@ -475,7 +475,7 @@ def test_import_needs_a_generated_sheet_first(webui, cli_runner, tmp_path):
     root = tmp_path / "project"
     _init_project(cli_runner, root)
     webui.set_mode("create")
-    webui.connect(webui.ConnectRequest(project_dir=str(root)))
+    webui.connect(webui.ConnectRequest(experiment_dir=str(root)))
     with pytest.raises(HTTPException) as info:
         webui.import_generated()
     assert info.value.status_code == 400 and "Generate the sheet first" in info.value.detail
@@ -508,7 +508,7 @@ def test_generate_then_import_runs_the_create_task(webui, cli_runner, tmp_path):
     root = tmp_path / "project"
     _init_project(cli_runner, root)
     webui.set_mode("create")
-    webui.connect(webui.ConnectRequest(project_dir=str(root), label="webui-import"))
+    webui.connect(webui.ConnectRequest(experiment_dir=str(root), label="webui-import"))
     _fill_sheet(webui.session, root)
 
     generated = webui.generate(webui.GenerateRequest())
@@ -541,7 +541,7 @@ def test_a_failed_import_stops_before_the_samples(webui, cli_runner, tmp_path):
     root = tmp_path / "project"
     _init_project(cli_runner, root)
     webui.set_mode("create")
-    webui.connect(webui.ConnectRequest(project_dir=str(root)))
+    webui.connect(webui.ConnectRequest(experiment_dir=str(root)))
     _fill_sheet(webui.session, root)
     # nt_info bases that disagree with the sequence: the meta import refuses the construct.
     webui.session.catalog.staged["construct"][0]["sequence"] = "aCGg"

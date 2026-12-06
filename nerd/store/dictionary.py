@@ -45,7 +45,7 @@ ColumnSpec = Tuple[str, Optional[str], Optional[list]]
 _CREATED = ("UTC time the row was written.", None, None)
 _ADDED_BY = ("people.id of the person who added the registry entry.", None, None)
 # Local paths in the inputs store (nerd.inputs.paths).
-_PROJECT_PATH = (": project:<path relative to the project root>, or absolute for data on another "
+_PROJECT_PATH = (": experiment:<path relative to the experiment root>, or absolute for data on another "
                  "drive or volume.")
 _RESULT = ("results.id of the result the row belongs to.", None, None)
 _FIT_INDEX = ("Number of the fit within its result (1, 2, ...).", None, None)
@@ -75,7 +75,7 @@ def _additive_link(owner_table: str, owner_column: str) -> Dict[str, ColumnSpec]
 
 TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
     "nerd_meta": {
-        "key": ("Metadata key: role, schema_version, nerd_version, project_uuid, owner, "
+        "key": ("Metadata key: role, schema_version, nerd_version, experiment_id, owner, "
                 "created_at, derived_fingerprint, sealed, sealed_at.", None, None),
         "value": ("Metadata value as text.", None, None),
         "updated_at": ("UTC time the value was last written.", None, None),
@@ -159,8 +159,8 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
         "sample_name": ("Sample name.", None, None),
         "sequencing_run_id": ("sequencing_runs.id.", None, None),
         "fq_source": ("Where the FASTQ files live: 'local', 'remote_hpc:<executor>' or 'sra'.", None, None),
-        "fq_dir": ("Directory holding the FASTQ files: for a local source project:<path relative to the "
-                   "project root> (absolute only for data on another drive or volume); for a remote one, "
+        "fq_dir": ("Directory holding the FASTQ files: for a local source experiment:<path relative to the "
+                   "experiment root> (absolute only for data on another drive or volume); for a remote one, "
                    "as written.", None, None),
         "r1_file": ("Read-1 FASTQ file name.", None, None),
         "r2_file": ("Read-2 FASTQ file name.", None, None),

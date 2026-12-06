@@ -15,7 +15,7 @@ def project(tmp_path):
 
 
 def _invoke(cli_runner, root, *args):
-    return cli_runner.invoke(app, [*args, "--project", str(root)])
+    return cli_runner.invoke(app, [*args, "--experiment", str(root)])
 
 
 def test_create_tasks_through_their_lifecycle(cli_runner, project):

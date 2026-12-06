@@ -45,12 +45,12 @@ def test_a_reaction_with_additives_and_traces(tmp_path, project):
     (stored,) = query(store, "SELECT * FROM nmr_reactions")
     # Paths resolve against the YAML they are written in, and are stored relative to the
     # project root (the store's folder here).
-    assert stored["kinetic_data_dir"] == "project:data/dms_25C_rep1"
+    assert stored["kinetic_data_dir"] == "experiment:data/dms_25C_rep1"
     assert (stored["time_per_read_min"], stored["total_kinetic_time_s"]) == (5.0, 28800.0)
     assert (stored["probe_id"], stored["buffer_id"]) == ("prb_dms", "buf_ph7")
     traces = query(store, "SELECT role, path, species, checksum FROM nmr_trace_files ORDER BY role")
     assert [(t["role"], t["species"]) for t in traces] == [("adduct_trace", "ZTP"), ("decay_trace", None)]
-    assert traces[1]["path"] == "project:data/dms_25C_rep1.csv"
+    assert traces[1]["path"] == "experiment:data/dms_25C_rep1.csv"
     assert all(t["checksum"].startswith("sha256:") for t in traces)
     (additive,) = query(store, "SELECT additive_id, concentration, unit FROM nmr_reaction_additives")
     assert tuple(additive) == ("add_ztp", 50.0, "uM")

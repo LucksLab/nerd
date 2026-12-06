@@ -9,7 +9,7 @@ No check ships with a threshold. A check without one reports its observed
 value with status ``not_configured``. Thresholds come from two places, the
 later winning per check and level:
 
-* ``[qc.<workflow>.<check>]`` tables in ``.nerd/project.toml`` (project-wide);
+* ``[qc.<workflow>.<check>]`` tables in ``.nerd/experiment.toml`` (experiment-wide);
 * a ``qc:`` mapping inside the workflow block of the YAML config.
 
 Each check accepts ``warn`` and/or ``fail``; a few also take a parameter that
@@ -189,7 +189,7 @@ def validate_block(workflow: str, block: Any, where: str) -> Dict[str, Dict[str,
     return normalized
 
 
-def validate_project_qc(table: Any, where: str = "project.toml [qc]") -> Dict[str, Dict[str, Dict[str, float]]]:
+def validate_project_qc(table: Any, where: str = "experiment.toml [qc]") -> Dict[str, Dict[str, Dict[str, float]]]:
     """Validate the whole ``[qc]`` table: workflow -> check -> levels."""
     if table in (None, {}):
         return {}
@@ -208,7 +208,7 @@ def validate_project_qc(table: Any, where: str = "project.toml [qc]") -> Dict[st
 
 
 def thresholds_for(cfg: Mapping[str, Any], workflow: str) -> Dict[str, Dict[str, float]]:
-    """Merge project-wide and per-workflow thresholds for ``workflow``."""
+    """Merge experiment-wide and per-workflow thresholds for ``workflow``."""
     merged: Dict[str, Dict[str, float]] = {}
     project_level = cfg.get("qc") if isinstance(cfg, Mapping) else None
     if isinstance(project_level, Mapping):

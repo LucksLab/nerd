@@ -18,7 +18,7 @@ is the one nerd builds from a spec):
 ``choices``    the allowed values for ``choice``
 ``units``      units, or None
 ``optional``   True when the field may be left unset
-``source``     where ``value`` came from (``spec``, ``lab``, ``project``...)
+``source``     where ``value`` came from (``spec``, ``lab``, ``experiment``...)
 =============  ==========================================================
 """
 

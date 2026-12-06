@@ -135,8 +135,8 @@ def test_a_folder_without_inputs_is_refused(tmp_path):
 
 def test_stores_of_two_projects_are_refused(demo, tmp_path):
     found = project_files(demo.root)
-    stranger = read_files.StoreFile(found.results[0].path, "results", "ppl_abc", "prj_" + "1" * 32)
-    with pytest.raises(StoreError, match="different projects"):
+    stranger = read_files.StoreFile(found.results[0].path, "results", "ppl_abc", "exp_" + "1" * 32)
+    with pytest.raises(StoreError, match="different experiments"):
         open_reader([found.inputs, stranger])
 
 

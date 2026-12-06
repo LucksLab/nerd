@@ -38,7 +38,7 @@ def test_an_import_writes_an_inputs_store_owned_by_the_owner(store, lab, tmp_pat
         meta = read_meta(conn)
     finally:
         conn.close()
-    assert (meta["role"], meta["owner"], meta["project_uuid"]) == ("inputs", "ppl_" + OWNER, PROJECT)
+    assert (meta["role"], meta["owner"], meta["experiment_id"]) == ("inputs", "ppl_" + OWNER, PROJECT)
     (seq_run,) = query(store, "SELECT * FROM sequencing_runs")
     assert (seq_run["run_name"], seq_run["date"], seq_run["sequencer"]) == ("run1", "240101", "MiSeq")
     report_dict = report.to_dict()
@@ -132,7 +132,7 @@ def test_a_relative_fq_dir_resolves_against_the_file_it_is_written_in(store, lab
     report = run(store, {"sequencing_runs": [RUN], "samples": [row]}, lab=lab)
     assert report.ok, [i.line() for i in report.issues]
     # Stored relative to the project root (proj/, which holds .nerd/).
-    assert query(store, "SELECT fq_dir FROM samples")[0]["fq_dir"] == "project:../fastq"
+    assert query(store, "SELECT fq_dir FROM samples")[0]["fq_dir"] == "experiment:../fastq"
     assert report.project_root == str((tmp_path / "proj").resolve())
     assert report.samples[0]["row"] == 7
 
@@ -186,7 +186,7 @@ def test_a_sample_can_join_a_further_group_but_not_leave_one(store, lab, tmp_pat
 
     report = run(store, {"sequencing_runs": [RUN], "samples": [dict(rows[3], reaction_group="g2")]}, lab=lab)
     left = issue(report, "sample_changed")
-    assert "in reaction group g1 in the project, which this import leaves out" in left.message
+    assert "in reaction group g1 in the experiment, which this import leaves out" in left.message
 
 
 def test_new_samples_may_join_an_existing_group(store, lab, tmp_path):
@@ -219,7 +219,7 @@ def test_two_rows_for_one_sample_with_different_values(store, lab, tmp_path):
 
 def test_only_the_owner_writes_the_inputs_store(store, lab, tmp_path):
     assert run(store, {"sequencing_runs": [RUN], "samples": time_course(tmp_path)}, lab=lab).written
-    with pytest.raises(RoleError, match="only the project owner imports inputs"):
+    with pytest.raises(RoleError, match="only the experiment owner imports inputs"):
         create_inputs(store, {"sequencing_runs": [RUN]}, owner="someone", project_uuid=PROJECT, lab=lab)
 
 

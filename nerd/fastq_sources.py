@@ -75,7 +75,7 @@ def profile_for_source(source: Any, executors: Mapping[str, Any]) -> ExecutorPro
     except ValueError as exc:
         raise FastqSourceError(
             "Remote HPC alias %r is not configured. Add it under [executors.%s] "
-            "in .nerd/project.toml before creating samples." % (alias, alias)
+            "in .nerd/experiment.toml before creating samples." % (alias, alias)
         ) from exc
     if profile.executor_type != "ssh_slurm" or not profile.options.get("host"):
         raise FastqSourceError(

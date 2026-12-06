@@ -21,7 +21,7 @@ def test_lifecycle_command_inventory_is_available():
 def test_detached_submit_uses_the_project_and_the_named_executor_profile(cli_runner, tmp_path):
     root, config = nmr_project(tmp_path, executors={"quest": {"type": "local"}, "laptop": {"type": "local"}})
     as_person("ekc")
-    result = cli_runner.invoke(app, ["--project", str(root), "run", "nmr_kinetic_fit", str(config),
+    result = cli_runner.invoke(app, ["--experiment", str(root), "run", "nmr_kinetic_fit", str(config),
                                      "--detach", "--profile", "quest"])
 
     assert result.exit_code == 0, result.output

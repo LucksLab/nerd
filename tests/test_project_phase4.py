@@ -54,26 +54,26 @@ def test_init_infers_matching_basename_and_refuses_overwrite(cli_runner, tmp_pat
     first = cli_runner.invoke(app, ["init", str(root), "--json"])
     assert first.exit_code == 0, first.output
     payload = json.loads(first.output)
-    assert payload["project_id"] == "EKC.07.00.000"
+    assert payload["name"] == "EKC.07.00.000"
     # nerd init makes the owner's (empty) inputs store; a results file waits for a first task.
     inputs = Path(payload["inputs_store"])
     assert inputs == (root / ".nerd" / "inputs.sqlite").resolve() and inputs.is_file()
     meta = read_meta(open_store(inputs, "inputs", read_only=True))
     assert meta["owner"] == "ppl_%s" % payload["owner"]
-    assert meta["project_uuid"] == payload["project_uuid"] == load_project(root).project_uuid
+    assert meta["experiment_id"] == payload["experiment_id"] == load_project(root).project_uuid
     assert not (root / ".nerd" / "results").exists()
     assert Path(payload["output_directory"]).is_dir()
-    before = (root / ".nerd" / "project.toml").read_text()
+    before = (root / ".nerd" / "experiment.toml").read_text()
 
     second = cli_runner.invoke(app, ["init", str(root), "--existing"])
     assert second.exit_code == 1
     assert "refusing to overwrite" in second.output.lower()
-    assert (root / ".nerd" / "project.toml").read_text() == before
+    assert (root / ".nerd" / "experiment.toml").read_text() == before
 
 
-def test_project_new_is_init(cli_runner, tmp_path):
+def test_experiment_new_is_init(cli_runner, tmp_path):
     root = tmp_path / "EKC.07.00.001"
-    result = cli_runner.invoke(app, ["project", "new", str(root)])
+    result = cli_runner.invoke(app, ["experiment", "new", str(root)])
     assert result.exit_code == 0, result.output
     assert "inputs_store: %s" % (root / ".nerd" / "inputs.sqlite").resolve() in result.output
     assert load_project(root).name == "EKC.07.00.001"
@@ -112,7 +112,7 @@ def test_project_paths_are_root_relative_and_direct_toml_is_supported(cli_runner
         "init", str(root), "--name", "EKC.07.00.000", "--output-dir", "results",
     ])
     assert result.exit_code == 0, result.output
-    project_file = root / ".nerd" / "project.toml"
+    project_file = root / ".nerd" / "experiment.toml"
     cfg = load_project(project_file)
     assert cfg.output_dir == (root / "results").resolve()
     assert cfg.inputs_store == (root / ".nerd" / "inputs.sqlite").resolve()
@@ -137,7 +137,7 @@ def test_nested_discovery_beats_environment_and_explicit_beats_discovery(cli_run
     nested = discovered / "a" / "b"
     nested.mkdir(parents=True)
     monkeypatch.chdir(nested)
-    monkeypatch.setenv("NERD_PROJECT", str(environment))
+    monkeypatch.setenv("NERD_EXPERIMENT", str(environment))
     assert ProjectContext().resolve_project().root == discovered.resolve()
     assert ProjectContext(project=explicit).resolve_project().root == explicit.resolve()
     monkeypatch.chdir(tmp_path)
@@ -149,7 +149,7 @@ def test_malformed_nearest_project_is_actionable(tmp_path, monkeypatch):
     nested = root / "nested"
     (root / ".nerd").mkdir(parents=True)
     nested.mkdir()
-    (root / ".nerd" / "project.toml").write_text("[project\nname = 'EKC.07.00.000'")
+    (root / ".nerd" / "experiment.toml").write_text("[project\nname = 'EKC.07.00.000'")
     monkeypatch.chdir(nested)
     with pytest.raises(ContextResolutionError, match="Malformed TOML"):
         ProjectContext().resolve_project()
@@ -279,17 +279,17 @@ def test_runs_from_a_nested_folder_share_the_discovered_project(cli_runner, tmp_
 
 
 def test_project_executor_rejects_credentials_and_unknown_reference(tmp_path):
-    marker = tmp_path / ".nerd" / "project.toml"
+    marker = tmp_path / ".nerd" / "experiment.toml"
     marker.parent.mkdir()
     marker.write_text(
-        "[project]\nname = 'EKC.07.00.000'\ndefault_executor = 'quest'\n"
+        "[experiment]\nname = 'EKC.07.00.000'\ndefault_executor = 'quest'\n"
         "[paths]\noutput = 'outputs'\n"
         "[executors.quest]\ntype = 'ssh_slurm'\nhost = 'quest'\npassword = 'nope'\n"
     )
     with pytest.raises(ProjectConfigError, match="must not contain credentials"):
         load_project(marker)
     marker.write_text(
-        "[project]\nname = 'EKC.07.00.000'\ndefault_executor = 'missing'\n"
+        "[experiment]\nname = 'EKC.07.00.000'\ndefault_executor = 'missing'\n"
         "[paths]\noutput = 'outputs'\n"
     )
     with pytest.raises(ProjectConfigError, match="not defined"):
@@ -322,6 +322,6 @@ def test_analysis_yaml_cannot_redefine_project_identity(cli_runner, tmp_path):
         "project_name: ABC.01.02.003\nrun:\n  label: fit-01\n"
         "tempgrad:\n  mode: arrhenius\n"
     )
-    result = cli_runner.invoke(app, ["config", "validate", str(source), "--project", str(root)])
+    result = cli_runner.invoke(app, ["config", "validate", str(source), "--experiment", str(root)])
     assert result.exit_code == 1
-    assert "must not redefine project identity" in result.output
+    assert "must not redefine experiment identity" in result.output

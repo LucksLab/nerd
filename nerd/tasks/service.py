@@ -97,7 +97,7 @@ class TaskOutcome:
 
 def _config(config: Union[PathLike, Mapping[str, Any]], project: Optional[PathLike],
             executor: Optional[str]) -> Tuple[Mapping[str, Any], Any]:
-    """(config, project config): a path is resolved with the project's defaults."""
+    """(config, experiment config): a path is resolved with the experiment's defaults."""
     from nerd.configuration import resolve_config
     from nerd.project import ProjectContext
     from nerd.utils.config import LoadedConfig
@@ -157,7 +157,7 @@ def _profile(task: StepTask, name: Optional[str] = None) -> ExecutorProfile:
     try:
         return load_executor_profile(dict(task.cfg), name)
     except ValueError as exc:
-        raise NerdUserError(str(exc), hint="Define the profile under executors: in the config or the project.") \
+        raise NerdUserError(str(exc), hint="Define the profile under executors: in the config or the experiment.") \
             from None
 
 
@@ -243,7 +243,7 @@ def _fail(records: StoreTaskRecords, ws: Optional[Workspace], task_id: str, key:
 
 def _begin(task: StepTask, records: StoreTaskRecords, units: Sequence[Unit], run_dir: Path, backend: str, *,
            members: Optional[Sequence[Tuple[str, str, Optional[str], Any]]] = None, **extra: Any) -> str:
-    scope_kind, scope_id = task.scope(units) if units else ("project", None)
+    scope_kind, scope_id = task.scope(units) if units else ("experiment", None)
     task_id = records.begin_task(
         task_name=task.workflow, scope_kind=scope_kind, scope_id=scope_id, output_dir=task.output_dir(),
         label=task.label, backend=backend, tool=task.tool(), tool_version=task.tool_version(),

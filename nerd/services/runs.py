@@ -13,7 +13,7 @@ line gives (``missing``, ``groups``, ``samples``, ``exclude``, ``uses``,
 and checks the result exactly as a YAML config is checked (strict keys,
 did-you-mean, old spellings), so an override can never set a key the
 spec does not have. Each value's source is kept (``lab default``,
-``project default``, ``project``, ``file``, ``flag`` or ``default``).
+``experiment default``, ``experiment``, ``file``, ``flag`` or ``default``).
 Override paths resolve against the working directory (or
 ``StepRequest.cwd``), file paths against the file.
 
@@ -123,7 +123,7 @@ class StepConfig:
 
     def to_dict(self) -> Dict[str, Any]:
         return {"step": self.step, "config_path": str(self.config_path) if self.config_path else None,
-                "project_root": str(self.project_root) if self.project_root else None,
+                "experiment_root": str(self.project_root) if self.project_root else None,
                 "config": self.blocks(), "sources": dict(self.sources)}
 
 
@@ -299,11 +299,11 @@ def _sources(step: str, resolved: Mapping[str, Any], source: Mapping[str, Any],
             elif dotted in file_keys:
                 sources[dotted] = "file"
             elif dotted in project_defaults:
-                sources[dotted] = "project default"
+                sources[dotted] = "experiment default"
             elif dotted in lab_defaults:
                 sources[dotted] = "lab default"
             else:
-                sources[dotted] = "project"
+                sources[dotted] = "experiment"
     return sources
 
 
@@ -344,7 +344,7 @@ def _selection_hint(step: str, project_cfg: Any) -> str:
         except NerdUserError:
             groups = []
         lines = counted_lines(groups) if groups else [
-            "The project has no reaction groups yet; import samples with `nerd create samples` first."]
+            "The experiment has no reaction groups yet; import samples with `nerd create samples` first."]
         return "\n".join(lines + ["Run `nerd run mut_count --missing` to count every sample without a result, "
                                   "or name --groups G,... or --samples S,..."])
     return {

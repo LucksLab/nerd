@@ -1,4 +1,4 @@
-"""``nerd query``: one read-only SQL query across the project's store files."""
+"""``nerd query``: one read-only SQL query across the experiment's store files."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def query(
     csv_output: bool = typer.Option(False, "--csv", help="Write rows as CSV to stdout."),
     project: Optional[Path] = PROJECT_OPTION,
 ):
-    """Run one read-only SQL query across the project's store files.
+    """Run one read-only SQL query across the experiment's store files.
 
     Only a single SELECT or WITH statement is accepted. Every file is opened
     read-only and an authorizer refuses writes, ATTACH and PRAGMA. Start with

@@ -116,7 +116,7 @@ function configureMode(mode = "create") {
   const labels = {
     create: ["sample creation", "create"],
     edit: ["input browser", "read only"],
-    view: ["project browser", "view only"],
+    view: ["experiment browser", "view only"],
     analyze: ["interactive analysis", "read only"],
   };
   const [subtitle, badge] = labels[mode] || labels.create;
@@ -765,7 +765,7 @@ function renderStructureConstructChoices() {
     select,
     constructs.map((construct) => ({ value: construct.construct_id, label: construct.disp_name })),
     select.value,
-    constructs.length ? "Choose a construct…" : "No constructs in this project",
+    constructs.length ? "Choose a construct…" : "No constructs in this experiment",
   );
   select.disabled = !constructs.length;
   if (constructs.length && !select.value) select.value = String(constructs[0].construct_id);
@@ -1842,21 +1842,21 @@ document.querySelectorAll("[data-close]").forEach((b) =>
 /* ---------------------------------------------------------------- connect */
 
 $("connectBtn").addEventListener("click", async () => {
-  const project_dir = $("projectDir").value.trim();
-  if (!project_dir) return toast("Enter a project folder path.", "err");
+  const experiment_dir = $("experimentDir").value.trim();
+  if (!experiment_dir) return toast("Enter an experiment folder path.", "err");
   try {
     const data = await post("/api/session/connect", {
-      project_dir,
+      experiment_dir,
       label: $("labelInput").value.trim() || "sample_import",
     });
-    $("connectStatus").textContent = data.is_new_store ? "new project" : "connected";
+    $("connectStatus").textContent = data.is_new_store ? "new experiment" : "connected";
     $("connectStatus").className = "pill pill-ok";
     selectedRowUids = new Set();
     dirtyProbeSampleIds = new Set();
     render(data.state);
     const counts = data.db_entity_counts || {};
     toast(
-      `Connected. ${counts.construct || 0} constructs, ${counts.buffer || 0} buffers already in this project and lab.`,
+      `Connected. ${counts.construct || 0} constructs, ${counts.buffer || 0} buffers already in this experiment and lab.`,
       "ok"
     );
     if (data.restored_draft) toast("Picked up where you left off.", "info");
@@ -2784,7 +2784,7 @@ $("importBtn").addEventListener("click", async () => {
     }).join("");
     $("reviewBody").innerHTML = outcomes;
     render(data.state);
-    toast(data.ok ? "Imported into the project." : "Nothing was imported; see the issues.", data.ok ? "ok" : "err");
+    toast(data.ok ? "Imported into the experiment." : "Nothing was imported; see the issues.", data.ok ? "ok" : "err");
   } catch (e) {
     button.disabled = false;
     toast(e.message, "err");
@@ -3028,7 +3028,7 @@ $("gridApplyBtn").addEventListener("click", async () => {
       await loadTokens();
     }
     if (state.connected) {
-      $("projectDir").value = state.project_dir || "";
+      $("experimentDir").value = state.experiment_dir || "";
       $("labelInput").value = state.label || "";
       $("connectStatus").textContent = "connected";
       $("connectStatus").className = "pill pill-ok";

@@ -1,7 +1,7 @@
 """Task records in a store: ``core_tasks`` and its companions, keyed by ``tsk_`` IDs.
 
 A task is recorded in the file of the person who ran it: their results file
-(``.nerd/results/<netid>.sqlite``), or, for create, the project's inputs
+(``.nerd/results/<netid>.sqlite``), or, for create, the experiment's inputs
 store, which only the owner writes. The tables are A1's ``core_*`` tables
 (see ``docs/design/store-schema.md``): an attempt is keyed by
 ``(task_id, try_index)``, and a state transition by ``(task_id, seq)``.

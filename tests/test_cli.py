@@ -46,7 +46,7 @@ def test_cli_run_create_populates_the_inputs_store(cli_runner, tmp_path):
     assert inputs_rows(root, "SELECT disp_name FROM buffers") == [("test_buffer",)]
     assert inputs_rows(root, "SELECT run_name FROM sequencing_runs") == [("RUN001",)]
     assert inputs_rows(root, "SELECT sample_name, fq_dir FROM samples ORDER BY sample_name") == [
-        ("sample_1", "project:fastqs"), ("sample_2", "project:fastqs")]
+        ("sample_1", "experiment:fastqs"), ("sample_2", "experiment:fastqs")]
     assert inputs_rows(root, "SELECT label FROM reaction_groups") == [("rg_1",)]
     assert inputs_rows(root, "SELECT task_name, label, state FROM core_tasks") == [("create", "cli_run", "completed")]
     assert not (root / ".nerd" / "results").exists()  # create writes only the inputs store

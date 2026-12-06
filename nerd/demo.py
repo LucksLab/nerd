@@ -1,13 +1,13 @@
-"""Copy the demo project out of a nerd source checkout (``nerd demo``).
+"""Copy the demo experiment out of a nerd source checkout (``nerd demo``).
 
 The demo ships about 25 MB of FASTQ files, so it lives in the git repository
 (``demo_folder/``) rather than in the wheel. ``nerd demo`` finds it next to
 the imported ``nerd`` package, which works for editable installs and for
 running from a checkout.
 
-The copy is a new 0.3 project: ``nerd demo`` makes it with ``nerd init``'s
+The copy is a new experiment: ``nerd demo`` makes it with ``nerd init``'s
 code, so you are its owner (your NetID, else your OS login), it has its own
-project_uuid and an empty inputs store, and every step of the quick start
+experiment_id and an empty inputs store, and every step of the quick start
 runs in it as written.
 """
 
@@ -34,7 +34,7 @@ _OUTPUT_DIRS = {
     "nmr_kinetic_fit", "tempgrad_fit", "tempgrad", "mut_count", "probe_timecourse", "timecourse",
     "drop", "nerd_output",
 }
-# The demo's own .nerd/ (its project.toml marks the folder as the demo); the
+# The demo's own .nerd/ (its experiment.toml marks the folder as the demo); the
 # copy gets a new one from `nerd init`.
 _PROJECT_DIR = ".nerd"
 DEMO_NAME = "nerd-demo"
@@ -62,7 +62,7 @@ class DemoError(RuntimeError):
 def source_demo() -> Optional[Path]:
     """The checkout's demo_folder, or None for an installed (non-editable) nerd."""
     candidate = Path(nerd.__file__).resolve().parents[1] / "demo_folder"
-    if (candidate / ".nerd" / "project.toml").is_file():
+    if (candidate / ".nerd" / "experiment.toml").is_file():
         return candidate
     return None
 
@@ -82,7 +82,7 @@ def _ignore_outputs(root: Path):
 
 
 def copy_demo(destination: Path, source: Optional[Path] = None) -> Path:
-    """Copy the demo inputs to ``destination`` (which must not exist or be empty) as a new project."""
+    """Copy the demo inputs to ``destination`` (which must not exist or be empty) as a new experiment."""
     from nerd.settings.services import project_new
 
     source = source or source_demo()

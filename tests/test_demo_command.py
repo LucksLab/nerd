@@ -11,7 +11,7 @@ def test_demo_copies_inputs_but_not_outputs(cli_runner, tmp_path, monkeypatch):
     # Simulate leftovers from running the demo in place.
     fake = tmp_path / "fake_demo"
     (fake / ".nerd").mkdir(parents=True)
-    (fake / ".nerd" / "project.toml").write_text((source / ".nerd" / "project.toml").read_text())
+    (fake / ".nerd" / "experiment.toml").write_text((source / ".nerd" / "experiment.toml").read_text())
     (fake / ".nerd" / "nerd.sqlite").write_text("")
     (fake / "outputs" / "x").mkdir(parents=True)
     (fake / "02_nmr_kinetics" / "nmr_deg_kinetics").mkdir(parents=True)
@@ -26,7 +26,7 @@ def test_demo_copies_inputs_but_not_outputs(cli_runner, tmp_path, monkeypatch):
     # The copy is a new 0.3 project: owned by you, with its own UUID and an empty inputs store.
     project = load_project(target)
     assert project.name == "nerd-demo"
-    assert project.owner and project.project_uuid and project.project_uuid.startswith("prj_")
+    assert project.owner and project.project_uuid and project.project_uuid.startswith("exp_")
     assert (target / ".nerd" / "inputs.sqlite").is_file()
     assert not (target / ".nerd" / "nerd.sqlite").exists()
     assert (target / "02_nmr_kinetics" / "fit_deg.yaml").is_file()

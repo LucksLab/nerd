@@ -1,8 +1,8 @@
 """Packaged executor presets: the lowest settings layer.
 
 An executor uses a preset only when some layer names it (``preset =
-"quest"``); a preset never applies by executor name alone, so a project
-written before 0.3 with an executor called ``quest`` behaves exactly as it
+"quest"``); a preset never applies by executor name alone, so an
+experiment with an executor called ``quest`` and no preset behaves as 0.2
 did. The preset fills only the fields no other layer sets.
 
 A preset holds facts about a cluster that are true for every lab using it.

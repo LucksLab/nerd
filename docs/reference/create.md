@@ -4,7 +4,7 @@
 
 Import constructs, buffers, samples, reaction groups and NMR reactions into the inputs store.
 
-Inputs to import into the project's inputs store: CSV sheets or inline records. Relative paths resolve against this config file; paths inside a sheet resolve against the sheet. Each row's keys are checked by the import (unknown keys are errors). Constructs, buffers, additives and probes resolve against the joined lab's registry, then nerd's built-in probes (dms, etoh).
+Inputs to import into the experiment's inputs store: CSV sheets or inline records. Relative paths resolve against this config file; paths inside a sheet resolve against the sheet. Each row's keys are checked by the import (unknown keys are errors). Constructs, buffers, additives and probes resolve against the joined lab's registry, then nerd's built-in probes (dms, etoh).
 
 - Task: `nerd.tasks.create.CreateTask`
 - Requires: nothing

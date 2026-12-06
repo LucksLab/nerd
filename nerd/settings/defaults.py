@@ -1,4 +1,4 @@
-"""``[defaults.<workflow>]``: analysis settings shared by a lab or a project.
+"""``[defaults.<workflow>]``: analysis settings shared by a lab or an experiment.
 
 A defaults table is a partial workflow block, for example::
 

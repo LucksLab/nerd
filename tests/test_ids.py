@@ -57,7 +57,7 @@ def test_parse_id_rejects_malformed(bad):
 
 
 def test_project_ids_are_uuid7():
-    value = ids.new_id("project")
-    assert value.startswith("prj_") and ids.kind_of(value) == "project"
+    value = ids.new_id("experiment")
+    assert value.startswith("exp_") and ids.kind_of(value) == "experiment"
     assert ids.created_ms(value) > 0
-    assert "project" in ids.GENERATED_KINDS
+    assert "experiment" in ids.GENERATED_KINDS

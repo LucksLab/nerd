@@ -1,12 +1,13 @@
-"""Who runs a task, in which project: the stores a task reads and writes.
+"""Who runs a task, in which experiment: the stores a task reads and writes.
 
-A :class:`Session` names the project root, the person running the task
-(their results file is where results and task records go), the project
-owner (the only person who writes the inputs store) and the project's
-UUID. :func:`open_session` finds them: the project from ``.nerd/project.toml``
-(found from the config, or given), the person from the user config
-(``nerd setup``; your OS login until then, as for ``nerd init``), and the UUID from the project file or, for a project
-made before 0.3, from its inputs store.
+A :class:`Session` names the experiment root, the person running the task
+(their results file is where results and task records go), the experiment
+owner (the only person who writes the inputs store) and the experiment ID.
+:func:`open_session` finds them: the experiment from
+``.nerd/experiment.toml`` (found from the config, or given), the person
+from the user config (``nerd setup``; your OS login until then, as for
+``nerd init``), and the ID from the experiment file or, when it has none,
+from its inputs store.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ PathLike = Union[str, os.PathLike]
 
 @dataclass
 class Session:
-    """One person working in one project."""
+    """One person working in one experiment."""
 
     root: Path
     person: str
@@ -58,10 +59,10 @@ class Session:
         return results_path(self.root, self.person)
 
     def workspace(self) -> Workspace:
-        """The steps' view of the project (inputs and every results file read-only)."""
+        """The steps' view of the experiment (inputs and every results file read-only)."""
         if self._workspace is None:
             if not self.inputs_store.is_file():
-                raise ConfigError("Project %s has no inputs yet (%s does not exist)." % (self.root, self.inputs_store),
+                raise ConfigError("Experiment %s has no inputs yet (%s does not exist)." % (self.root, self.inputs_store),
                                   hint="Import samples or NMR reactions with the create task first.")
             self._workspace = Workspace(self.root, self.person, project_uuid=self.project_uuid,
                                         lease_options=self.lease_options)
@@ -108,7 +109,7 @@ def _uuid_from_inputs(root: Path) -> Optional[str]:
     except StoreError:
         return None
     try:
-        return read_meta(conn).get("project_uuid")
+        return read_meta(conn).get("experiment_id")
     finally:
         conn.close()
 
@@ -135,9 +136,9 @@ def open_session(
     project_config: Optional[ProjectConfig] = None,
     lease_options: Optional[Mapping[str, Any]] = None,
 ) -> Session:
-    """The session for ``person`` (default: you, from ``nerd setup``) in a project.
+    """The session for ``person`` (default: you, from ``nerd setup``) in an experiment.
 
-    The project is ``project_config``, else the one at ``project``, else the
+    The experiment is ``project_config``, else the one at ``project``, else the
     one containing ``config_path`` (or the working directory).
     """
     loaded = project_config
@@ -153,12 +154,12 @@ def open_session(
         person = current_person()
     owner = loaded.owner or _owner_from_inputs(root)
     if not owner:
-        raise ConfigError("Project %s names no owner, so nerd cannot tell who writes its inputs." % root,
-                          hint="Add owner = \"<netid>\" under [project] in .nerd/project.toml.")
+        raise ConfigError("Experiment %s names no owner, so nerd cannot tell who writes its inputs." % root,
+                          hint="Add owner = \"<netid>\" under [experiment] in .nerd/experiment.toml.")
     project_uuid = loaded.project_uuid or _uuid_from_inputs(root)
     if not project_uuid:
-        raise ConfigError("Project %s has no project_uuid, so its stores cannot be created." % root,
-                          hint="Add project_uuid under [project] in .nerd/project.toml (nerd init writes one).")
+        raise ConfigError("Experiment %s has no experiment_id, so its stores cannot be created." % root,
+                          hint="Add experiment_id under [experiment] in .nerd/experiment.toml (nerd init writes one).")
     return Session(root, person, owner, project_uuid, project=loaded, lease_options=dict(lease_options or {}))
 
 

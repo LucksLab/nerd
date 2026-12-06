@@ -1,4 +1,4 @@
-"""``nerd db``: describe and check the project's store files (read-only)."""
+"""``nerd db``: describe and check the experiment's store files (read-only)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from rich.table import Table
 
 from nerd.commands.common import JSON_OPTION, PROJECT_OPTION, fail, project_option, set_json_logging
 
-db_app = typer.Typer(no_args_is_help=True, help="Describe and check the project's store files (read-only).")
+db_app = typer.Typer(no_args_is_help=True, help="Describe and check the experiment's store files (read-only).")
 
 
 @db_app.command("info")
@@ -21,7 +21,7 @@ def database_info(
     project: Optional[Path] = PROJECT_OPTION,
     json_output: bool = JSON_OPTION,
 ):
-    """Describe the project's store files: the inputs store and each person's results file."""
+    """Describe the experiment's store files: the inputs store and each person's results file."""
     from nerd.services.status import store_files
 
     if json_output:
@@ -33,7 +33,7 @@ def database_info(
     if json_output:
         typer.echo(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
         return
-    typer.echo("project_root: %s" % payload["project_root"])
+    typer.echo("experiment_root: %s" % payload["experiment_root"])
     table = Table("role", "owner", "schema", "nerd", "rows", "path")
     for item in payload["files"]:
         table.add_row(str(item["role"]), str(item["owner"]), str(item["schema_version"]),
@@ -55,7 +55,7 @@ def database_schema(
     if json_output:
         set_json_logging(ctx)
     try:
-        # The views' columns do not depend on the project, so this works anywhere.
+        # The views' columns do not depend on the experiment, so this works anywhere.
         schema = status_service.schema()
     except Exception as exc:
         fail(ctx, "Schema failed", exc)
@@ -93,7 +93,7 @@ def database_summary(
     if json_output:
         typer.echo(json.dumps(summary, indent=2, ensure_ascii=False, default=str))
         return
-    typer.echo("project_root: %s" % summary["project_root"])
+    typer.echo("experiment_root: %s" % summary["experiment_root"])
     typer.echo("schema_version: %s" % summary["schema_version"])
     typer.echo("files: %d (%d skipped)" % (len(summary.get("files") or []), len(summary.get("skipped_files") or [])))
     for domain in ("inputs", "results", "mut_count", "timecourse", "tempgrad", "nmr", "tasks"):
@@ -124,7 +124,7 @@ def database_check(
     if json_output:
         typer.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False, default=str))
     else:
-        typer.echo("project_root: %s" % report.project_root)
+        typer.echo("experiment_root: %s" % report.project_root)
         typer.echo("files: %d" % len(report.files))
         for issue in report.issues:
             typer.echo("%-7s %s: %s" % (issue.severity.upper(), issue.code, issue.message))

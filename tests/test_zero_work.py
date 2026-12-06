@@ -30,7 +30,7 @@ def test_an_empty_selection_fails_before_any_task_is_recorded(cli_runner, tmp_pa
     assert "nerd create nmr" in excinfo.value.hint
     assert _states(root) == []
     as_person("ekc")
-    result = cli_runner.invoke(app, ["--project", str(root), "run", "nmr_kinetic_fit", str(config)])
+    result = cli_runner.invoke(app, ["--experiment", str(root), "run", "nmr_kinetic_fit", str(config)])
     assert result.exit_code == 1
     assert "No deg NMR reactions in the inputs" in result.output
     assert _states(root) == []
@@ -115,7 +115,7 @@ def test_ode_fit_engine_is_refused_before_any_work(cli_runner, tmp_path):
         service.run_task("timecourse", config, project=root, person="ekc")
 
     as_person("ekc")
-    result = cli_runner.invoke(app, ["--project", str(root), "run", "timecourse", str(config)])
+    result = cli_runner.invoke(app, ["--experiment", str(root), "run", "timecourse", str(config)])
     assert result.exit_code == 1
     line = next(text for text in result.output.splitlines() if "not implemented yet" in text)
     available = line.split("available: ", 1)[1].rstrip(".").split(", ")

@@ -59,7 +59,7 @@ def test_the_demo_sheet_imports_end_to_end(tmp_path):
     assert count(store, "reaction_group_members") == 78
     # Paths in the sheet resolve against the sheet, and are stored relative to the project.
     (fq_dir,) = {r["fq_dir"] for r in query(store, "SELECT DISTINCT fq_dir FROM samples")}
-    assert fq_dir == "project:demo_data/probe_data"
+    assert fq_dir == "experiment:demo_data/probe_data"
     assert resolve_input_path(REPO / "demo_folder", fq_dir) == \
         (DEMO_SHEET.parent / "../../../demo_data/probe_data").resolve()
     # Issues point at sheet lines: the first data row is line 2.

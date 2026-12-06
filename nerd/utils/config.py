@@ -202,7 +202,7 @@ def output_dir_for(cfg: Dict[str, Any]) -> Path:
         if origin is None:
             raise ConfigPathError(
                 "run.output_dir is not set and the config has no source file; set "
-                "run.output_dir to an absolute path or run inside a nerd project."
+                "run.output_dir to an absolute path or run inside a nerd experiment."
             )
         value = "nerd_output"
     return Path(resolve_relative(str(value), origin))

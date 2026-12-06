@@ -107,8 +107,8 @@ class RunOptions(StrictModel):
     label: str = opt(meaning="Per-run label; outputs go to <output_dir>/<label>/.",
                      example="analysis-01", template=True)
     output_dir: Optional[str] = opt(
-        None, "Output directory (default: the project's outputs/, else nerd_output next to the config).")
-    executor: Optional[str] = opt(None, "Executor profile name (from .nerd/project.toml or `executors`).")
+        None, "Output directory (default: the experiment's outputs/, else nerd_output next to the config).")
+    executor: Optional[str] = opt(None, "Executor profile name (from .nerd/experiment.toml or `executors`).")
     executor_profile: Optional[str] = opt(None, "Executor profile name used when `executor` is not set.")
     backend: Optional[str] = opt(None, "Legacy runner backend for in-process runs (local).")
     threads: Optional[int] = opt(None, "CPUs requested for the task.")
@@ -131,7 +131,7 @@ class RunOptions(StrictModel):
 # ---------------------------------------------------------------------------
 
 class CreateOptions(WorkflowOptions):
-    """Inputs to import into the project's inputs store: CSV sheets or inline
+    """Inputs to import into the experiment's inputs store: CSV sheets or inline
     records. Relative paths resolve against this config file; paths inside a
     sheet resolve against the sheet. Each row's keys are checked by the
     import (unknown keys are errors). Constructs, buffers, additives and
@@ -564,8 +564,8 @@ REMOVED_WORKFLOWS: Dict[str, str] = {
     "drop": "`drop` was removed: 0.3 has no drop flags; name the samples to leave out in `exclude:` "
             "in the mut_count, timecourse or tempgrad block.",
 }
-#: Top-level config sections. ``qc`` at the root holds project-wide thresholds
-#: inherited from .nerd/project.toml; in YAML, thresholds go in the workflow block.
+#: Top-level config sections. ``qc`` at the root holds experiment-wide thresholds
+#: inherited from .nerd/experiment.toml; in YAML, thresholds go in the workflow block.
 ROOT_SECTIONS: Tuple[str, ...] = WORKFLOWS + tuple(SECTION_MODELS) + ("run", "executors", "containers", "qc")
 #: The step each workflow records (create records none).
 WORKFLOW_STEPS: Dict[str, Optional[str]] = {name: spec.step for name, spec in WORKFLOW_SPECS.items()}

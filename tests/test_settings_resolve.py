@@ -33,7 +33,7 @@ def write_user(config: Path, body: str) -> Path:
 
 def make_project(root: Path, body: str = "", **render) -> Path:
     (root / ".nerd").mkdir(parents=True, exist_ok=True)
-    (root / ".nerd" / "project.toml").write_text(render_project_toml("P", **render) + body)
+    (root / ".nerd" / "experiment.toml").write_text(render_project_toml("P", **render) + body)
     return root
 
 
@@ -71,17 +71,17 @@ def test_each_layer_wins_over_the_ones_below_and_reports_its_source(tmp_path, se
     # Shared fields: flag -> env -> project -> lab -> preset.
     partition = settings.where("executors.quest.partition")
     assert (partition.value, partition.source) == ("flag-part", "flag")
-    assert [s for s, _, _ in partition.overridden] == ["project", "lab"]
+    assert [s for s, _, _ in partition.overridden] == ["experiment", "lab"]
 
     # Personal fields: flag -> env -> user -> project -> lab -> preset.
     host = settings.where("executors.quest.host")
     assert (host.value, host.source, host.origin) == ("env-alias", "env", "NERD_SSH_HOST_QUEST")
     assert [(s, v) for s, _, v in host.overridden] == [
-        ("user", "user-alias"), ("project", "proj-alias"), ("preset", "quest")]
+        ("user", "user-alias"), ("experiment", "proj-alias"), ("preset", "quest")]
 
     account = settings.where("executors.quest.account")
     assert (account.value, account.source) == ("user-acct", "user")
-    assert [s for s, _, _ in account.overridden] == ["project", "lab"]
+    assert [s for s, _, _ in account.overridden] == ["experiment", "lab"]
     assert account.origin == str(settings_home)
 
     kind = settings.where("executors.quest.type")
@@ -101,9 +101,9 @@ def test_personal_resources_beat_the_project_key_by_key(tmp_path, settings_home,
     project = load_project(root)
     memory = project.settings.where("executors.quest.resources.memory")
     assert (memory.value, memory.source) == ("64G", "user")
-    assert [s for s, _, _ in memory.overridden] == ["project"]
+    assert [s for s, _, _ in memory.overridden] == ["experiment"]
     cpus = project.settings.where("executors.quest.resources.cpus")
-    assert (cpus.value, cpus.source) == (4, "project")
+    assert (cpus.value, cpus.source) == (4, "experiment")
     assert project.executors["quest"]["resources"] == {
         "cpus": 4, "memory": "64G", "account": "lab-acct"}
 
@@ -113,7 +113,7 @@ def test_plain_keys_resolve_by_layer(tmp_path, settings_home, monkeypatch):
     settings = load_project(root).settings
     assert settings.where("lab.name").source == "lab"
     assert settings.where("user.netid").value == "abc123"
-    assert settings.where("project.name").source == "project"
+    assert settings.where("experiment.name").source == "experiment"
     lab_path = settings.where("lab.path")
     assert lab_path.source == "user" and lab_path.value == str(tmp_path / "lab")
     other = make_lab(tmp_path / "other")
@@ -157,7 +157,7 @@ def test_executors_merge_field_by_field_and_resources_key_by_key(tmp_path, setti
     unfilled = load_executor_profile({"executors": project.executors}, "quest", fill_user=False)
     assert unfilled.options["remote_base_dir"] == "/scratch/{user}/nerd-runs"
     sources = {key: s.source for key, s in project.settings.executor("quest").fields.items()}
-    assert sources["resources.cpus"] == "project"
+    assert sources["resources.cpus"] == "experiment"
     assert sources["resources.account"] == "lab"
     assert sources["resources.memory"] == "user"
 
@@ -176,7 +176,7 @@ def test_user_only_executor_entries_are_ignored(tmp_path, settings_home, monkeyp
     project = load_project(root)
     assert "mine" not in project.executors
     assert project.settings.user_only_executors() == ["mine"]
-    with pytest.raises(SettingsError, match="only a project or lab defines one"):
+    with pytest.raises(SettingsError, match="only an experiment or lab defines one"):
         project.settings.executor("mine")
 
 
@@ -204,7 +204,7 @@ def test_user_config_overrides_an_old_projects_literal_host_and_folders(tmp_path
             'remote_base_dir = "/scratch/old123/nerd-runs"\n'
             'container_cache_dir = "/scratch/old123/cache"\npartition = "buyin"\n')
     make_project(tmp_path / "p", body)
-    project_file = tmp_path / "p" / ".nerd" / "project.toml"
+    project_file = tmp_path / "p" / ".nerd" / "experiment.toml"
     before = project_file.read_text()
     write_user(settings_home, '[user]\nname = "Ada"\nnetid = "abc123"\n\n'
                '[executors.quest]\nhost = "quest-ada"\n'
@@ -219,7 +219,7 @@ def test_user_config_overrides_an_old_projects_literal_host_and_folders(tmp_path
     for field in ("host", "remote_base_dir", "container_cache_dir"):
         setting = project.settings.where("executors.quest.%s" % field)
         assert setting.source == "user" and setting.origin == str(settings_home)
-        assert setting.overridden[0][0] == "project"
+        assert setting.overridden[0][0] == "experiment"
     assert project_file.read_text() == before
 
 
@@ -350,7 +350,7 @@ def test_project_qc_replaces_the_lab_per_check(tmp_path, settings_home):
     assert project.qc["mut_count"]["read_depth_min"] == {"warn": 10.0}
     settings = project.settings
     warn = settings.where("qc.mut_count.read_depth_median.warn")
-    assert warn.source == "project" and warn.overridden[0][:1] == ("lab",)
+    assert warn.source == "experiment" and warn.overridden[0][:1] == ("lab",)
     assert settings.where("qc.mut_count.read_depth_min.warn").source == "lab"
     with pytest.raises(SettingsError, match="replaces the lower layers"):
         settings.where("qc.mut_count.read_depth_median.fail")
@@ -382,7 +382,7 @@ def test_defaults_merge_lab_then_project_then_yaml(tmp_path, settings_home, monk
     root = make_project(tmp_path / "p", "\n[defaults.mut_count.params]\namplicon = false\n")
     project = load_project(root)
     assert project.defaults["mut_count"]["params"] == {"dms_mode": True, "amplicon": False}
-    assert project.settings.where("defaults.mut_count.params.amplicon").source == "project"
+    assert project.settings.where("defaults.mut_count.params.amplicon").source == "experiment"
     assert project.settings.where("defaults.mut_count.params.dms_mode").source == "lab"
 
     (root / "configs").mkdir()
@@ -421,7 +421,7 @@ def test_defaults_are_checked_against_the_spec(tmp_path, settings_home):
 
 def test_settings_from_layers_without_files():
     lab_like = Layer("lab", "lab.toml", {"qc": {"mut_count": {"read_depth_min": {"warn": 1.0}}}})
-    settings = Settings(project=Layer("project", "p.toml", {"executors": {"x": {"type": "local"}}}),
+    settings = Settings(project=Layer("experiment", "p.toml", {"executors": {"x": {"type": "local"}}}),
                         environ={})
     settings.lab_layer = lab_like
     assert settings.merged_qc() == {"mut_count": {"read_depth_min": {"warn": 1.0}}}

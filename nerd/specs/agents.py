@@ -1,4 +1,7 @@
-"""Render AGENTS.md (repository and project level) from the specs."""
+"""Render AGENTS.md (repository and experiment level) from the specs.
+
+``project=True`` renders the AGENTS.md ``nerd init`` writes into an experiment.
+"""
 
 from __future__ import annotations
 
@@ -33,16 +36,16 @@ def render_agents_md(*, project: bool = False) -> str:
     """Instructions for coding agents (and people) driving nerd."""
     from nerd.reporting.summary import EXIT_FAILED, EXIT_OK, EXIT_PARTIAL, EXIT_WARNINGS
 
-    where = "this nerd project" if project else "the nerd repository"
+    where = "this nerd experiment" if project else "the nerd repository"
     lines = [
         "# AGENTS.md",
         "",
         "<!-- Generated from nerd/specs by %s; do not edit by hand. -->" % (
             "`nerd init`" if project else "scripts/gen_docs.py"),
         "",
-        "How to drive nerd in %s. nerd turns YAML configs into tasks. The project "
-        "owner's imports go in `.nerd/inputs.sqlite`; each person's results go in "
-        "`.nerd/results/<netid>.sqlite`." % where,
+        "How to drive nerd in %s. nerd turns YAML configs into tasks. An experiment is a "
+        "folder with `.nerd/experiment.toml` and one owner. The owner's imports go in "
+        "`.nerd/inputs.sqlite`; each person's results go in `.nerd/results/<netid>.sqlite`." % where,
         "",
         "## Workflows, in step order",
         "",
@@ -87,13 +90,15 @@ def render_agents_md(*, project: bool = False) -> str:
         "- Flags work with or without CONFIG: `--missing` (what has no result yet), "
         "`--groups A,B`, `--samples A,B`, `--exclude A,B`, `--uses SUBJECT=RESULT_ID`, `--force`, "
         "and `--set KEY=VALUE` for any key of the step's block (`run.KEY` for the run block). "
-        "Values merge in order: lab defaults, project defaults, CONFIG, flags; the result is "
+        "Values merge in order: lab defaults, experiment defaults, CONFIG, flags; the result is "
         "validated like a YAML config, and `--dry-run` shows each value with its source. "
         "With no CONFIG and no selection, the run stops and the hint says what to select.",
         "- An identical config with unchanged inputs is a cache hit; set `force: true` "
         "in the workflow block (or pass `--force`) to make new result versions.",
-        "- Only the project owner imports inputs with `nerd create`; anyone with the project "
-        "folder runs the steps and records results in their own results file.",
+        "- Only the experiment owner imports inputs with `nerd create`; anyone with the "
+        "experiment folder runs the steps and records results in their own results file. "
+        "`--experiment PATH` (or `NERD_EXPERIMENT`) names the experiment when you are not "
+        "inside it.",
         "",
         "## Sample sheets and environment checks",
         "",
@@ -101,7 +106,7 @@ def render_agents_md(*, project: bool = False) -> str:
         "names; `nerd samples check SHEET` checks rows and references; `nerd samples tokens` "
         "lists the filename pattern tokens.",
         "- `nerd create samples SHEET.csv` imports a sheet without writing a YAML config.",
-        "- `nerd doctor [CONFIG...]` checks the project, its store files, executors, ShapeMapper, "
+        "- `nerd doctor [CONFIG...]` checks the experiment, its store files, executors, ShapeMapper, "
         "R and FASTQs (`--offline` skips SSH checks).",
         "- `nerd setup`, `nerd executor add` and `nerd defaults edit` ask questions only in a "
         "terminal. Without one (or with `--no-input` or `NERD_NO_INPUT=1`) they ask nothing: pass "
@@ -152,5 +157,7 @@ def render_agents_md(*, project: bool = False) -> str:
             "- Tests: `python -m pytest -q`. Demo: "
             "`NERD=\"python -m nerd.cli\" bash scripts/run_demo.sh`.",
             "- Breaking changes go in `CHANGELOG.md`.",
+            "- In the code, an experiment is still called a project (`ProjectConfig`, "
+            "`find_project`).",
         ]
     return "\n".join(lines) + "\n"

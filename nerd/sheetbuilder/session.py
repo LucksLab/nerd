@@ -11,7 +11,9 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from nerd.project import ProjectConfig, load_project, project_file_for
+from nerd.project import (
+    LEGACY_PROJECT_FILE, ProjectConfig, legacy_project_error, load_project, project_file_for,
+)
 
 from .catalog import EntityCatalog
 from .groups import GroupSet
@@ -27,7 +29,7 @@ class Session:
     def __init__(self) -> None:
         self.project_dir: Optional[Path] = None
         self.project_config: Optional[ProjectConfig] = None
-        #: The project's inputs store (.nerd/inputs.sqlite); read-only here.
+        #: The experiment's inputs store (.nerd/inputs.sqlite); read-only here.
         self.inputs_store: Optional[Path] = None
         self.output_dir: Optional[Path] = None
         self.label: str = "sample_import"
@@ -54,7 +56,7 @@ class Session:
         *,
         read_only: bool = False,
     ) -> Dict[str, Any]:
-        """Open a 0.3 project: its inputs store and lab registry become the catalog.
+        """Open an experiment: its inputs store and lab registry become the catalog.
 
         Nothing here writes a store; the create workspace imports through
         the create task (`nerd create samples`' code). ``read_only`` is kept
@@ -66,7 +68,9 @@ class Session:
         requested = Path(project_dir).expanduser()
         marker = project_file_for(requested, require=False)
         if not marker.is_file():
-            raise ValueError("No nerd project at %s; create one with `nerd project new`." % requested)
+            if (marker.parent / LEGACY_PROJECT_FILE.name).is_file():
+                raise legacy_project_error(marker.parent.parent)
+            raise ValueError("No nerd experiment at %s; create one with `nerd experiment new`." % requested)
         project_config = load_project(marker)
         project = project_config.root
         refuse_legacy_project(project, project_config.database)
@@ -87,9 +91,9 @@ class Session:
         restored = self.load_draft()
 
         return {
-            "project_dir": str(project),
-            "project_id": project_config.name,
-            "project_file": str(project_config.source_path),
+            "experiment_dir": str(project),
+            "experiment_name": project_config.name,
+            "experiment_file": str(project_config.source_path),
             "inputs_store": str(self.inputs_store),
             "output_dir": str(self.output_dir),
             "is_new_store": not self.inputs_store.is_file(),

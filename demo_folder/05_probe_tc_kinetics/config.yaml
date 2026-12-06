@@ -41,4 +41,4 @@ timecourse:
   # Metadata mirrored into result artifacts for provenance.
   global_metadata:
     analyst: demo_user
-    notes: "Baseline python engine demo on the demo project"
+    notes: "Baseline python engine demo on the demo experiment"

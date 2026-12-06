@@ -17,7 +17,7 @@ recognized as a store by its ``application_id`` before it is opened, so a
 0.2 database is refused without being opened for writing.
 
 ``nerd_meta`` keys: ``role``, ``schema_version``, ``nerd_version``,
-``project_uuid``, ``owner`` (a people.id), ``created_at``,
+``experiment_id``, ``owner`` (a people.id), ``created_at``,
 ``derived_fingerprint`` (dictionary and role guards in code, so an unchanged
 store is not rewritten), and for saved stores ``sealed`` and ``sealed_at``.
 """
@@ -146,7 +146,7 @@ def is_legacy_database(path: PathLike) -> bool:
 def refuse_legacy_project(root: PathLike, database: Optional[PathLike] = None) -> None:
     """Raise :class:`LegacyDatabaseError` for a 0.2 project: a 0.2 database and no inputs store.
 
-    ``database`` is the project's ``[paths].database`` (default ``.nerd/nerd.sqlite``).
+    ``database`` is the experiment's ``[paths].database`` (default ``.nerd/nerd.sqlite``).
     """
     root = Path(root)
     if (root / ".nerd" / "inputs.sqlite").exists():
@@ -166,7 +166,7 @@ def _upsert_meta(conn: sqlite3.Connection, key: str, value: Optional[str]) -> No
 
 def _create(path: Path, role: str, owner: Optional[str], project_uuid: Optional[str]) -> None:
     if not owner or not project_uuid:
-        raise StoreError("Creating %s %s store needs owner and project_uuid." % (roles.article(role), role))
+        raise StoreError("Creating %s %s store needs an owner and an experiment ID." % (roles.article(role), role))
     owner_id = schema.person_id(owner)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(".%s.%d.creating" % (path.name, os.getpid()))
@@ -184,7 +184,7 @@ def _create(path: Path, role: str, owner: Optional[str], project_uuid: Optional[
             "role": role,
             "schema_version": str(schema.SCHEMA_VERSION),
             "nerd_version": nerd_version(),
-            "project_uuid": str(project_uuid),
+            "experiment_id": str(project_uuid),
             "owner": owner_id,
             "created_at": schema.utc_now(),
             "derived_fingerprint": derived_fingerprint(role),
@@ -248,9 +248,9 @@ def _verify(
     if version < schema.SCHEMA_VERSION:
         raise StoreError("%s uses store schema %d, which this nerd (%d) cannot read; re-create it." % (
             path, version, schema.SCHEMA_VERSION))
-    if project_uuid is not None and meta.get("project_uuid") != str(project_uuid):
-        raise StoreError("%s belongs to project %s, not %s; check that it is in the right project folder."
-                         % (path, meta.get("project_uuid"), project_uuid))
+    if project_uuid is not None and meta.get("experiment_id") != str(project_uuid):
+        raise StoreError("%s belongs to experiment %s, not %s; check that it is in the right experiment folder."
+                         % (path, meta.get("experiment_id"), project_uuid))
     if read_only:
         return
     if owner is not None and schema.person_id(owner) != meta.get("owner"):
@@ -276,11 +276,12 @@ def open_store(
         path: The store file.
         role: ``inputs``, ``results`` or ``saved``.
         create: Create the store when the file is missing (or empty).
-            ``owner`` and ``project_uuid`` are required then.
+            ``owner`` and ``project_uuid`` (the experiment ID) are required then.
         owner: NetID or people.id. Recorded when creating; when writing an
             existing store it must match the recorded owner.
-        project_uuid: Recorded when creating; otherwise, when given, it must
-            match the recorded project.
+        project_uuid: The experiment ID (``exp_...``), recorded as
+            ``experiment_id`` when creating; otherwise, when given, it must
+            match the recorded one.
         read_only: Open with ``mode=ro``; nothing is written, not even the
             dictionary refresh.
 
@@ -297,7 +298,7 @@ def open_store(
     header = _header(path)
     if not header:
         if not create:
-            raise StoreError("No nerd store at %s; check the path, or create the project first." % path)
+            raise StoreError("No nerd store at %s; check the path, or create the experiment first." % path)
         _create(path, role, owner, project_uuid)
         header = _header(path)
     if _application_id(header) != schema.APPLICATION_ID:

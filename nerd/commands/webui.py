@@ -65,7 +65,7 @@ def _launch_webui(ctx: typer.Context, mode: str, project: Optional[Path], host: 
         raise typer.Exit(code=1)
 
     typer.echo("Serving nerd Web UI (%s) at http://%s:%s" % (mode, host, port))
-    typer.echo("project: %s" % info["project_dir"])
+    typer.echo("experiment: %s" % info["experiment_dir"])
     typer.echo("inputs_store: %s" % info["inputs_store"])
     typer.echo("output_directory: %s" % info["output_dir"])
 
@@ -86,7 +86,8 @@ def _webui_command(mode: str, help_text: str):
     def command(
         ctx: typer.Context,
         project: Optional[Path] = typer.Option(
-            None, "--project", "-p", help="Project root or direct .nerd/project.toml; defaults to project discovery."),
+            None, "--experiment", "-e",
+            help="Experiment root or direct .nerd/experiment.toml; defaults to experiment discovery."),
         host: str = typer.Option("127.0.0.1", "--host"),
         port: int = typer.Option(WEBUI_DEFAULT_PORTS[mode], "--port"),
         open_browser: bool = typer.Option(True, "--open-browser/--no-open-browser"),
@@ -99,7 +100,7 @@ def _webui_command(mode: str, help_text: str):
     return command
 
 
-webui_create = _webui_command("create", "Build sample sheets and import them into the project.")
-webui_edit = _webui_command("edit", "Browse the project's inputs (read-only; editing returns in a later release).")
-webui_view = _webui_command("view", "Browse the project's inputs and results in a read-only Web UI.")
+webui_create = _webui_command("create", "Build sample sheets and import them into the experiment.")
+webui_edit = _webui_command("edit", "Browse the experiment's inputs (read-only; editing returns in a later release).")
+webui_view = _webui_command("view", "Browse the experiment's inputs and results in a read-only Web UI.")
 webui_analyze = _webui_command("analyze", "Interactively compare probing modification rates and time courses.")

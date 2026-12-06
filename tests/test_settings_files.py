@@ -73,14 +73,14 @@ def test_relative_lab_path_resolves_against_the_config_file(settings_home):
 @pytest.mark.parametrize(("body", "message"), [
     ('[user]\nnmae = "x"\n', "unknown key 'nmae'. Did you mean 'name'"),
     ('[usr]\nname = "x"\n', "Did you mean 'user'"),
-    ('[qc.mut_count.read_depth_min]\nwarn = 1\n', "belongs in lab.toml or .nerd/project.toml"),
+    ('[qc.mut_count.read_depth_min]\nwarn = 1\n', "belongs in lab.toml or .nerd/experiment.toml"),
     ('[executors.quest]\npartition = "x"\n', "is shared by the lab"),
     ('[executors.quest]\nhots = "x"\n', "Did you mean 'host'"),
     ('[executors.quest]\npassword = "x"\n', "credentials never go in nerd files"),
     ('[executors.quest.resources]\nmemroy = "1G"\n', "Did you mean 'memory'"),
     ('[user]\nnetid = "ABC 123"\n', "is not a NetID"),
     ('[lab]\nname = "Lucks"\n', "lives in the lab's lab.toml"),
-    ('[[recent_projects]]\nname = "x"\n', "path must be a non-empty string"),
+    ('[[recent_experiments]]\nname = "x"\n', "path must be a non-empty string"),
     ('[user\n', "Malformed TOML"),
 ])
 def test_user_config_errors_are_one_line_and_actionable(settings_home, body, message):
@@ -96,8 +96,8 @@ def test_remember_project_keeps_one_entry_per_project_newest_first(settings_home
     for name in ("a", "b", "a"):
         remember_project(tmp_path / name, name=name, project_uuid=None, now=name)
     assert [p.name for p in load_user_config().recent_projects] == ["a", "b"]
-    remember_project(tmp_path / "moved", name="b", project_uuid="prj_x", now="1")
-    remember_project(tmp_path / "moved2", name="b", project_uuid="prj_x", now="2")
+    remember_project(tmp_path / "moved", name="b", project_uuid="exp_x", now="1")
+    remember_project(tmp_path / "moved2", name="b", project_uuid="exp_x", now="2")
     paths = [Path(p.path).name for p in load_user_config().recent_projects]
     assert paths == ["moved2", "a", "b"]
 
@@ -182,7 +182,7 @@ def test_dumps_round_trips_tables_arrays_and_scalars():
         "executors": {"quest": {"host": "q", "resources": {"cpus": 8}},
                       "with space": {"type": "local"}},
         "empty": {},
-        "recent_projects": [{"path": "/a", "name": "A"}, {"path": "/b"}],
+        "recent_experiments": [{"path": "/a", "name": "A"}, {"path": "/b"}],
         "dropped": None,
     }
     parsed = tomllib.loads(dumps(data))

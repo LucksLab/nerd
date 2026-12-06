@@ -102,8 +102,8 @@ def test_plugin_doctor_inherits_requested_executor_from_project_toml(
     nerd_dir = project / ".nerd"
     config_dir.mkdir(parents=True)
     nerd_dir.mkdir()
-    (nerd_dir / "project.toml").write_text(
-        "[project]\n"
+    (nerd_dir / "experiment.toml").write_text(
+        "[experiment]\n"
         "name = 'test'\n"
         "default_executor = 'local'\n"
         "[paths]\n"

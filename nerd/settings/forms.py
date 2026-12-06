@@ -34,7 +34,7 @@ class FormField:
     optional: bool = True
     #: The value set by a layer (None when only the default applies).
     value: Any = None
-    #: spec (nothing sets it), lab or project.
+    #: spec (nothing sets it), lab or experiment.
     source: str = "spec"
     #: The file the value came from ("" for the spec).
     origin: str = ""

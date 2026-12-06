@@ -6,7 +6,7 @@ nmr_kinetic_fit:
   # Limit to some of the reactions imported by
   # 01_create_samples/configs/create_nmr_deg_samples.yaml, by kinetic data
   # folder or nmr_ ID. If you skip this key, every 'deg' reaction in the
-  # project is fitted.
+  # experiment is fitted.
   # nmr_reactions: [dms_schwalbe_25C_rep1, dms_schwalbe_25C_rep2]
 
   # lmfit_deg takes no plugin_options: it starts from lmfit's own guess.

@@ -122,7 +122,7 @@ def test_nmr_reaction_keys_are_checked_by_the_import(tmp_path):
     from nerd.inputs import create_inputs
 
     report = create_inputs(tmp_path / "inputs.sqlite", {"nmr_reactions": [{"reaction_typ": "deg"}]},
-                           owner="ppl_a", project_uuid="prj_" + "0" * 32, dry_run=True, lab=False)
+                           owner="ppl_a", project_uuid="exp_" + "0" * 32, dry_run=True, lab=False)
     assert any("Did you mean 'reaction_type'?" in issue.line() for issue in report.issues)
 
 

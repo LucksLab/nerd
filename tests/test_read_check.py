@@ -49,7 +49,7 @@ def test_a_dangling_use_is_reported(demo, tmp_path):
     issue = next(i for i in report.errors if i.ref_kind == "result")
     assert (issue.file, issue.table, issue.column, issue.row, issue.ref_id) == (
         str(smf.resolve()), "result_uses", "used_id", project.results["smf_tc_37_4"], "res_" + "0" * 32)
-    assert "in no file of the project" in issue.message and issue.hint
+    assert "in no file of the experiment" in issue.message and issue.hint
     assert "error:" in issue.line() and "smf.sqlite" in issue.line()
 
 

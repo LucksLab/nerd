@@ -47,7 +47,7 @@ def test_run_detach_submits_through_the_service_with_the_project(cli_runner, tmp
     monkeypatch.setattr(service, "submit_task", fake_submit)
     monkeypatch.setattr(service, "show_task", fake_show)
     result = cli_runner.invoke(app, [
-        "run", "mut_count", str(config_path), "--detach", "--profile", "quest", "--project", str(root),
+        "run", "mut_count", str(config_path), "--detach", "--profile", "quest", "--experiment", str(root),
     ])
 
     assert result.exit_code == 0, result.output
@@ -90,7 +90,7 @@ def test_task_subcommands_share_the_explicit_project(cli_runner, tmp_path, monke
 
     monkeypatch.setattr(service, "reconcile", fake_reconcile)
     monkeypatch.setattr(service, "show_task", fake_show)
-    result = cli_runner.invoke(app, ["task", "show", TASK_ID, "--project", str(root), "--details"])
+    result = cli_runner.invoke(app, ["task", "show", TASK_ID, "--experiment", str(root), "--details"])
 
     assert result.exit_code == 0, result.output
     assert observed == [("reconcile", root.resolve(), TASK_ID), ("show", root.resolve(), TASK_ID)]
@@ -102,7 +102,7 @@ def test_task_subcommands_share_the_explicit_project(cli_runner, tmp_path, monke
 
     # The same project given to nerd itself, before the command.
     observed.clear()
-    again = cli_runner.invoke(app, ["--project", str(root), "task", "show", TASK_ID])
+    again = cli_runner.invoke(app, ["--experiment", str(root), "task", "show", TASK_ID])
     assert again.exit_code == 0, again.output
     assert [entry[1] for entry in observed] == [root.resolve(), root.resolve()]
 
@@ -117,12 +117,12 @@ def test_lifecycle_commands_route_to_the_service(cli_runner, tmp_path, monkeypat
     monkeypatch.setattr(service, "show_task", lambda session, task_id, *, refresh=True: task_row(task_id))
 
     for name in ("cancel", "retry", "collect"):
-        result = cli_runner.invoke(app, ["task", name, TASK_ID, "--project", str(root)])
+        result = cli_runner.invoke(app, ["task", name, TASK_ID, "--experiment", str(root)])
         assert result.exit_code == 0, result.output
         assert "Deprecated:" not in result.output
     assert calls == [("cancel", TASK_ID), ("retry", TASK_ID), ("collect", TASK_ID)]
     # 0.2's top-level wrapper is gone.
-    legacy = cli_runner.invoke(app, ["cancel", TASK_ID, "--project", str(root)])
+    legacy = cli_runner.invoke(app, ["cancel", TASK_ID, "--experiment", str(root)])
     assert legacy.exit_code == 2 and "No such command 'cancel'" in legacy.output
 
 
@@ -139,7 +139,7 @@ def test_task_list_filters_are_forwarded(cli_runner, tmp_path, monkeypatch):
 
     monkeypatch.setattr(service, "list_tasks", fake_list)
     result = cli_runner.invoke(app, [
-        "task", "list", "--project", str(root), "--label", "batch-a",
+        "task", "list", "--experiment", str(root), "--label", "batch-a",
         "--state", "failed", "--workflow", "mut_count", "--limit", "3",
     ])
 
@@ -148,6 +148,6 @@ def test_task_list_filters_are_forwarded(cli_runner, tmp_path, monkeypatch):
     assert observed == {"root": root.resolve(), "label": "batch-a", "state": "failed", "task_name": "mut_count",
                         "limit": 3, "refresh": True}
 
-    alias = cli_runner.invoke(app, ["task", "list", "--project", str(root), "-w", "nmr_create", "--no-refresh"])
+    alias = cli_runner.invoke(app, ["task", "list", "--experiment", str(root), "-w", "nmr_create", "--no-refresh"])
     assert alias.exit_code == 0, alias.output
     assert observed["task_name"] == "create" and observed["refresh"] is False

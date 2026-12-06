@@ -35,7 +35,7 @@ def test_create_then_reopen(tmp_path):
 
 
 def test_create_needs_owner_and_project(tmp_path):
-    with pytest.raises(StoreError, match="needs owner and project_uuid"):
+    with pytest.raises(StoreError, match="needs an owner and an experiment ID"):
         open_store(tmp_path / "inputs.sqlite", "inputs", create=True, owner="ekc")
     assert _files(tmp_path) == []
 
@@ -82,7 +82,7 @@ def test_legacy_error_is_one_line_with_the_fix(tmp_path, released):
         open_store(path, "inputs")
     message = str(info.value)
     assert "\n" not in message and message.startswith(str(path))
-    assert "nerd project new" in info.value.hint and "re-import" in info.value.hint
+    assert "nerd experiment new" in info.value.hint and "re-import" in info.value.hint
 
 
 def test_refuses_other_files(tmp_path):
@@ -119,7 +119,7 @@ def test_only_the_owner_opens_for_writing(tmp_path):
 def test_project_must_match_when_given(tmp_path):
     path = tmp_path / "ekc.sqlite"
     _create(path).close()
-    with pytest.raises(StoreError, match="belongs to project"):
+    with pytest.raises(StoreError, match="belongs to experiment"):
         open_store(path, "results", project_uuid=str(uuid.uuid4()), read_only=True)
 
 

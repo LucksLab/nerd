@@ -1,6 +1,6 @@
 """One schema for every nerd store (schema version 1 of the 0.3 layout).
 
-A project keeps its inputs in ``.nerd/inputs.sqlite`` and each person's
+An experiment keeps its inputs in ``.nerd/inputs.sqlite`` and each person's
 results in ``.nerd/results/<netid>.sqlite``; the lab keeps one
 ``saved/<netid>/<result_id>.sqlite`` per saved result. All three use the DDL
 below. ``nerd_meta.role`` says which tables a file may write (see
@@ -206,7 +206,7 @@ CREATE TABLE people (
     name TEXT
 )"""),
 
-    # --- inputs: what the project owner enters ----------------------------------
+    # --- inputs: what the experiment owner enters -------------------------------
     ("sequencing_runs", INPUTS, """
 CREATE TABLE sequencing_runs (
     id TEXT PRIMARY KEY %(sequencing_run)s,

@@ -4,15 +4,15 @@ An executor's fields split by owner (:mod:`nerd.settings.schema`):
 
 * **shared** fields (type, preset, partition, the module preamble) describe
   the cluster and the lab's allocation. ``executor add`` writes them to the
-  project's ``.nerd/project.toml`` or the lab's ``lab.toml`` (``--scope``);
+  experiment's ``.nerd/experiment.toml`` or the lab's ``lab.toml`` (``--scope``);
 * **personal** fields (your SSH alias, NetID, ``/scratch`` folders, and an
   account or resources of your own) describe you on this computer. They go
-  to your user config, where they beat the project's values and stay out of
+  to your user config, where they beat the experiment's values and stay out of
   the cache hash.
 
 ``account`` and ``resources`` may be either: they are shared when ``add``
 defines a new executor, and personal when the executor already exists (your
-own allocation, in a labmate's project).
+own allocation, in a labmate's experiment).
 
 Every function takes plain arguments, never prompts, and returns a
 JSON-ready dict or a dataclass with ``to_dict``. The terminal wizard
@@ -33,8 +33,8 @@ from nerd.settings.schema import LAB_EXECUTOR_FIELDS, USER_EXECUTOR_FIELDS, chec
 from nerd.settings.tomlio import read_toml, replace_table
 from nerd.settings.user import load_user_config, save_user_config, validate_netid
 
-SCOPES = ("project", "lab")
-REMOVE_SCOPES = ("project", "lab", "user")
+SCOPES = ("experiment", "lab")
+REMOVE_SCOPES = ("experiment", "lab", "user")
 #: Starting values offered for a new cluster executor (Quest's guide values).
 DEFAULT_RESOURCES = {"cpus": 8, "memory": "32G", "time": "04:00:00"}
 RESOURCE_ANSWERS = ("cpus", "memory", "time")
@@ -46,27 +46,27 @@ def executor_type(value: Any) -> Optional[str]:
 
 
 def default_scope(project: Any, settings: Settings) -> Optional[str]:
-    """Where shared fields go when ``--scope`` is not given: the project, else the joined lab."""
+    """Where shared fields go when ``--scope`` is not given: the experiment, else the joined lab."""
     if project is not None:
-        return "project"
+        return "experiment"
     if settings.lab is not None:
         return "lab"
     return None
 
 
 def scope_file(scope: str, *, project: Any, settings: Settings) -> Path:
-    """The file a scope writes: ``.nerd/project.toml`` or ``lab.toml``."""
-    if scope == "project":
+    """The file a scope writes: ``.nerd/experiment.toml`` or ``lab.toml``."""
+    if scope == "experiment":
         if project is None:
-            raise SettingsError("--scope project needs a project, and none was found here.",
-                                hint="Run inside a project, pass --project PATH, or use --scope lab.")
+            raise SettingsError("--scope experiment needs an experiment, and none was found here.",
+                                hint="Run inside an experiment, pass --experiment PATH, or use --scope lab.")
         return Path(project.source_path)
     if scope == "lab":
         if settings.lab is None:
             raise SettingsError("--scope lab needs a lab, and none is joined on this computer.",
-                                hint="Run `nerd lab join PATH`, or use --scope project.")
+                                hint="Run `nerd lab join PATH`, or use --scope experiment.")
         return Path(settings.lab.path)
-    raise SettingsError("Unknown scope %r." % scope, hint="Use --scope project or --scope lab.")
+    raise SettingsError("Unknown scope %r." % scope, hint="Use --scope experiment or --scope lab.")
 
 
 def _first(flat: Mapping[str, Any], *keys: str) -> Any:
@@ -135,13 +135,13 @@ class ExecutorPlan:
     """What ``executor add`` will write, before it writes anything."""
 
     name: str
-    #: project or lab, for ``shared`` (None when nothing shared is written).
+    #: experiment or lab, for ``shared`` (None when nothing shared is written).
     scope: Optional[str]
     #: Fields merged into ``[executors.NAME]`` of the scope's file.
     shared: Dict[str, Any] = field(default_factory=dict)
     #: Fields merged into ``[executors.NAME]`` of your user config.
     personal: Dict[str, Any] = field(default_factory=dict)
-    #: Set ``[project].default_executor`` to this executor.
+    #: Set ``[experiment].default_executor`` to this executor.
     make_default: bool = False
     #: True when no layer defined the executor before.
     new: bool = False
@@ -174,7 +174,7 @@ def plan_executor(name: str, answers: ExecutorAnswers, *, settings: Settings, pr
 
     Values equal to what nerd already resolves are left out, so the files
     hold only what differs. ``personal_only`` (setting yourself up in a
-    labmate's project) never writes the project or the lab: an account or
+    labmate's experiment) never writes the experiment or the lab: an account or
     resources become yours, and shared-only answers are dropped with a note.
     """
     from nerd.settings.remote import preamble_module
@@ -183,7 +183,7 @@ def plan_executor(name: str, answers: ExecutorAnswers, *, settings: Settings, pr
     if not name:
         raise SettingsError("Name the executor, e.g. `nerd executor add quest`.")
     if scope is not None and scope not in SCOPES:
-        raise SettingsError("Unknown scope %r." % scope, hint="Use --scope project or --scope lab.")
+        raise SettingsError("Unknown scope %r." % scope, hint="Use --scope experiment or --scope lab.")
     defined = name in settings.executor_names()
     preset_name = answers.preset
     if preset_name:
@@ -258,22 +258,22 @@ def plan_executor(name: str, answers: ExecutorAnswers, *, settings: Settings, pr
             if key in shared:
                 personal[key] = shared.pop(key)
         if shared:
-            plan.notes.append("Not changed (they are shared by the project or lab): %s."
+            plan.notes.append("Not changed (they are shared by the experiment or lab): %s."
                               % ", ".join(sorted(shared)))
             shared.clear()
         if make_default:
-            plan.notes.append("Not changed: the project's default executor is the owner's choice.")
+            plan.notes.append("Not changed: the experiment's default executor is the owner's choice.")
             plan.make_default = False
     if shared:
         plan.scope = scope or default_scope(project, settings)
         if plan.scope is None:
             raise SettingsError(
-                "Executor %r is not defined by a project or the lab, and there is neither here to "
+                "Executor %r is not defined by an experiment or the lab, and there is neither here to "
                 "define it in." % name,
-                hint="Run inside a project, join a lab (`nerd lab join PATH`), or pass --scope.")
+                hint="Run inside an experiment, join a lab (`nerd lab join PATH`), or pass --scope.")
     if plan.make_default and project is None:
-        raise SettingsError("--default sets the project's default executor, and no project was found.",
-                            hint="Run inside a project, or pass --project PATH.")
+        raise SettingsError("--default sets the experiment's default executor, and no experiment was found.",
+                            hint="Run inside an experiment, or pass --experiment PATH.")
     return plan
 
 
@@ -350,18 +350,18 @@ def _check_file(scope: str, path: Path) -> None:
 
 
 def set_default_executor(name: Optional[str], *, project: Any) -> Dict[str, Any]:
-    """Write ``[project].default_executor`` (None removes it)."""
+    """Write ``[experiment].default_executor`` (None removes it)."""
     path = Path(project.source_path)
-    data = read_toml(path, "project file")
-    table = dict(data.get("project") or {})
+    data = read_toml(path, "experiment file")
+    table = dict(data.get("experiment") or {})
     previous = table.get("default_executor")
     if name is None:
         table.pop("default_executor", None)
     else:
         table["default_executor"] = name
     original = _read_text(path)
-    replace_table(path, ["project"], table)
-    _restore_on_failure(path, original, lambda: _check_file("project", path))
+    replace_table(path, ["experiment"], table)
+    _restore_on_failure(path, original, lambda: _check_file("experiment", path))
     return {"file": str(path), "default_executor": name, "previous": previous}
 
 
@@ -427,7 +427,7 @@ def save_executor(plan: ExecutorPlan, *, project: Any = None, settings: Settings
 # ------------------------------------------------------------------ list / remove
 
 def executor_list(settings: Settings, *, project: Any = None) -> Dict[str, Any]:
-    """Every executor the project or the lab defines, each field with its source."""
+    """Every executor the experiment or the lab defines, each field with its source."""
     executors = []
     for name in settings.executor_names():
         try:
@@ -445,13 +445,13 @@ def executor_list(settings: Settings, *, project: Any = None) -> Dict[str, Any]:
 def executor_remove(name: str, *, scope: str, project: Any = None, settings: Settings,
                     environ: Optional[Mapping[str, str]] = None,
                     confirmed: bool = False) -> Dict[str, Any]:
-    """Remove ``[executors.NAME]`` from the project, the lab or your user config.
+    """Remove ``[executors.NAME]`` from the experiment, the lab or your user config.
 
-    When the project's default executor would no longer exist, the default
+    When the experiment's default executor would no longer exist, the default
     goes back to ``local``.
     """
     if scope not in REMOVE_SCOPES:
-        raise SettingsError("Unknown scope %r." % scope, hint="Use --scope project, lab or user.")
+        raise SettingsError("Unknown scope %r." % scope, hint="Use --scope experiment, lab or user.")
     payload: Dict[str, Any] = {"schema_version": "1.0", "status": "removed", "name": name,
                                "scope": scope, "file": None, "removed": None, "notes": []}
     if scope == "user":
@@ -468,11 +468,11 @@ def executor_remove(name: str, *, scope: str, project: Any = None, settings: Set
                             hint=_where_defined(settings, name))
     if scope == "lab" and not confirmed:
         raise LabWriteNotConfirmed("Removing executor %r changes the shared lab file %s." % (name, path))
-    if scope == "project" and getattr(project, "default_executor", None) == name:
+    if scope == "experiment" and getattr(project, "default_executor", None) == name:
         lab_defines = settings.lab is not None and name in (settings.lab.executors or {})
         if not lab_defines:
-            payload["notes"].append("The project's default executor was %s; it is now local." % name)
-            # Change the default first, so the project loads after the removal.
+            payload["notes"].append("The experiment's default executor was %s; it is now local." % name)
+            # Change the default first, so the experiment loads after the removal.
             set_default_executor("local", project=project)
     result = write_shared_table(name, {}, scope=scope, project=project, settings=settings,
                                 confirmed=confirmed, remove=True)
@@ -510,14 +510,14 @@ def missing_personal_fields(name: str, *, settings: Settings,
 
     For an ``ssh_slurm`` executor:
 
-    * ``host``: no SSH alias is set, or the alias the project or lab names
+    * ``host``: no SSH alias is set, or the alias the experiment or lab names
       is not a Host in your ``~/.ssh/config``;
     * ``netid``: a field uses ``{user}`` and nerd cannot tell your NetID;
     * ``remote_base_dir``: no layer sets one;
     * ``account``: no layer sets a Slurm account.
 
     Other executor types need nothing personal. Use it on first use in a
-    labmate's project: when ``needs_setup`` is True, ask ``question`` and
+    labmate's experiment: when ``needs_setup`` is True, ask ``question`` and
     run the Quest branch with ``personal_only=True``.
     """
     from nerd.settings.sshconfig import all_aliases, read_host_entries
@@ -555,7 +555,7 @@ def missing_personal_fields(name: str, *, settings: Settings,
     payload["needs_setup"] = bool(missing)
     if missing:
         label = payload["label"]
-        payload["question"] = "This project runs jobs on %s. Set up your %s login?" % (label, label)
+        payload["question"] = "This experiment runs jobs on %s. Set up your %s login?" % (label, label)
     return payload
 
 

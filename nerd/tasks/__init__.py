@@ -4,14 +4,14 @@ A task turns one config block into results (one per subject: sample,
 reaction group, NMR reaction or series) through a step of
 :mod:`nerd.steps`: select, claim, run the engine, record. Its task record,
 attempts and artifacts go in the person's results file
-(``.nerd/results/<netid>.sqlite``); create, which only the project owner
+(``.nerd/results/<netid>.sqlite``); create, which only the experiment owner
 runs, records its task in the inputs store.
 
 * :func:`run_task`, :func:`submit_task` (detached), and the lifecycle
   (:func:`reconcile`, :func:`collect`, :func:`cancel`, :func:`retry`,
   :func:`logs`, :func:`wait`, :func:`watch`, :func:`list_tasks`,
   :func:`show_task`): :mod:`nerd.tasks.service`;
-* :func:`open_session`: who runs the task, in which project;
+* :func:`open_session`: who runs the task, in which experiment;
 * :func:`reap_stale_claims`: release results whose task died;
 * the task classes: :data:`TASKS`.
 

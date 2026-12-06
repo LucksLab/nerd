@@ -229,7 +229,7 @@ def check_sheet(
     if catalog is None and reference_severity is not None:
         extra.append({
             "severity": WARNING, "code": "references_unchecked",
-            "message": "No project or entity sheets were given, so construct, "
+            "message": "No experiment or entity sheets were given, so construct, "
                        "buffer and sequencing_run names were not checked.",
             "row_uid": None, "column": None, "value": None,
         })

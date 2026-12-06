@@ -29,7 +29,7 @@ def project(tmp_path_factory):
 
 
 def _invoke(cli_runner, project, *args):
-    return cli_runner.invoke(app, [*args, "--project", str(project.root)])
+    return cli_runner.invoke(app, [*args, "--experiment", str(project.root)])
 
 
 def test_query_json_reads_a_view_across_files(cli_runner, project):
@@ -121,10 +121,10 @@ def test_query_reports_sql_errors(cli_runner, project):
 
 def test_query_outside_a_project_fails_with_a_hint(cli_runner, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("NERD_PROJECT", raising=False)
+    monkeypatch.delenv("NERD_EXPERIMENT", raising=False)
     result = cli_runner.invoke(app, ["query", "SELECT 1"])
     assert result.exit_code == 1
-    assert "No NERD project found" in result.output
+    assert "No NERD experiment found" in result.output
 
 
 def test_db_schema_json_lists_tables_and_views_with_units(cli_runner, tmp_path, monkeypatch):
@@ -152,7 +152,7 @@ def test_db_summary_counts_results_by_step_owner_and_tasks(cli_runner, project):
     result = _invoke(cli_runner, project, "db", "summary", "--json")
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert payload["project_root"] == str(project.root)
+    assert payload["experiment_root"] == str(project.root)
     assert len(payload["files"]) == 4 and payload["skipped_files"] == []  # inputs + 3 results files
     assert payload["inputs"]["samples"] == 78
     assert payload["results"]["total"] == 104

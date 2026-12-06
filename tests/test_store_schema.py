@@ -75,7 +75,7 @@ def test_every_role_gets_the_same_tables_and_metadata(tmp_path, role):
     meta = read_meta(conn)
     assert meta["role"] == role
     assert meta["schema_version"] == str(schema.SCHEMA_VERSION)
-    assert meta["project_uuid"] == PROJECT
+    assert meta["experiment_id"] == PROJECT
     assert meta["owner"] == "ppl_ekc"
     assert meta["nerd_version"] and meta["created_at"].endswith("Z")
     assert ("sealed" in meta) == (role == "saved")

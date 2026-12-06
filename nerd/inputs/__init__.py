@@ -15,8 +15,8 @@ returns a structured report instead of printing.
   filtered children of a sample, see :mod:`nerd.inputs.derived`), checked
   and written like the other inputs; ``create_inputs`` leaves them to it.
 * :func:`resolve_input_path`: a usable path for a local path the store
-  holds; local paths are stored relative to the project root
-  (``project:../data``, see :mod:`nerd.inputs.paths`).
+  holds; local paths are stored relative to the experiment root
+  (``experiment:../data``, see :mod:`nerd.inputs.paths`).
 * :mod:`nerd.inputs.conditions`: parsing of additives (``ZTP:1mM;MgCl2:10mM``),
   ``varies``, replicates (``a`` is 1) and concentrations.
 

@@ -1,6 +1,6 @@
 """Global identifiers shared by every nerd store (wave 4.5).
 
-nerd keeps a project's inputs, each person's results and the lab's saved
+nerd keeps an experiment's inputs, each person's results and the lab's saved
 results in separate SQLite files, so no ID may depend on one file's
 autoincrement counter. Every ID is a string ``<prefix>_<value>``:
 
@@ -14,7 +14,7 @@ autoincrement counter. Every ID is a string ``<prefix>_<value>``:
     a slug of the name (``Schwalbe_bistris`` -> ``buf_schwalbe-bistris``).
 
 * **Everything else** (sequencing runs, samples, reaction groups, NMR
-  reactions, results, tasks, projects) gets a UUIDv7: 48 bits of Unix milliseconds,
+  reactions, results, tasks, experiments) gets a UUIDv7: 48 bits of Unix milliseconds,
   then random bits, written as 32 hex digits. IDs therefore sort by creation
   time.
 """
@@ -38,7 +38,7 @@ PREFIXES: Dict[str, str] = {
     "nmr_reaction": "nmr",
     "result": "res",
     "task": "tsk",
-    "project": "prj",
+    "experiment": "exp",
 }
 KINDS: Dict[str, str] = {prefix: kind for kind, prefix in PREFIXES.items()}
 

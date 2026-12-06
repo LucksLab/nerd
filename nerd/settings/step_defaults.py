@@ -1,13 +1,13 @@
-"""What ``nerd defaults show|set|edit`` do: ``[defaults.<step>]`` in the lab or project.
+"""What ``nerd defaults show|set|edit`` do: ``[defaults.<step>]`` in the lab or experiment.
 
 A step's defaults are a partial workflow block merged under every run of
 that step (the run's own config wins key by key). They live in the lab's
-``lab.toml`` (shared by everyone) and the project's ``.nerd/project.toml``
-(the project wins over the lab, key by key). Values the spec declares a
-default for need not be set anywhere.
+``lab.toml`` (shared by everyone) and the experiment's
+``.nerd/experiment.toml`` (the experiment wins over the lab, key by key).
+Values the spec declares a default for need not be set anywhere.
 
 * :func:`defaults_show` lists each key with its value, meaning and source
-  (``spec``, ``lab`` or ``project``);
+  (``spec``, ``lab`` or ``experiment``);
 * :func:`save_defaults` writes changes to one scope, checked against the
   step spec first (strict, with did-you-mean), keeping the file's comments;
 * :func:`step_fields` is the list of :class:`~nerd.settings.forms.FormField`
@@ -67,7 +67,7 @@ def _leaves(table: Any, prefix: str = "") -> Dict[str, Any]:
 
 
 def _layer_defaults(settings: Settings, step: str) -> List[Tuple[str, str, Dict[str, Any]]]:
-    """``(source, file, leaves)`` for the project and the lab, most specific first."""
+    """``(source, file, leaves)`` for the experiment and the lab, most specific first."""
     from nerd.settings.defaults import written
 
     layers = []
@@ -149,11 +149,11 @@ def _meaning(spec: Any, options_model: Any, options_key: Optional[str], key: str
 
 
 def defaults_show(step: Optional[str] = None, *, settings: Settings) -> Dict[str, Any]:
-    """Each step's defaults: value, meaning and source (spec, lab or project) per key."""
+    """Each step's defaults: value, meaning and source (spec, lab or experiment) per key."""
     steps = [step_name(step)] if step else list(STEPS)
     payload: Dict[str, Any] = {"schema_version": "1.0", "steps": {}, "lab_warning": settings.lab_warning,
                                "lab": str(settings.lab.path) if settings.lab else None,
-                               "project": settings.project_layer.origin or None}
+                               "experiment": settings.project_layer.origin or None}
     for name in steps:
         found = step_fields(name, settings)
         payload["steps"][name] = {
@@ -205,9 +205,9 @@ def _unset(table: Dict[str, Any], parts: Sequence[str]) -> bool:
 
 
 def _base_dir(scope: str, path: Path) -> Path:
-    # The path rule: relative paths in project.toml resolve against the
-    # project root, and in lab.toml against the lab folder.
-    return path.parent.parent if scope == "project" else path.parent
+    # The path rule: relative paths in experiment.toml resolve against the
+    # experiment root, and in lab.toml against the lab folder.
+    return path.parent.parent if scope == "experiment" else path.parent
 
 
 def _apply(step: str, changes: Mapping[str, Any], *, scope: str, project: Any,

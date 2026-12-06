@@ -21,7 +21,7 @@ samples_app = typer.Typer(no_args_is_help=True, help="Build and check sample she
 
 
 def _samples_project(ctx: typer.Context, project: Optional[Path], sheet: Optional[Path] = None):
-    """The project for a samples command, or None outside one (never an error)."""
+    """The experiment for a samples command, or None outside one (never an error)."""
     try:
         return command_context(ctx, project).resolve_project(config_path=sheet)
     except ContextResolutionError:
@@ -48,7 +48,8 @@ def samples_infer(
              "([tp_num] 1 -> 0 s). Units such as 30s, 5min and 1h also work."),
     tokens: Optional[Path] = typer.Option(None, "--tokens", help="Token vocabulary YAML (default: built-in)."),
     force: bool = typer.Option(False, "--force", help="Replace OUTPUT if it exists."),
-    project: Optional[Path] = typer.Option(None, "--project", help="Project directory (for remote_hpc aliases)."),
+    project: Optional[Path] = typer.Option(None, "--experiment",
+                                           help="Experiment directory (for remote_hpc aliases)."),
     json_output: bool = JSON_OPTION,
 ):
     """Write a sample sheet from a FASTQ directory and naming patterns."""
@@ -113,7 +114,8 @@ def samples_check(
     buffers: List[Path] = typer.Option([], "--buffers", help="Buffers sheet whose names count as defined."),
     runs: List[Path] = typer.Option([], "--runs", help="Sequencing-runs sheet whose names count as defined."),
     no_files: bool = typer.Option(False, "--no-files", help="Do not check that FASTQ files exist."),
-    project: Optional[Path] = typer.Option(None, "--project", help="Project whose inputs and lab count as defined."),
+    project: Optional[Path] = typer.Option(None, "--experiment",
+                                           help="Experiment whose inputs and lab count as defined."),
     json_output: bool = JSON_OPTION,
 ):
     """Report every problem create would hit in a sample sheet (exit 0/3/1)."""
@@ -124,7 +126,7 @@ def samples_check(
         set_json_logging(ctx)
     project_cfg = _samples_project(ctx, project, sheet)
     if project is not None and project_cfg is None:
-        typer.echo("samples check failed: no nerd project at %s" % project, err=True)
+        typer.echo("samples check failed: no nerd experiment at %s" % project, err=True)
         raise typer.Exit(code=1)
     try:
         catalog = build_catalog(project_cfg, constructs, buffers, runs)
@@ -135,13 +137,13 @@ def samples_check(
     except (OSError, ValueError) as exc:
         typer.echo("samples check failed: %s" % exc, err=True)
         raise typer.Exit(code=1)
-    report["project_root"] = str(project_cfg.root) if project_cfg else None
+    report["experiment_root"] = str(project_cfg.root) if project_cfg else None
     code = report_exit_code(report)
     report["status"] = {0: "ok", 3: "warnings", 1: "errors"}[code]
     if json_output:
         typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
         raise typer.Exit(code=code)
-    sources = (["project %s (inputs store and lab)" % project_cfg.root] if project_cfg else []) + [
+    sources = (["experiment %s (inputs store and lab)" % project_cfg.root] if project_cfg else []) + [
         str(p) for p in (*constructs, *buffers, *runs)]
     typer.echo("sheet: %s (%d row(s))" % (report["sheet"], report["rows"]))
     typer.echo("references: %s" % ("checked against %s" % ", ".join(sources)

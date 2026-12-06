@@ -129,7 +129,7 @@ def test_plan_sorts_shared_and_personal_fields(lab_settings):
     assert plan.personal == {"account": "b9999", "resources": {"cpus": 16}, "host": "quest"}
     personal = plan_executor("quest", answers, settings=lab_settings, personal_only=True)
     assert personal.shared == {} and personal.scope is None
-    assert personal.notes == ["Not changed (they are shared by the project or lab): partition, preamble."]
+    assert personal.notes == ["Not changed (they are shared by the experiment or lab): partition, preamble."]
 
 
 def test_plan_for_a_new_executor_and_the_lab_confirmation(lab_settings):
@@ -142,7 +142,7 @@ def test_plan_for_a_new_executor_and_the_lab_confirmation(lab_settings):
     assert "big" not in tomllib.loads(lab_settings.lab.path.read_text())["executors"]
     with pytest.raises(SettingsError, match="what kind it is"):
         plan_executor("mystery", ExecutorAnswers(), settings=lab_settings)
-    with pytest.raises(SettingsError, match="no project was found"):
+    with pytest.raises(SettingsError, match="no experiment was found"):
         plan_executor("big", ExecutorAnswers(type="slurm"), settings=lab_settings, make_default=True)
 
 

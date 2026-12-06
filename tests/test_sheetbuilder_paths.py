@@ -28,7 +28,7 @@ def _catalog() -> EntityCatalog:
 def _imported_nucleotides(project, config):
     """Import ``config`` into a fresh inputs store and return its stored nucleotides."""
     store = project / ".nerd" / "inputs.sqlite"
-    report = create_inputs(store, read_create_config(config), owner="ekc", project_uuid="prj_" + "0" * 32,
+    report = create_inputs(store, read_create_config(config), owner="ekc", project_uuid="exp_" + "0" * 32,
                            lab=None, project_root=project)
     assert report.ok, [issue.line() for issue in report.errors]
     conn = open_store(store, "inputs", read_only=True)

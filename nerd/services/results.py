@@ -88,7 +88,7 @@ def list_results(project: ProjectLike = None, *, step: Optional[str] = None, gro
         if group:
             groups = _ids_of(conn, "reaction_groups", "label", group)
             if not groups:
-                raise NerdUserError("There is no reaction group %s in this project." % group,
+                raise NerdUserError("There is no reaction group %s in this experiment." % group,
                                     hint="`nerd status` lists every reaction group.")
             marks = ",".join("?" * len(groups))
             members = "SELECT sample_id FROM temp.reaction_group_members WHERE group_id IN (%s)" % marks
@@ -101,7 +101,7 @@ def list_results(project: ProjectLike = None, *, step: Optional[str] = None, gro
             samples = [str(r[0]) for r in conn.execute(
                 "SELECT sample_id FROM temp.v_samples WHERE sample_id = ? OR sample_name = ?", (sample, sample))]
             if not samples:
-                raise NerdUserError("There is no sample %s in this project." % sample,
+                raise NerdUserError("There is no sample %s in this experiment." % sample,
                                     hint='`nerd query "SELECT sample_id, sample_name FROM v_samples"` lists them.')
             marks = ",".join("?" * len(samples))
             where.append(
@@ -135,13 +135,13 @@ def show_result(project: ProjectLike = None, result_id: str = "") -> Dict[str, A
     ``used_version``, ``used_status``, ``resolved``), ``used_by`` (results
     that use it), ``qc`` (its checks), ``task`` (``task_id``, ``label``,
     ``state``, ``run_dir``, ``report_html``, ``qc_json``; None when no task
-    is recorded) and ``project_root``.
+    is recorded) and ``experiment_root``.
     """
     root, conn = open_reader(project)
     try:
         row = conn.execute("SELECT * FROM temp.v_results WHERE result_id = ?", (result_id,)).fetchone()
         if row is None:
-            raise NerdUserError("There is no result %s in this project." % result_id,
+            raise NerdUserError("There is no result %s in this experiment." % result_id,
                                 hint="`nerd results list` shows result IDs.")
         data = _row(row)
         data["settings"] = _settings(row["settings_json"])
@@ -170,7 +170,7 @@ def show_result(project: ProjectLike = None, result_id: str = "") -> Dict[str, A
                                 "run_dir": artifacts.get("run_dir") or task["output_dir"],
                                 "report_html": artifacts.get("report_html"),
                                 "qc_json": artifacts.get("qc_json")}
-        data["project_root"] = str(root)
+        data["experiment_root"] = str(root)
     finally:
         conn.close()
     return data
@@ -207,7 +207,7 @@ def set_picks(result_ids: Sequence[str], pick: Optional[str], *, project: Projec
         for result_id in wanted:
             row = found.get(result_id)
             if row is None:
-                raise NerdUserError("There is no result %s in this project." % result_id,
+                raise NerdUserError("There is no result %s in this experiment." % result_id,
                                     hint="`nerd results list` shows result IDs.")
             if row["owner"] != session.person:
                 raise PickError("%s is %s's result; only %s can pick, reject or unpick it (you are %s)."

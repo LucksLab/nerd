@@ -47,15 +47,15 @@ def lab(tmp_path, settings_home):
 @pytest.fixture
 def project(cli_runner, lab, tmp_path, monkeypatch):
     root = tmp_path / "proj"
-    ok(run(cli_runner, "project", "new", root))
-    toml = root / ".nerd" / "project.toml"
-    toml.write_text("# Notes for this project: keep them.\n" + toml.read_text())
+    ok(run(cli_runner, "experiment", "new", root))
+    toml = root / ".nerd" / "experiment.toml"
+    toml.write_text("# Notes for this experiment: keep them.\n" + toml.read_text())
     monkeypatch.chdir(root)
     return root
 
 
 def project_toml(root):
-    return root / ".nerd" / "project.toml"
+    return root / ".nerd" / "experiment.toml"
 
 
 @pytest.fixture
@@ -71,11 +71,11 @@ def test_executor_list_shows_sources_and_the_default(cli_runner, quest):
     payload = as_json(ok(run(cli_runner, "executor", "list", "--json")))
     assert payload["default_executor"] == "quest"
     item = {entry["name"]: entry for entry in payload["executors"]}["quest"]
-    assert item["defined_by"] == ["project"]
+    assert item["defined_by"] == ["experiment"]
     assert item["fields"]["host"]["source"] == "user"
     assert item["fields"]["remote_base_dir"]["value"] == "/scratch/abc123/nerd-runs"
     human = ok(run(cli_runner, "executor", "list")).output
-    assert "executor: quest (defined by project)" in human and "default executor: quest" in human
+    assert "executor: quest (defined by experiment)" in human and "default executor: quest" in human
 
 
 def test_executor_test_checks_the_cluster_and_warns_about_the_image(cli_runner, quest, cluster):
@@ -117,11 +117,11 @@ def test_executor_test_names_an_unknown_executor(cli_runner, project, cluster):
 def test_executor_remove_from_the_project_resets_the_default(cli_runner, quest):
     ok(run(cli_runner, "executor", "remove", "quest", "--scope", "user"))
     payload = as_json(ok(run(cli_runner, "executor", "remove", "quest", "--json")))
-    assert payload["notes"] == ["The project's default executor was quest; it is now local."]
+    assert payload["notes"] == ["The experiment's default executor was quest; it is now local."]
     text = project_toml(quest).read_text()
-    assert text.startswith("# Notes for this project: keep them.")
+    assert text.startswith("# Notes for this experiment: keep them.")
     data = tomllib.loads(text)
-    assert "quest" not in data["executors"] and data["project"]["default_executor"] == "local"
+    assert "quest" not in data["executors"] and data["experiment"]["default_executor"] == "local"
     again = run(cli_runner, "executor", "remove", "quest", "--scope", "user")
     assert again.exit_code == 1 and "no [executors.quest]" in again.output
 
@@ -148,7 +148,7 @@ def test_defaults_set_checks_keys_and_keeps_comments(cli_runner, project):
     assert "mut_count defaults saved to %s" % project_toml(project) in result.output
     assert "params.dms_mode: - -> true" in result.output
     text = project_toml(project).read_text()
-    assert text.startswith("# Notes for this project: keep them.")
+    assert text.startswith("# Notes for this experiment: keep them.")
     assert tomllib.loads(text)["defaults"]["mut_count"]["params"] == {"dms_mode": True, "n_proc": 4}
 
     typo = run(cli_runner, "defaults", "set", "mut_count", "params.dms_mod=true")
@@ -172,7 +172,7 @@ def test_defaults_show_reports_each_source(cli_runner, project):
     payload = as_json(ok(run(cli_runner, "defaults", "show", "--json")))
     assert set(payload["steps"]) >= {"mut_count", "timecourse", "tempgrad", "nmr_kinetic_fit"}
     fields = {f["key"]: f for f in payload["steps"]["mut_count"]["fields"]}
-    assert (fields["params.dms_mode"]["effective"], fields["params.dms_mode"]["source"]) == (True, "project")
+    assert (fields["params.dms_mode"]["effective"], fields["params.dms_mode"]["source"]) == (True, "experiment")
     assert fields["params.amplicon"]["source"] == "spec"
     timecourse = {f["key"]: f for f in payload["steps"]["timecourse"]["fields"]}
     assert (timecourse["min_points"]["effective"], timecourse["min_points"]["source"]) == (4, "lab")
@@ -219,7 +219,7 @@ def test_defaults_edit_saves_only_what_changed(cli_runner, project):
     assert result.exit_code == 0, result.output
     assert "min_points: - -> 6" in result.output  # the old value in this file (the lab has 4)
     text = project_toml(project).read_text()
-    assert text.startswith("# Notes for this project: keep them.")
+    assert text.startswith("# Notes for this experiment: keep them.")
     assert tomllib.loads(text)["defaults"] == {"timecourse": {"min_points": 6}}
 
 

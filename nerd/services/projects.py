@@ -1,6 +1,6 @@
-"""Projects: make, open, list and describe them, and who you are in them.
+"""Experiments (projects, in the code): make, open, list and describe them, and who you are in them.
 
-The functions live in :mod:`nerd.settings.services` (``nerd project`` and
+The functions live in :mod:`nerd.settings.services` (``nerd experiment`` and
 ``nerd setup`` use them); this module only re-exports them beside the
 other services, so callers need one import path.
 """

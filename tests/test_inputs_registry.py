@@ -102,7 +102,7 @@ def test_definitions_in_the_import_are_added_to_the_lab(tmp_path):
     assert query(store, "SELECT family FROM constructs")[0]["family"] == "test"
 
 
-def test_without_a_lab_definitions_stay_in_the_project_with_a_warning(tmp_path):
+def test_without_a_lab_definitions_stay_in_the_experiment_with_a_warning(tmp_path):
     store = tmp_path / "inputs.sqlite"
     inputs = {"probes": [{"name": "dms"}, {"name": "etoh"}],
               "constructs": [{"name": "WT", "disp_name": "wt", "sequence": SEQUENCE}],
@@ -112,7 +112,7 @@ def test_without_a_lab_definitions_stay_in_the_project_with_a_warning(tmp_path):
     assert report.ok and report.written
     # dms and etoh are nerd's built-in probes, so they resolve without a lab.
     statuses = {item["name"]: item["status"] for item in report.registry}
-    assert statuses == {"dms": "copied", "etoh": "copied", "WT": "project_only", "pH7": "project_only"}
+    assert statuses == {"dms": "copied", "etoh": "copied", "WT": "experiment_only", "pH7": "experiment_only"}
     warning = issue(report, "no_lab")
     assert not warning.is_error and "2 registry entries" in warning.message
     assert "nerd lab join" in warning.hint
@@ -174,7 +174,7 @@ def test_an_entry_that_changed_in_the_lab_does_not_change_the_project_copy(tmp_p
 
     report = run(store, {"sequencing_runs": [RUN], "samples": time_course(tmp_path)}, lab=lab)
     conflict = issue(report, "registry_conflict")
-    assert "in this project differs from the lab registry" in conflict.message
+    assert "in this experiment differs from the lab registry" in conflict.message
     assert query(store, "SELECT pH FROM buffers")[0]["pH"] == 7.0
 
 

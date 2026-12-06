@@ -60,9 +60,9 @@ REGISTRY_TYPES: Dict[str, str] = {
 _TOP_LEVEL = ("lab", "executors", "defaults", "qc")
 _ELSEWHERE = {
     "user": "is personal; it belongs in your user config (`nerd setup`).",
-    "recent_projects": "is personal; it belongs in your user config.",
-    "project": "belongs in a project's .nerd/project.toml.",
-    "paths": "belongs in a project's .nerd/project.toml.",
+    "recent_experiments": "is personal; it belongs in your user config.",
+    "experiment": "belongs in an experiment's .nerd/experiment.toml.",
+    "paths": "belongs in an experiment's .nerd/experiment.toml.",
 }
 _EXECUTOR_ELSEWHERE = {
     "netid": "is personal: set [user].netid (or [executors.NAME].netid) in your user "
@@ -86,7 +86,7 @@ Analysis defaults, merged under each analysis YAML (the YAML wins).
 [defaults.mut_count.params]
 dms_mode = true
 
-QC thresholds; a project's own [qc] replaces the lab's per check.
+QC thresholds; an experiment's own [qc] replaces the lab's per check.
 [qc.mut_count.read_depth_median]
 warn = 1000
 fail = 100"""

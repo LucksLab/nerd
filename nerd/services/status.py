@@ -20,8 +20,8 @@ class ProjectStatus:
     matrix: Any
 
     def to_dict(self) -> Dict[str, Any]:
-        """The matrix's JSON (``nerd status --json``) with ``project_root``."""
-        return dict(self.matrix.to_dict(), project_root=str(self.project_root))
+        """The matrix's JSON (``nerd status --json``) with ``experiment_root``."""
+        return dict(self.matrix.to_dict(), experiment_root=str(self.project_root))
 
 
 def project_status(project: ProjectLike = None, *, groups: Optional[Sequence[str]] = None,
@@ -38,7 +38,7 @@ def project_status(project: ProjectLike = None, *, groups: Optional[Sequence[str
 
 
 def store_info(path: Path, role: str) -> Dict[str, Any]:
-    """One store file: path, role, owner, project_uuid, schema_version, nerd_version, created_at,
+    """One store file: path, role, owner, experiment_id, schema_version, nerd_version, created_at,
     size_bytes and rows (table -> count, non-empty tables only)."""
     from nerd.store.connect import open_store, read_meta
 
@@ -53,21 +53,21 @@ def store_info(path: Path, role: str) -> Dict[str, Any]:
         conn.close()
     return {
         "path": str(path), "role": meta.get("role"), "owner": meta.get("owner"),
-        "project_uuid": meta.get("project_uuid"), "schema_version": meta.get("schema_version"),
+        "experiment_id": meta.get("experiment_id"), "schema_version": meta.get("schema_version"),
         "nerd_version": meta.get("nerd_version"), "created_at": meta.get("created_at"),
         "size_bytes": path.stat().st_size, "rows": {name: count for name, count in counts.items() if count},
     }
 
 
 def store_files(project: ProjectLike = None) -> Dict[str, Any]:
-    """``nerd db info --json``: schema_version, project_root, files (:func:`store_info` each), skipped."""
+    """``nerd db info --json``: schema_version, experiment_root, files (:func:`store_info` each), skipped."""
     from nerd.read.files import project_files
 
     root = project_root(project)
     found = project_files(root)
     files = [store_info(found.inputs.path, "inputs")]
     files += [store_info(item.path, "results") for item in found.results]
-    return {"schema_version": "2.0", "project_root": str(root), "files": files,
+    return {"schema_version": "2.0", "experiment_root": str(root), "files": files,
             "skipped": [item.to_dict() for item in found.skipped]}
 
 
@@ -84,7 +84,7 @@ def summary(project: ProjectLike = None) -> Dict[str, Any]:
 
     root, conn = open_reader(project)
     try:
-        return dict(summarize(conn), project_root=str(root))
+        return dict(summarize(conn), experiment_root=str(root))
     finally:
         conn.close()
 

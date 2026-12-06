@@ -113,7 +113,7 @@ def test_results_store_refuses_updates_and_deletes_of_input_rows(tmp_path):
 
 def test_guard_messages_name_the_table_the_role_and_where_to_write():
     messages = {sql for _, sql in roles.guard_triggers("results")}
-    assert any("samples cannot be written in a results store; inputs belong in the project owner''s "
+    assert any("samples cannot be written in a results store; inputs belong in the experiment owner''s "
                ".nerd/inputs.sqlite" in sql for sql in messages)
     assert roles.guard_triggers("saved") == []
 

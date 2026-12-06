@@ -1,4 +1,4 @@
-"""``nerd create samples|nmr|group``: import inputs into the project (the project owner only)."""
+"""``nerd create samples|nmr|group``: import inputs into the experiment (the experiment owner only)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from nerd.reporting.summary import TaskSummary, summary_exit_code
 
 create_app = typer.Typer(
     no_args_is_help=True,
-    help="Import inputs: samples, NMR reactions and reaction groups (the project owner only).",
+    help="Import inputs: samples, NMR reactions and reaction groups (the experiment owner only).",
 )
 
 _DRY_RUN = typer.Option(False, "--dry-run", help="Check everything and show what would be imported; write nothing.")
@@ -65,8 +65,8 @@ def _import(ctx: typer.Context, prepare: Callable[[Optional[Path]], Any], *, pro
     try:
         request = prepare(project)
         if not dry_run:
-            # Find the project before the run log is created, so an import
-            # outside any project fails without writing anything.
+            # Find the experiment before the run log is created, so an import
+            # outside any experiment fails without writing anything.
             find_project(project, config_path=getattr(request.resolved, "source_path", None))
             log_path = run_log(ctx, request.resolved, json_output)
         outcome = inputs.run_create(request, project=project, dry_run=dry_run)

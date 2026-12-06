@@ -137,7 +137,7 @@ class InputsReport:
     whether the sample or the group is new or not. ``registry`` lists each
     registry entry the import uses, with its ``status``: ``copied`` (from the
     lab into the project), ``added_to_lab`` (defined in the import, added to
-    the lab and copied), ``project_only`` (defined in the import with no lab
+    the lab and copied), ``experiment_only`` (defined in the import with no lab
     to add it to) or ``unchanged`` (already in the project).
     """
 
@@ -172,7 +172,7 @@ class InputsReport:
         return {
             "schema_version": "1.0",
             "store": self.store,
-            "project_root": self.project_root,
+            "experiment_root": self.project_root,
             "lab": self.lab,
             "dry_run": self.dry_run,
             "written": self.written,
@@ -192,7 +192,7 @@ class InputsReport:
 
 #: Statuses that mean a row was already there: everything else was added
 #: (``new`` rows, and registry entries ``copied``, ``added_to_lab`` or
-#: ``project_only``).
+#: ``experiment_only``).
 KEPT_STATUSES = ("unchanged", "stored")
 
 _ADDED_LABELS = (
@@ -217,7 +217,7 @@ def added_message(counts: Dict[str, Dict[str, int]]) -> str:
     parts = ["%d %s" % (added[kind], one if added[kind] == 1 else many)
              for kind, one, many in _ADDED_LABELS if added.get(kind)]
     if not parts:
-        return "Nothing new to import; every row is already in the project."
+        return "Nothing new to import; every row is already in the experiment."
     return "Imported %s." % ", ".join(parts)
 
 

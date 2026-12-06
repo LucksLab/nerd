@@ -1,7 +1,7 @@
 """``nerd run STEP [CONFIG]``: run a step now, or submit it with ``--detach``.
 
 The step's config is built from ``[defaults.<step>]`` (the lab's, then the
-project's), then CONFIG, then the flags, which win; see
+experiment's), then CONFIG, then the flags, which win; see
 :mod:`nerd.services.runs`.
 """
 
@@ -34,7 +34,7 @@ def _workflow_epilog() -> str:
     lines = ["Steps:"]
     lines.extend("%s - %s" % (name, WORKFLOW_SUMMARIES[name]) for name in STEPS)
     # No square brackets: rich would read [defaults.STEP] as markup and drop it.
-    lines.append("The config is the step's defaults (the lab's, then the project's), then CONFIG, then the "
+    lines.append("The config is the step's defaults (the lab's, then the experiment's), then CONFIG, then the "
                  "flags, which win; --dry-run shows each value and where it came from.")
     lines.append("For example: nerd run mut_count --missing; nerd run timecourse --groups 70_3,75_3 "
                  "--set min_points=4; nerd run tempgrad tempgrad.yaml --force.")
@@ -136,7 +136,7 @@ def run(
         help="Check the config and show each value's source and what would be selected; write nothing."),
     detach: bool = typer.Option(False, "--detach", help="Submit a durable task and return without waiting."),
     profile: Optional[str] = typer.Option(None, "--profile", "-p", help="Executor profile used with --detach."),
-    project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
+    project: Optional[Path] = typer.Option(None, "--experiment", help="Experiment directory."),
     json_output: bool = typer.Option(False, "--json", help="Write only the JSON result to stdout."),
 ):
     """Run a step now, or submit it with --detach."""

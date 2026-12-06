@@ -130,13 +130,13 @@ def _group_members(root: Path, ref: str) -> List[str]:
 
     store = inputs_path(root)
     if not store.is_file():
-        raise NerdUserError("Project %s has no inputs yet, so it has no reaction group %s." % (root, ref),
+        raise NerdUserError("Experiment %s has no inputs yet, so it has no reaction group %s." % (root, ref),
                             hint="Import samples with `nerd create samples` first.")
     conn = open_inputs(store)
     try:
         row = conn.execute("SELECT id FROM reaction_groups WHERE label = ? OR id = ?", (ref, ref)).fetchone()
         if row is None:
-            raise NerdUserError("There is no reaction group %s in this project." % ref,
+            raise NerdUserError("There is no reaction group %s in this experiment." % ref,
                                 hint="`nerd status` lists every reaction group.")
         return [str(r[0]) for r in conn.execute(
             "SELECT sample_id FROM reaction_group_members WHERE group_id = ? ORDER BY sample_id", (row[0],))]
@@ -183,7 +183,7 @@ def prepare_group(label: str, varies: str, samples: Sequence[str] = (), *, from_
                             hint="Give time, temperature, probe_concentration or additive:<name>.")
     root = Path(find_project(project).root)
     if _group_exists(root, label):
-        raise NerdUserError("Reaction group %s already exists in this project." % label,
+        raise NerdUserError("Reaction group %s already exists in this experiment." % label,
                             hint="Choose a new label; `nerd status` lists the groups.")
     members = names(_group_members(root, from_group) if from_group else ()) + names(samples)
     members = list(dict.fromkeys(members))

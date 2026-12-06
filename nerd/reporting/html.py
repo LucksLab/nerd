@@ -262,7 +262,7 @@ def render_report(summary: Any, plots: Sequence[Mapping[str, Any]]) -> str:
     if summary.checks and not configured:
         body.append('<p class="note">No QC thresholds are configured, so every check reports its '
                     "observed value only. Set thresholds in <code>[qc]</code> of "
-                    "<code>.nerd/project.toml</code> or in the workflow's <code>qc:</code> block.</p>")
+                    "<code>.nerd/experiment.toml</code> or in the workflow's <code>qc:</code> block.</p>")
     body.append(_checks_table(summary.checks))
     if summary.failures or summary.warnings:
         body.append("<h2>Issues</h2><ul>")

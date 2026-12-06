@@ -1,6 +1,6 @@
 """Shared helpers for the tests of nerd.tasks (tests/test_tasks_store_*.py).
 
-A test project is a folder with ``.nerd/project.toml`` naming its owner and
+A test project is a folder with ``.nerd/experiment.toml`` naming its owner and
 UUID, and a local executor. The demo's create configs import into it (with
 a lab holding the demo's probes), and ``scripts/demo_stubs/shapemapper``
 stands in for ShapeMapper, as in ``scripts/run_demo.sh``: it writes the
@@ -52,12 +52,12 @@ def new_project(tmp_path: Path, owner: str = "ekc", *, name: str = "EKC.07.00.00
     """
     root = Path(root) if root is not None else Path(tmp_path) / "proj"
     (root / ".nerd").mkdir(parents=True, exist_ok=True)
-    text = render_project_toml(name, owner=owner, project_uuid=ids.new_id("project") if with_uuid else None)
+    text = render_project_toml(name, owner=owner, project_uuid=ids.new_id("experiment") if with_uuid else None)
     for profile, options in (executors or {}).items():
         text += "\n[executors.%s]\n" % profile
         for key, value in options.items():
             text += "%s = %s\n" % (key, json.dumps(value))
-    (root / ".nerd" / "project.toml").write_text(text, encoding="utf-8")
+    (root / ".nerd" / "experiment.toml").write_text(text, encoding="utf-8")
     return root
 
 

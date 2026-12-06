@@ -1,4 +1,4 @@
-"""What the setup, lab, project, config-where and executor commands do.
+"""What the setup, lab, experiment, config-where and executor commands do.
 
 Each function takes plain arguments, never prompts, and returns a
 JSON-ready dict (or a dataclass with ``to_dict``). The CLI in
@@ -155,7 +155,7 @@ def current_lab(lab: Optional[Path] = None, *,
                 environ: Optional[Mapping[str, str]] = None) -> LabConfig:
     """The lab from ``--lab``, else the user config; an error when there is none.
 
-    Unlike loading a project, these commands act on the lab, so a joined lab
+    Unlike loading an experiment, these commands act on the lab, so a joined lab
     that is missing (not synced yet) is an error here, not a warning.
     """
     if lab is not None:
@@ -180,7 +180,7 @@ def current_netid(environ: Optional[Mapping[str, str]] = None) -> str:
 
 
 def current_person(environ: Optional[Mapping[str, str]] = None) -> str:
-    """Who you are in a project: your NetID from `nerd setup`, else your OS login.
+    """Who you are in an experiment: your NetID from `nerd setup`, else your OS login.
 
     `nerd init` names the same person the owner when no NetID is set, so the
     owner can import before running setup.
@@ -225,7 +225,7 @@ def registry_list(kind: Optional[str] = None, *, lab: Optional[Path] = None,
             "count": len(entries), "entries": entries}
 
 
-# ------------------------------------------------------------------ projects
+# ------------------------------------------------------------------ experiments
 
 def _os_user() -> str:
     try:
@@ -236,18 +236,18 @@ def _os_user() -> str:
 
 def project_new(path: Path, *, name: Optional[str] = None, existing: bool = False,
                 output_dir: str = "outputs", environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """Create a project folder: ``nerd project new`` and ``nerd init``.
+    """Create an experiment folder: ``nerd experiment new`` and ``nerd init``.
 
-    Writes ``.nerd/project.toml`` (with ``owner`` and ``project_uuid``), the
-    output folder, AGENTS.md and the empty inputs store
-    (``.nerd/inputs.sqlite``, owned by the owner), then lists the project
-    first in the user config's recent projects. Each person's results file
-    is created by their first task.
+    Writes ``.nerd/experiment.toml`` (with ``owner`` and ``experiment_id``),
+    the output folder, AGENTS.md and the empty inputs store
+    (``.nerd/inputs.sqlite``, owned by the owner), then lists the experiment
+    first in the user config's recent experiments. Each person's results
+    file is created by their first task.
     """
     from nerd.ids import new_id
     from nerd.store.connect import open_store
     from nerd.project import (
-        ProjectConfigError, load_project, render_project_toml, validate_project_name,
+        PROJECT_FILE, ProjectConfigError, load_project, render_project_toml, validate_project_name,
     )
     from nerd.settings.tomlio import atomic_write_text
 
@@ -255,22 +255,22 @@ def project_new(path: Path, *, name: Optional[str] = None, existing: bool = Fals
     inferred = target.name or None
     if name is None and inferred is None:
         raise ProjectConfigError(
-            "Cannot infer a project name from directory %r. Pass --name NAME." % target.name)
+            "Cannot infer an experiment name from directory %r. Pass --name NAME." % target.name)
     project_name = validate_project_name(name if name is not None else inferred or "")
     if target.exists() and not target.is_dir():
         raise ProjectConfigError("Initialization target is not a directory: %s" % target)
     if target.exists() and any(target.iterdir()) and not existing:
         raise ProjectConfigError(
-            "%s is not empty. Re-run with --existing to add only NERD project assets safely." % target)
-    project_file = target / ".nerd" / "project.toml"
+            "%s is not empty. Re-run with --existing to add only NERD experiment assets safely." % target)
+    project_file = target / PROJECT_FILE
     if project_file.exists():
         raise ProjectConfigError(
-            "A NERD project already exists at %s; refusing to overwrite it." % project_file)
+            "A NERD experiment already exists at %s; refusing to overwrite it." % project_file)
     # Read the settings before writing anything, so a broken user config or
-    # lab stops here instead of leaving half a project.
+    # lab stops here instead of leaving half an experiment.
     settings = Settings.load(environ=environ)
     owner = settings.user.netid or _os_user()
-    project_uuid = new_id("project")
+    project_uuid = new_id("experiment")
     target.mkdir(parents=True, exist_ok=True)
     atomic_write_text(project_file, render_project_toml(
         project_name, output=output_dir, owner=owner, project_uuid=project_uuid))
@@ -284,18 +284,18 @@ def project_new(path: Path, *, name: Optional[str] = None, existing: bool = Fals
     open_store(project_cfg.inputs_store, "inputs", create=True, owner=owner, project_uuid=project_uuid).close()
     payload = {
         "schema_version": "2.0", "status": "initialized",
-        "project_id": project_cfg.name, "project_root": str(project_cfg.root),
+        "name": project_cfg.name, "experiment_root": str(project_cfg.root),
         "inputs_store": str(project_cfg.inputs_store), "results_dir": str(project_cfg.results_dir),
         "output_directory": str(project_cfg.output_dir),
         "owner": owner, "owner_source": "user" if settings.user.netid else "os",
-        "project_uuid": project_uuid,
+        "experiment_id": project_uuid,
         "next_command": "nerd config init create --output configs/create.yaml",
     }
     try:
         remember_project(project_cfg.root, name=project_cfg.name, project_uuid=project_uuid,
                          environ=environ)
-    except OSError as exc:  # the project is made; the recent list is a convenience
-        payload["warnings"] = ["Could not record the project in %s: %s"
+    except OSError as exc:  # the experiment is made; the recent list is a convenience
+        payload["warnings"] = ["Could not record the experiment in %s: %s"
                                % (settings.user.path, exc)]
     return payload
 
@@ -303,7 +303,7 @@ def project_new(path: Path, *, name: Optional[str] = None, existing: bool = Fals
 def project_summary(project: Any) -> Dict[str, Any]:
     settings = getattr(project, "settings", None)
     return {
-        "name": project.name, "owner": project.owner, "project_uuid": project.project_uuid,
+        "name": project.name, "owner": project.owner, "experiment_id": project.project_uuid,
         "root": str(project.root), "inputs_store": str(project.inputs_store),
         "inputs_store_exists": Path(project.inputs_store).is_file(),
         "results_files": sorted(str(path) for path in Path(project.results_dir).glob("*.sqlite")),
@@ -316,7 +316,7 @@ def project_summary(project: Any) -> Dict[str, Any]:
 
 
 def project_open(path: Path, *, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """Check a project loads (and is not a 0.2 project), list it first in recent projects, and summarize it."""
+    """Check an experiment loads (and is not a 0.2 project), list it first in recent experiments, and summarize it."""
     from nerd.project import load_project
     from nerd.store.connect import refuse_legacy_project
 
@@ -329,12 +329,14 @@ def project_open(path: Path, *, environ: Optional[Mapping[str, str]] = None) -> 
 
 def project_list(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     config = load_user_config(environ=environ)
-    projects = []
+    from nerd.project import PROJECT_FILE
+
+    experiments = []
     for item in config.recent_projects:
         entry = item.to_dict()
-        entry["exists"] = (Path(item.path) / ".nerd" / "project.toml").is_file()
-        projects.append(entry)
-    return {"schema_version": "1.0", "user_config": str(config.path), "projects": projects}
+        entry["exists"] = (Path(item.path) / PROJECT_FILE).is_file()
+        experiments.append(entry)
+    return {"schema_version": "1.0", "user_config": str(config.path), "experiments": experiments}
 
 
 # ------------------------------------------------------------------ where / executors

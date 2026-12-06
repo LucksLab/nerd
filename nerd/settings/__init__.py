@@ -1,18 +1,18 @@
-"""Settings at three levels: lab, user and project.
+"""Settings at three levels: lab, user and experiment.
 
-=========  ==============================  ==========================================
-Level      File                            Holds
-=========  ==============================  ==========================================
-lab        ``<lab folder>/lab.toml``       shared executor fields, ``[defaults]``,
-                                           ``[qc]`` thresholds; plus ``registry/``
-                                           and ``saved/`` in the same folder
-user       ``$NERD_CONFIG`` or             name and NetID, the joined lab, personal
-           ``~/.config/nerd/config.toml``  executor fields, recent projects
-project    ``.nerd/project.toml``          name, owner, project_uuid, paths, and
-                                           project-only overrides
-=========  ==============================  ==========================================
+==========  ==============================  ==========================================
+Level       File                            Holds
+==========  ==============================  ==========================================
+lab         ``<lab folder>/lab.toml``       shared executor fields, ``[defaults]``,
+                                            ``[qc]`` thresholds; plus ``registry/``
+                                            and ``saved/`` in the same folder
+user        ``$NERD_CONFIG`` or             name and NetID, the joined lab, personal
+            ``~/.config/nerd/config.toml``  executor fields, recent experiments
+experiment  ``.nerd/experiment.toml``       name, owner, experiment_id, paths, and
+                                            experiment-only overrides
+==========  ==============================  ==========================================
 
-Precedence, most specific first: flag, env, project, user, lab, preset
+Precedence, most specific first: flag, env, experiment, user, lab, preset
 (:mod:`nerd.settings.resolve`). Modules:
 
 * :mod:`~nerd.settings.user` and :mod:`~nerd.settings.lab` load and

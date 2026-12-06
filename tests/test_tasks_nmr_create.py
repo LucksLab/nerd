@@ -42,7 +42,7 @@ def test_nmr_create_imports_through_the_create_task(project):
     (row,) = query(inputs_store(project), "SELECT r.reaction_type, r.kinetic_data_dir, t.role, t.path "
                                           "FROM nmr_reactions r JOIN nmr_trace_files t ON t.nmr_reaction_id = r.id")
     # Paths resolve against the YAML (configs/) and are stored relative to the project.
-    assert tuple(row) == ("deg", "project:configs/runs/deg_25C_rep1", "decay_trace", "project:configs/traces/good.csv")
+    assert tuple(row) == ("deg", "experiment:configs/runs/deg_25C_rep1", "decay_trace", "experiment:configs/traces/good.csv")
 
 
 def test_a_missing_trace_names_the_value_the_config_and_the_absolute_path(project):

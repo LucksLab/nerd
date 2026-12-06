@@ -83,7 +83,7 @@ class CheckReport:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "project_root": str(self.project_root), "ok": self.ok,
+            "experiment_root": str(self.project_root), "ok": self.ok,
             "files": [f.to_dict() for f in self.files],
             "n_errors": len(self.errors), "n_warnings": len(self.warnings),
             "counts": dict(self.counts),
@@ -145,7 +145,7 @@ def _check_results_file(store: StoreFile, known: _Known, issues: List[ReferenceI
             if not found:
                 issues.append(ReferenceIssue(
                     ERROR, "dangling_use",
-                    "Result %s uses %s %s (role %r), which is in no file of the project."
+                    "Result %s uses %s %s (role %r), which is in no file of the experiment."
                     % (result_id, used_kind, used_id, role),
                     "The %s was deleted or its file is missing; restore it, or rerun the step on what "
                     "exists now." % used_kind.replace("_", " "),
@@ -156,14 +156,14 @@ def _check_results_file(store: StoreFile, known: _Known, issues: List[ReferenceI
             if kind in _USED_TABLES and subject not in known.inputs.get(kind, ()):
                 issues.append(ReferenceIssue(
                     ERROR, "dangling_subject",
-                    "Result %s is about %s %s, which is in no file of the project." % (result_id, kind, subject),
-                    "Restore the project's inputs store, or drop the result.",
+                    "Result %s is about %s %s, which is in no file of the experiment." % (result_id, kind, subject),
+                    "Restore the experiment's inputs store, or drop the result.",
                     file=path, table="results", column="subject_id", row=result_id, ref_kind=kind,
                     ref_id=subject))
             if task_id is not None and task_id not in known.tasks:
                 issues.append(ReferenceIssue(
                     ERROR, "dangling_task",
-                    "Result %s names task %s, which is in no file of the project." % (result_id, task_id),
+                    "Result %s names task %s, which is in no file of the experiment." % (result_id, task_id),
                     "The task's record is missing; its result still stands, but its logs and attempts are gone.",
                     file=path, table="results", column="task_id", row=result_id, ref_kind="task",
                     ref_id=task_id))
@@ -197,7 +197,7 @@ def _check_inputs_file(store: StoreFile, known: _Known, issues: List[ReferenceIs
             if task_id not in known.tasks:
                 issues.append(ReferenceIssue(
                     ERROR, "dangling_task",
-                    "NMR trace %s of %s names task %s, which is in no file of the project."
+                    "NMR trace %s of %s names task %s, which is in no file of the experiment."
                     % (role, reaction_id, task_id),
                     "The task's record is missing; reimport the NMR traces to record them again.",
                     file=path, table="nmr_trace_files", column="task_id", row=reaction_id, ref_kind="task",

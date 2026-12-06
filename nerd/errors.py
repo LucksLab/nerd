@@ -52,6 +52,6 @@ class QCError(NerdUserError):
 
 
 class ContextError(NerdUserError):
-    """No valid, unambiguous project context, or a malformed project file."""
+    """No valid, unambiguous experiment context, or a malformed experiment file."""
 
-    hint = "Run 'nerd init' to create a project, or pass --project PATH."
+    hint = "Run 'nerd init' to create an experiment, or pass --experiment PATH."

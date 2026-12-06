@@ -1,4 +1,4 @@
-"""``nerd status``: the project's QC matrix."""
+"""``nerd status``: the experiment's QC matrix."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""CLI commands: ``setup``, ``lab``, ``project``, ``config where``, ``executor``, ``defaults``.
+"""CLI commands: ``setup``, ``lab``, ``experiment``, ``config where``, ``executor``, ``defaults``.
 
 These are thin: each parses flags, calls the services
 (:mod:`nerd.settings.services`, :mod:`~nerd.settings.executors`,
@@ -33,21 +33,21 @@ lab_app = typer.Typer(no_args_is_help=True,
 lab_add_app = typer.Typer(no_args_is_help=True,
                           help="Add a construct, buffer, additive or probe to the lab registry.")
 lab_registry_app = typer.Typer(no_args_is_help=True, help="Read the lab registry.")
-project_app = typer.Typer(no_args_is_help=True, help="Create, open and list projects.")
+project_app = typer.Typer(no_args_is_help=True, help="Create, open and list experiments.")
 executor_app = typer.Typer(no_args_is_help=True,
                            help="Where jobs run: add, list, test, show and remove executors.")
 defaults_app = typer.Typer(no_args_is_help=True,
-                           help="Step defaults in the project or the lab: "
+                           help="Step defaults in the experiment or the lab: "
                                 "show, set and edit.")
 
 
 class Scope(str, enum.Enum):
-    project = "project"
+    experiment = "experiment"
     lab = "lab"
 
 
 class RemoveScope(str, enum.Enum):
-    project = "project"
+    experiment = "experiment"
     lab = "lab"
     user = "user"
 
@@ -108,7 +108,7 @@ _LAB = typer.Option(None, "--lab", help="Lab folder (default: the lab in your us
 _NO_INPUT = typer.Option(False, "--no-input",
                          help="Never prompt; take every answer from flags (also NERD_NO_INPUT=1).")
 _YES = typer.Option(False, "--yes", "-y", help="Confirm changes to the shared lab file without asking.")
-_PROJECT_OPT = typer.Option(None, "--project", help="Project root or project.toml.")
+_PROJECT_OPT = typer.Option(None, "--experiment", help="Experiment root or experiment.toml.")
 
 
 # ------------------------------------------------------------------ setup
@@ -332,21 +332,22 @@ def lab_registry_list(
     _emit(payload, json_output, human)
 
 
-# ------------------------------------------------------------------ projects
+# ------------------------------------------------------------------ experiments
 
 @project_app.command("open")
 def project_open(
-    path: Path = typer.Argument(Path("."), metavar="PATH", help="Project folder (or its .nerd/project.toml)."),
+    path: Path = typer.Argument(Path("."), metavar="PATH",
+                                help="Experiment folder (or its .nerd/experiment.toml)."),
     json_output: bool = _JSON,
 ):
-    """Check a project, list it first in your recent projects, and summarize it."""
+    """Check an experiment, list it first in your recent experiments, and summarize it."""
     try:
         payload = services.project_open(path)
     except _ERRORS as exc:
-        _fail("Project open failed", exc, json_output)
+        _fail("Experiment open failed", exc, json_output)
 
     def human(data: Dict[str, Any]) -> None:
-        for key in ("name", "owner", "project_uuid", "root", "inputs_store", "output_directory",
+        for key in ("name", "owner", "experiment_id", "root", "inputs_store", "output_directory",
                     "default_executor"):
             typer.echo("%s: %s" % (key, _show(data.get(key))))
         if not data["inputs_store_exists"]:
@@ -361,17 +362,17 @@ def project_open(
 
 @project_app.command("list")
 def project_list(json_output: bool = _JSON):
-    """List recent projects, newest first; folders that no longer exist are flagged."""
+    """List recent experiments, newest first; folders that no longer exist are flagged."""
     try:
         payload = services.project_list()
     except _ERRORS as exc:
-        _fail("Project list failed", exc, json_output)
+        _fail("Experiment list failed", exc, json_output)
 
     def human(data: Dict[str, Any]) -> None:
-        if not data["projects"]:
-            typer.echo("No recent projects. Create one with `nerd project new PATH`.")
+        if not data["experiments"]:
+            typer.echo("No recent experiments. Create one with `nerd experiment new PATH`.")
             return
-        for item in data["projects"]:
+        for item in data["experiments"]:
             flag = "" if item["exists"] else "  (missing)"
             typer.echo("%-24s %s  %s%s" % (item.get("name") or "-", item.get("opened_at") or "-",
                                            item["path"], flag))
@@ -385,13 +386,13 @@ def config_where(
     ctx: typer.Context,
     key: str = typer.Argument(..., metavar="KEY",
                               help="Dotted key, e.g. executors.quest.remote_base_dir or user.netid."),
-    project: Optional[Path] = typer.Option(None, "--project", help="Project root or project.toml."),
+    project: Optional[Path] = _PROJECT_OPT,
     lab: Optional[Path] = _LAB,
     json_output: bool = _JSON,
 ):
     """Show a setting's resolved value and which layer it came from.
 
-    Layers, most specific first: flag, env, project, user, lab, preset.
+    Layers, most specific first: flag, env, experiment, user, lab, preset.
     """
     try:
         payload = services.config_where(
@@ -420,7 +421,7 @@ def config_where(
 def executor_show(
     ctx: typer.Context,
     name: str = typer.Argument(..., metavar="NAME", help="Executor name, e.g. quest."),
-    project: Optional[Path] = typer.Option(None, "--project", help="Project root or project.toml."),
+    project: Optional[Path] = _PROJECT_OPT,
     json_output: bool = _JSON,
 ):
     """Show every resolved field of an executor and the layer it came from."""
@@ -452,7 +453,7 @@ def _print_executor(data: Dict[str, Any]) -> None:
 
 def _print_user_only(names: Optional[List[str]]) -> None:
     for ignored in names or []:
-        typer.echo("note: your user config sets [executors.%s], which no project or lab defines."
+        typer.echo("note: your user config sets [executors.%s], which no experiment or lab defines."
                    % ignored)
 
 
@@ -478,18 +479,18 @@ def executor_add(
     container_cache_dir: Optional[str] = typer.Option(None, "--container-cache-dir",
                                                       help="Your folder for container images."),
     scope: Optional[Scope] = typer.Option(None, "--scope",
-                                          help="Where shared fields go: project (default in a "
-                                               "project) or lab."),
+                                          help="Where shared fields go: experiment (default in "
+                                               "an experiment) or lab."),
     make_default: Optional[bool] = typer.Option(None, "--default/--no-default",
-                                                help="Make it the project's default executor."),
+                                                help="Make it the experiment's default executor."),
     project: Optional[Path] = _PROJECT_OPT,
     no_input: bool = _NO_INPUT,
     yes: bool = _YES,
     json_output: bool = _JSON,
 ):
-    """Add an executor, or your own settings for one the project or lab defines.
+    """Add an executor, or your own settings for one the experiment or lab defines.
 
-    Shared fields (preset, type, partition, module) go to the project or the
+    Shared fields (preset, type, partition, module) go to the experiment or the
     lab (--scope); personal ones (SSH alias, NetID, /scratch folders) go to
     your user config. In a terminal it asks for what is missing and, for
     Quest, finds or adds your SSH alias, tests the connection, offers the
@@ -544,7 +545,7 @@ def executor_list(
     project: Optional[Path] = _PROJECT_OPT,
     json_output: bool = _JSON,
 ):
-    """List every executor the project or the lab defines, each field with its source."""
+    """List every executor the experiment or the lab defines, each field with its source."""
     from nerd.settings.executors import executor_list as list_executors
 
     try:
@@ -603,13 +604,13 @@ def executor_remove(
     ctx: typer.Context,
     name: str = typer.Argument(..., metavar="NAME", help="Executor name."),
     scope: Optional[RemoveScope] = typer.Option(
-        None, "--scope", help="project (default in a project), lab, or user (your own fields)."),
+        None, "--scope", help="experiment (default in an experiment), lab, or user (your own fields)."),
     project: Optional[Path] = _PROJECT_OPT,
     no_input: bool = _NO_INPUT,
     yes: bool = _YES,
     json_output: bool = _JSON,
 ):
-    """Remove an executor from the project or the lab, or your own fields for it (--scope user)."""
+    """Remove an executor from the experiment or the lab, or your own fields for it (--scope user)."""
     from nerd.prompts import approve
     from nerd.settings.errors import SettingsError
     from nerd.settings.executors import executor_remove as remove_executor
@@ -619,9 +620,9 @@ def executor_remove(
         settings = services.settings_for(selected)
         if scope is None:
             if selected is None:
-                raise SettingsError("No project here, so say where to remove the executor from.",
+                raise SettingsError("No experiment here, so say where to remove the executor from.",
                                     hint="Pass --scope lab or --scope user.")
-            scope_value = "project"
+            scope_value = "experiment"
         else:
             scope_value = scope.value
         confirmed = scope_value == "lab" and approve(
@@ -651,9 +652,9 @@ def _defaults_scope(scope: Optional[Scope], project: Any) -> str:
     if scope is not None:
         return scope.value
     if project is None:
-        raise SettingsError("No project here, so say where the defaults go.",
-                            hint="Run inside a project, pass --project PATH, or use --scope lab.")
-    return "project"
+        raise SettingsError("No experiment here, so say where the defaults go.",
+                            hint="Run inside an experiment, pass --experiment PATH, or use --scope lab.")
+    return "experiment"
 
 
 @defaults_app.command("show")
@@ -664,7 +665,7 @@ def defaults_show(
     project: Optional[Path] = _PROJECT_OPT,
     json_output: bool = _JSON,
 ):
-    """Show each default with its value, meaning and source (default, lab or project)."""
+    """Show each default with its value, meaning and source (default, lab or experiment)."""
     from nerd.settings.step_defaults import defaults_show as show_defaults
 
     try:
@@ -687,7 +688,7 @@ def defaults_show(
                     width, item["key"], _show(item["effective"]), source, item["meaning"]))
         typer.echo("")
         typer.echo("lab: %s" % (data.get("lab") or "-"))
-        typer.echo("project: %s" % (data.get("project") or "-"))
+        typer.echo("experiment: %s" % (data.get("experiment") or "-"))
 
     _emit(payload, json_output, human)
 
@@ -700,7 +701,7 @@ def defaults_set(
         None, metavar="[KEY=VALUE]...", help="Dotted keys, e.g. params.dms_mode=true min_points=4."),
     unset: List[str] = typer.Option([], "--unset", help="Remove KEY from this scope. Repeatable."),
     scope: Optional[Scope] = typer.Option(None, "--scope",
-                                          help="project (default in a project) or lab."),
+                                          help="experiment (default in an experiment) or lab."),
     project: Optional[Path] = _PROJECT_OPT,
     no_input: bool = _NO_INPUT,
     yes: bool = _YES,
@@ -748,7 +749,7 @@ def defaults_edit(
     ctx: typer.Context,
     step: str = typer.Argument(..., metavar="STEP", help="mut_count, timecourse, tempgrad or nmr_kinetic_fit."),
     scope: Optional[Scope] = typer.Option(None, "--scope",
-                                          help="project (default in a project) or lab."),
+                                          help="experiment (default in an experiment) or lab."),
     project: Optional[Path] = _PROJECT_OPT,
     no_input: bool = _NO_INPUT,
     yes: bool = _YES,
@@ -782,18 +783,19 @@ def defaults_edit(
 def register(app: typer.Typer, config_app: typer.Typer, *, init_command: Callable) -> None:
     """Attach the settings commands to the main app.
 
-    ``nerd project new`` is the ``nerd init`` command itself, so both keep
-    the same options and output.
+    ``nerd experiment new`` is the ``nerd init`` command itself, so both
+    keep the same options and output. ``nerd project`` (its name before the
+    rename) is refused by :class:`nerd.cli.RootGroup`.
     """
     app.command("setup")(setup)
     lab_app.add_typer(lab_add_app, name="add")
     lab_app.add_typer(lab_registry_app, name="registry")
     app.add_typer(lab_app, name="lab")
     project_app.command(
-        "new", help="Create a project (the same command as `nerd init`): .nerd/project.toml "
-                    "with owner and project_uuid, the output folder and the inputs store. It is "
-                    "listed first in your recent projects.")(init_command)
-    app.add_typer(project_app, name="project")
+        "new", help="Create an experiment (the same command as `nerd init`): .nerd/experiment.toml "
+                    "with owner and experiment_id, the output folder and the inputs store. It is "
+                    "listed first in your recent experiments.")(init_command)
+    app.add_typer(project_app, name="experiment")
     config_app.command("where")(config_where)
     app.add_typer(executor_app, name="executor")
     app.add_typer(defaults_app, name="defaults")

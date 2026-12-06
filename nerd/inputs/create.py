@@ -14,8 +14,8 @@ probes), sequencing runs, samples, reaction groups and NMR reactions. It
    IMMEDIATE`` transaction (in case the store changed meanwhile) and writes
    everything, or nothing if any check now fails.
 
-Local paths are stored relative to the project root (``project:...``, see
-:mod:`nerd.inputs.paths`), so the project works from every labmate's copy
+Local paths are stored relative to the experiment root (``experiment:...``, see
+:mod:`nerd.inputs.paths`), so the experiment works from every labmate's copy
 of the synced folder. The store gets a ``people`` row for the owner and for
 everyone its rows name who resolves to a NetID.
 
@@ -231,7 +231,7 @@ def create_inputs(
     """Validate ``inputs`` and write them to the inputs store at ``store`` in one transaction.
 
     Args:
-        store: The inputs store, ``<project>/.nerd/inputs.sqlite``; created
+        store: The inputs store, ``<experiment>/.nerd/inputs.sqlite``; created
             on the first write.
         inputs: A mapping with any of :data:`SECTIONS`, each a list of
             mappings (see :mod:`nerd.inputs` for the keys).
@@ -239,7 +239,7 @@ def create_inputs(
             :func:`nerd.inputs.read_create_config` build one.
         owner: The project owner's NetID (or ``ppl_`` ID); only the owner
             writes the inputs store.
-        project_uuid: The project's ``prj_`` ID, recorded when the store is
+        project_uuid: The experiment's ``exp_`` ID, recorded when the store is
             created and checked after.
         lab: The lab whose registry references resolve against: ``None``
             for the lab joined in the user config (none is fine), a lab
@@ -288,7 +288,7 @@ def create_inputs(
     local = [entry for entry in read.definitions if (entry.kind, entry.id) not in builtin]
     if lab_config is None and local:
         issues.warning("no_lab", "No lab is joined, so the %d registry entr%s defined here %s kept in "
-                       "this project only." % (len(local), "y" if len(local) == 1 else "ies",
+                       "this experiment only." % (len(local), "y" if len(local) == 1 else "ies",
                                                "is" if len(local) == 1 else "are"),
                        hint="Run `nerd lab join PATH` and import again to add them to the lab registry.")
 
@@ -393,16 +393,16 @@ def _project_root(store: Path, project_root: Optional[Union[str, Path]]) -> Path
 
 
 def _store_paths(read: _Read, root: Path, issues: Issues) -> None:
-    """Rewrite local paths into the form the store holds (``project:...``)."""
+    """Rewrite local paths into the form the store holds (``experiment:...``)."""
 
     def stored(path: str, where: Where, field_name: str) -> str:
         value = paths.to_stored(path, root)
         if value is not None:
             return value
         issues.warning(
-            "path_not_portable", "%s is on another drive or volume than the project (%s), so it is "
+            "path_not_portable", "%s is on another drive or volume than the experiment (%s), so it is "
             "stored as an absolute path, which a labmate's computer may not have." % (path, root),
-            hint="Keep the data inside the project's synced folder (or beside it in the same tree), "
+            hint="Keep the data inside the experiment's synced folder (or beside it in the same tree), "
                  "and import again with the new path.",
             where=where, field=field_name, value=path, merge_key=("path", path))
         return path
@@ -446,7 +446,7 @@ def _lab(lab: LabArg, issues: Issues):
     try:
         return load_lab(config.lab_path)
     except SettingsFileUnavailable as exc:
-        issues.warning("lab_unavailable", "The joined lab is not available, so only this project's "
+        issues.warning("lab_unavailable", "The joined lab is not available, so only this experiment's "
                        "registry copies are used: %s" % exc, hint=exc.hint)
         return None
 
@@ -458,7 +458,7 @@ def _open_read_only(store: Path, owner_id: str) -> Optional[sqlite3.Connection]:
     recorded = read_meta(conn).get("owner")
     if recorded != owner_id:
         conn.close()
-        raise RoleError("%s belongs to %s, so %s cannot write it; only the project owner imports inputs."
+        raise RoleError("%s belongs to %s, so %s cannot write it; only the experiment owner imports inputs."
                         % (store, recorded, owner_id))
     return conn
 
@@ -620,7 +620,7 @@ def _plan_runs(conn, runs: Sequence[normalize.SequencingRun], plan: _Plan) -> Di
             same = [row for row in existing if (row["date"], row["sequencer"], row["run_manager"]) == run.fields()]
             if not same:
                 row = existing[0]
-                issues.error("sequencing_run_changed", "sequencing run %s is in the project with date %s, "
+                issues.error("sequencing_run_changed", "sequencing run %s is in the experiment with date %s, "
                              "sequencer %s, run_manager %s; this import says %s, %s, %s." % (
                                  run.run_name, row["date"], row["sequencer"], row["run_manager"], *run.fields()),
                              hint="nerd never changes a sequencing run samples use; correct the row to match.",
@@ -694,8 +694,8 @@ def _plan_samples(conn, rows: Sequence[_SampleRow], runs: Sequence[normalize.Seq
             ref = defined_runs[0]
         run_id = run_ids.get(ref)
         if not run_id:
-            message = ("sequencing run %r is in the project more than once; refer to it by ID." % ref
-                       if run_id == "" else "sequencing run %r is not in this import or the project." % ref)
+            message = ("sequencing run %r is in the experiment more than once; refer to it by ID." % ref
+                       if run_id == "" else "sequencing run %r is not in this import or the experiment." % ref)
             issues.error("unknown_sequencing_run", message, where=sample.where, field="sequencing_run",
                          kind="sequencing_run", name=ref,
                          hint="Define it under sequencing_runs (run_name, date, sequencer, run_manager).",
@@ -738,7 +738,7 @@ def _plan_samples(conn, rows: Sequence[_SampleRow], runs: Sequence[normalize.Seq
         diffs = _differing(old.comparable(), row.comparable(), names)
         if diffs:
             row.rejected = True
-            issues.error("sample_changed", "sample %s is in the project with other values: %s (project vs "
+            issues.error("sample_changed", "sample %s is in the experiment with other values: %s (experiment vs "
                          "here)." % (row.source.sample_name, "; ".join(diffs)),
                          hint="nerd never changes an imported sample, since results may use it; correct "
                               "the row to match, or import it under a new sample name.",
@@ -747,7 +747,7 @@ def _plan_samples(conn, rows: Sequence[_SampleRow], runs: Sequence[normalize.Seq
         dropped = [label for label in old.groups if row.groups and label not in row.groups]
         if dropped:
             row.rejected = True
-            issues.error("sample_changed", "sample %s is in reaction group %s in the project, which this "
+            issues.error("sample_changed", "sample %s is in reaction group %s in the experiment, which this "
                          "import leaves out." % (row.source.sample_name, ", ".join(dropped)),
                          hint="nerd adds a sample to further groups but never takes it out of one; list "
                               "every group it is in, separated by ';'.",
@@ -818,7 +818,7 @@ def _plan_group_samples(conn, declarations: Sequence[normalize.GroupDeclaration]
             if not found:
                 found = [_stored_sample_row(item) for item in stored_by_name.get(ref, [])]
         if not found:
-            error("unknown_sample", "sample %r is not in this import or the project." % ref,
+            error("unknown_sample", "sample %r is not in this import or the experiment." % ref,
                   "Name an imported sample by its sample_name or smp_ ID; `nerd query \"SELECT sample_id, "
                   "sample_name, reaction_groups FROM v_samples\"` lists them.")
             continue
@@ -987,13 +987,13 @@ def _plan_nmr(conn, rows: Sequence[_NmrRow], plan: _Plan, names: Mapping[str, st
                                                               stored_trace["species"], trace.path, trace.species))
             elif stored_trace["checksum"] and stored_trace["checksum"] != trace.checksum:
                 issues.warning("trace_changed", "NMR trace %s of %s changed since it was imported; the "
-                               "project keeps the checksum it recorded then." % (trace.role, key),
+                               "experiment keeps the checksum it recorded then." % (trace.role, key),
                                hint="Fits read the file as it is now; import the new data as a new reaction "
                                     "if it is a new measurement.",
                                where=row.source.where, field="trace_files.%s" % trace.role)
         if diffs:
-            issues.error("nmr_reaction_changed", "NMR reaction %s is in the project with other values: %s "
-                         "(project vs here)." % (key, "; ".join(diffs)),
+            issues.error("nmr_reaction_changed", "NMR reaction %s is in the experiment with other values: %s "
+                         "(experiment vs here)." % (key, "; ".join(diffs)),
                          hint="nerd never changes an imported reaction; correct the entry to match.",
                          where=row.source.where, field="kinetic_data_dir", kind="nmr_reaction", name=key)
             continue

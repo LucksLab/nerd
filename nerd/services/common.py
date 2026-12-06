@@ -3,7 +3,7 @@
 ``project`` is always optional: a path (or a loaded
 :class:`~nerd.project.ProjectConfig`), else the project containing
 ``config_path``, else the one containing the working directory (or
-``$NERD_PROJECT``), exactly as the CLI finds it. ``person`` defaults to
+``$NERD_EXPERIMENT``), exactly as the CLI finds it. ``person`` defaults to
 you (``nerd setup``'s NetID, else the login name).
 """
 

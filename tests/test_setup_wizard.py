@@ -105,7 +105,7 @@ def test_setup_in_a_terminal_asks_everything_and_never_writes_the_lab_without_a_
     assert "Lab: " in out and "Lucks Lab" in out
     assert "Folders: " in out and "Containers: the ShapeMapper image is not prepared yet" in out
     assert "note: Not written to the lab: preamble." in out
-    assert out.rstrip().endswith("next: nerd project new PATH")
+    assert out.rstrip().endswith("next: nerd experiment new PATH")
 
 
 def test_setup_with_yes_writes_the_chosen_module_to_the_lab_and_keeps_its_comments(
@@ -121,7 +121,7 @@ def test_setup_with_yes_writes_the_chosen_module_to_the_lab_and_keeps_its_commen
     assert quest["account"] == "b1044" and quest["partition"] == "buyin"
     assert payload["quest"]["shared_file"] == str(lab / "lab.toml")
     assert payload["quest"]["folders"]["ok"] is True
-    assert payload["next_command"] == "nerd project new PATH"
+    assert payload["next_command"] == "nerd experiment new PATH"
     statuses = {(c["section"], c["name"]): c["status"] for c in payload["checks"]["checks"]}
     assert statuses[("settings", "user config")] == "ok"
     assert statuses[("containers", "image")] == "warn"
@@ -229,7 +229,7 @@ def test_first_use_in_a_labmates_project_writes_only_your_user_config(lab, setti
     before = (lab / "lab.toml").read_text()
     status = missing_personal_fields("quest", settings=settings, ssh_config=ssh_config)
     assert status["needs_setup"] and status["missing"] == ["host"]
-    assert status["question"] == "This project runs jobs on Quest. Set up your Quest login?"
+    assert status["question"] == "This experiment runs jobs on Quest. Set up your Quest login?"
     # No terminal: nothing is asked and nothing is written.
     assert offer_personal_setup("quest", settings=settings, ssh_config=ssh_config) is None
     with scripted("n"):
@@ -260,7 +260,7 @@ def project(cli_runner, lab, settings_home, tmp_path, monkeypatch):
     services.setup_user(name="Ada Lovelace", netid="abc123", lab=lab)
     (lab / "lab.toml").write_text((lab / "lab.toml").read_text().replace(LAB_TOML_TAIL, ""))
     root = tmp_path / "proj"
-    ok(run(cli_runner, "project", "new", root))
+    ok(run(cli_runner, "experiment", "new", root))
     monkeypatch.chdir(root)
     return root
 
@@ -275,8 +275,8 @@ def test_executor_add_in_a_terminal_sets_up_quest_for_the_project(cli_runner, pr
     with scripted(*keys):
         result = run(cli_runner, "executor", "add", "quest")
     assert result.exit_code == 0, result.output
-    data = tomllib.loads((project / ".nerd" / "project.toml").read_text())
-    assert data["project"]["default_executor"] == "quest"
+    data = tomllib.loads((project / ".nerd" / "experiment.toml").read_text())
+    assert data["experiment"]["default_executor"] == "quest"
     assert data["executors"]["quest"] == {
         "preset": "quest", "account": "b1044", "partition": "buyin",
         "resources": {"cpus": 8, "memory": "32G", "time": "04:00:00"}}
@@ -295,11 +295,11 @@ def test_executor_add_without_a_terminal_writes_only_the_flags(cli_runner, proje
                  "--ssh-host", "quest", "--no-input", "--json")
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert payload["shared"] == {"preset": "quest"} and payload["scope"] == "project"
+    assert payload["shared"] == {"preset": "quest"} and payload["scope"] == "experiment"
     assert payload["personal"] == {"host": "quest"}  # the NetID is already [user].netid
-    data = tomllib.loads((project / ".nerd" / "project.toml").read_text())
+    data = tomllib.loads((project / ".nerd" / "experiment.toml").read_text())
     assert data["executors"]["quest"] == {"preset": "quest"}
-    assert data["project"]["default_executor"] == "local"  # unchanged without --default
+    assert data["experiment"]["default_executor"] == "local"  # unchanged without --default
     # Same flags, no terminal and no --no-input: still nothing asked.
     again = run(cli_runner, "executor", "add", "quest", "--ssh-host", "quest", "--json")
     assert json.loads(again.stdout)["status"] == "unchanged"
@@ -326,6 +326,6 @@ def test_executor_add_asks_what_kind_an_unknown_name_is(cli_runner, project, clu
     with scripted(*keys):
         result = run(cli_runner, "executor", "add", "laptop")
     assert result.exit_code == 0, result.output
-    data = tomllib.loads((project / ".nerd" / "project.toml").read_text())
+    data = tomllib.loads((project / ".nerd" / "experiment.toml").read_text())
     assert data["executors"]["laptop"] == {"type": "local"}
     assert cluster.calls == []

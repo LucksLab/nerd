@@ -1,4 +1,4 @@
-"""``nerd init`` and ``nerd demo``: make a project."""
+"""``nerd init`` and ``nerd demo``: make an experiment."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ from nerd.project import ContextResolutionError, ProjectConfigError
 
 
 # ---------------------------------------------------------------------------
-# Projects, demo, describe, config
+# Experiments and the demo
 # ---------------------------------------------------------------------------
 def demo(
-    path: Path = typer.Argument(Path("nerd-demo"), metavar="PATH", help="New directory for the demo project."),
+    path: Path = typer.Argument(Path("nerd-demo"), metavar="PATH", help="New directory for the demo experiment."),
 ):
-    """Copy the demo project (inputs only) from the nerd source checkout to PATH."""
+    """Copy the demo experiment (inputs only) from the nerd source checkout to PATH."""
     from nerd.demo import STEPS, DemoError, copy_demo
 
     try:
@@ -30,7 +30,7 @@ def demo(
         if hint:
             typer.echo("hint: %s" % hint, err=True)
         raise typer.Exit(code=1)
-    typer.echo("Copied the demo project to %s; you own its inputs store." % destination)
+    typer.echo("Copied the demo experiment to %s; you own its inputs store." % destination)
     typer.echo("Run the steps from inside it, in order (see the README quick start):")
     typer.echo("  cd %s" % destination)
     for step in STEPS:
@@ -43,14 +43,14 @@ def project_init(
     path: Path = typer.Argument(Path("."), metavar="PATH", help="Directory to initialize."),
     name: Optional[str] = typer.Option(
         None, "--name",
-        help="Project name (defaults to the directory name; Lucks Lab convention: EKC.07.00.000).",
+        help="Experiment name (defaults to the directory name; Lucks Lab convention: EKC.07.00.000).",
     ),
     existing: bool = typer.Option(False, "--existing", help="Allow initialization inside an existing non-empty directory."),
-    output_dir: str = typer.Option("outputs", "--output-dir", help="Project-root-relative output directory."),
+    output_dir: str = typer.Option("outputs", "--output-dir", help="Output directory, relative to the experiment root."),
     json_output: bool = JSON_OPTION,
 ):
-    """Initialize a NERD project (with an empty inputs store) without overwriting an existing one."""
-    # `nerd project new` is this same command (registered in nerd.settings).
+    """Initialize a NERD experiment (with an empty inputs store) without overwriting an existing one."""
+    # `nerd experiment new` is this same command (registered in nerd.settings).
     from nerd.settings.errors import SettingsError
     from nerd.settings.services import project_new
 
@@ -66,13 +66,13 @@ def project_init(
     if json_output:
         typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
         return
-    typer.echo("project_id: %s" % payload["project_id"])
-    typer.echo("project_root: %s" % payload["project_root"])
+    typer.echo("experiment: %s" % payload["name"])
+    typer.echo("experiment_root: %s" % payload["experiment_root"])
     typer.echo("inputs_store: %s" % payload["inputs_store"])
     typer.echo("output_directory: %s" % payload["output_directory"])
     typer.echo("owner: %s%s" % (payload["owner"], "" if payload["owner_source"] == "user" else
                                 " (your OS login; run `nerd setup` to use your NetID)"))
-    typer.echo("project_uuid: %s" % payload["project_uuid"])
+    typer.echo("experiment_id: %s" % payload["experiment_id"])
     typer.echo("next: %s" % payload["next_command"])
     for warning in payload.get("warnings") or []:
         typer.echo("warning: %s" % warning, err=True)

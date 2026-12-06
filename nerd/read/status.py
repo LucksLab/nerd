@@ -400,7 +400,7 @@ def status_tables(matrix: StatusMatrix) -> List[Any]:
         groups.add_row(row.label, str(row.info.get("varies") or ""), _fmt(row.info.get("temperature_c")), counts,
                        row.cells["timecourse"].symbol, row.cells["tempgrad"].symbol,
                        _who(newest) if newest else "")
-    out.append(groups if matrix.groups else Text("Reaction groups: none in this project."))
+    out.append(groups if matrix.groups else Text("Reaction groups: none in this experiment."))
     if matrix.nmr:
         nmr = Table(title="NMR reactions", title_justify="left", show_edge=False, pad_edge=False)
         for name in ("reaction", "type", "temp °C", "fit", "k", "units", "r2", "tempgrad", "latest"):

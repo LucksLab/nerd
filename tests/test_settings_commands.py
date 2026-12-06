@@ -43,7 +43,7 @@ def lab(cli_runner, settings_home, tmp_path):
 def test_setup_writes_identity_and_keeps_everything_else(cli_runner, settings_home):
     settings_home.parent.mkdir(parents=True)
     settings_home.write_text('[executors.quest]\nhost = "quest-nerd"\n\n'
-                             '[[recent_projects]]\npath = "/p"\n')
+                             '[[recent_experiments]]\npath = "/p"\n')
     result = ok(run(cli_runner, "setup", "--name", "Ada Lovelace", "--netid", "abc123", "--json"))
     payload = as_json(result)
     assert payload["status"] == "saved" and payload["user_config"] == str(settings_home)
@@ -51,7 +51,7 @@ def test_setup_writes_identity_and_keeps_everything_else(cli_runner, settings_ho
     data = tomllib.loads(settings_home.read_text())
     assert data["user"] == {"name": "Ada Lovelace", "netid": "abc123"}
     assert data["executors"] == {"quest": {"host": "quest-nerd"}}
-    assert data["recent_projects"] == [{"path": "/p"}]
+    assert data["recent_experiments"] == [{"path": "/p"}]
 
 
 def test_setup_rejects_bad_input_without_writing(cli_runner, settings_home, tmp_path):
@@ -161,20 +161,20 @@ def test_lab_add_conflict_shows_the_difference(cli_runner, lab):
 
 def test_project_new_records_owner_uuid_and_recent(cli_runner, lab, tmp_path, settings_home):
     root = tmp_path / "EKC.07.00.000"
-    payload = as_json(ok(run(cli_runner, "project", "new", root, "--json")))
+    payload = as_json(ok(run(cli_runner, "experiment", "new", root, "--json")))
     assert payload["owner"] == "abc123" and payload["owner_source"] == "user"
-    assert ids.is_id(payload["project_uuid"], "project")
+    assert ids.is_id(payload["experiment_id"], "experiment")
     project = load_project(root)
-    assert project.owner == "abc123" and project.project_uuid == payload["project_uuid"]
+    assert project.owner == "abc123" and project.project_uuid == payload["experiment_id"]
     assert project.inputs_store.is_file() and (root / "AGENTS.md").is_file()
     assert not (root / ".nerd" / "nerd.sqlite").exists()
-    recent = tomllib.loads(settings_home.read_text())["recent_projects"]
-    assert recent[0]["path"] == str(root) and recent[0]["project_uuid"] == payload["project_uuid"]
+    recent = tomllib.loads(settings_home.read_text())["recent_experiments"]
+    assert recent[0]["path"] == str(root) and recent[0]["experiment_id"] == payload["experiment_id"]
     # `nerd init` is the same command.
     second = tmp_path / "second"
     human = ok(run(cli_runner, "init", second, "--name", "Second"))
-    assert "owner: abc123\n" in human.output and "project_uuid: prj_" in human.output
-    names = [p["name"] for p in tomllib.loads(settings_home.read_text())["recent_projects"]]
+    assert "owner: abc123\n" in human.output and "experiment_id: exp_" in human.output
+    names = [p["name"] for p in tomllib.loads(settings_home.read_text())["recent_experiments"]]
     assert names == ["Second", "EKC.07.00.000"]
 
 
@@ -188,7 +188,7 @@ def test_init_without_setup_uses_the_os_login(cli_runner, settings_home, tmp_pat
 def test_project_new_stops_before_writing_when_settings_are_broken(cli_runner, settings_home, tmp_path):
     settings_home.parent.mkdir(parents=True)
     settings_home.write_text("[user]\nnmae = 'x'\n")
-    result = run(cli_runner, "project", "new", tmp_path / "p")
+    result = run(cli_runner, "experiment", "new", tmp_path / "p")
     assert result.exit_code == 1
     assert "Initialization failed:" in result.output and "Did you mean 'name'" in result.output
     assert "hint:" in result.output
@@ -197,34 +197,34 @@ def test_project_new_stops_before_writing_when_settings_are_broken(cli_runner, s
 
 def test_project_open_and_list(cli_runner, lab, tmp_path, settings_home):
     first, second = tmp_path / "first", tmp_path / "second"
-    ok(run(cli_runner, "project", "new", first))
-    ok(run(cli_runner, "project", "new", second))
-    opened = as_json(ok(run(cli_runner, "project", "open", first, "--json")))
+    ok(run(cli_runner, "experiment", "new", first))
+    ok(run(cli_runner, "experiment", "new", second))
+    opened = as_json(ok(run(cli_runner, "experiment", "open", first, "--json")))
     assert opened["name"] == "first" and opened["owner"] == "abc123"
     assert opened["lab"]["name"] == "Test Lab" and opened["inputs_store_exists"] is True
-    listing = as_json(ok(run(cli_runner, "project", "list", "--json")))
-    assert [p["name"] for p in listing["projects"]] == ["first", "second"]
+    listing = as_json(ok(run(cli_runner, "experiment", "list", "--json")))
+    assert [p["name"] for p in listing["experiments"]] == ["first", "second"]
     shutil.rmtree(second)
-    listing = as_json(ok(run(cli_runner, "project", "list", "--json")))
-    assert [p["exists"] for p in listing["projects"]] == [True, False]
-    human = ok(run(cli_runner, "project", "list"))
+    listing = as_json(ok(run(cli_runner, "experiment", "list", "--json")))
+    assert [p["exists"] for p in listing["experiments"]] == [True, False]
+    human = ok(run(cli_runner, "experiment", "list"))
     assert "(missing)" in human.output
-    missing = run(cli_runner, "project", "open", second)
-    assert missing.exit_code == 1 and "No .nerd/project.toml found" in missing.output
+    missing = run(cli_runner, "experiment", "open", second)
+    assert missing.exit_code == 1 and "No .nerd/experiment.toml found" in missing.output
 
 
 def test_project_open_accepts_a_project_made_before_0_3(cli_runner, settings_home, tmp_path):
     (tmp_path / "old" / ".nerd").mkdir(parents=True)
-    (tmp_path / "old" / ".nerd" / "project.toml").write_text('[project]\nname = "old"\n')
-    opened = as_json(ok(run(cli_runner, "project", "open", tmp_path / "old", "--json")))
-    assert opened["owner"] is None and opened["project_uuid"] is None
+    (tmp_path / "old" / ".nerd" / "experiment.toml").write_text('[experiment]\nname = "old"\n')
+    opened = as_json(ok(run(cli_runner, "experiment", "open", tmp_path / "old", "--json")))
+    assert opened["owner"] is None and opened["experiment_id"] is None
     assert opened["inputs_store_exists"] is False
-    empty = ok(run(cli_runner, "project", "list"))
+    empty = ok(run(cli_runner, "experiment", "list"))
     assert "old" in empty.output
 
 
 def test_project_list_when_there_are_none(cli_runner, settings_home):
-    assert "No recent projects" in ok(run(cli_runner, "project", "list")).output
+    assert "No recent experiments" in ok(run(cli_runner, "experiment", "list")).output
 
 
 # ------------------------------------------------------------------ where / executors
@@ -234,7 +234,7 @@ def _quest_project(cli_runner, lab, tmp_path, monkeypatch):
         handle.write('\n[executors.quest]\npreset = "quest"\naccount = "b1044"\n'
                      '\n[qc.mut_count.read_depth_min]\nwarn = 10\n')
     root = tmp_path / "proj"
-    ok(run(cli_runner, "project", "new", root))
+    ok(run(cli_runner, "experiment", "new", root))
     monkeypatch.chdir(root)
     return root
 
@@ -251,8 +251,8 @@ def test_config_where_reports_value_source_and_user(cli_runner, lab, tmp_path, m
     assert "source: lab (%s)" % (lab / "lab.toml") in human
     qc = as_json(ok(run(cli_runner, "config", "where", "qc.mut_count.read_depth_min.warn", "--json")))
     assert qc["value"] == 10.0 and qc["source"] == "lab"
-    name = as_json(ok(run(cli_runner, "--project", root, "config", "where", "project.name", "--json")))
-    assert name["value"] == "proj" and name["source"] == "project"
+    name = as_json(ok(run(cli_runner, "--experiment", root, "config", "where", "experiment.name", "--json")))
+    assert name["value"] == "proj" and name["source"] == "experiment"
     other = tmp_path / "other"
     ok(run(cli_runner, "lab", "init", other, "--name", "Other"))
     flagged = as_json(ok(run(cli_runner, "config", "where", "lab.name", "--lab", other, "--json")))
@@ -291,7 +291,7 @@ def test_executor_show_lists_every_field_with_its_source(cli_runner, lab, tmp_pa
 
 def test_doctor_reports_the_user_config_and_lab(cli_runner, lab, tmp_path, monkeypatch):
     root = tmp_path / "p"
-    ok(run(cli_runner, "project", "new", root))
+    ok(run(cli_runner, "experiment", "new", root))
     monkeypatch.chdir(root)
     payload = json.loads(run(cli_runner, "doctor", "--offline", "--json").stdout)
     settings = {c["name"]: c for c in payload["checks"] if c["section"] == "settings"}
@@ -303,10 +303,10 @@ def test_a_joined_lab_that_has_not_synced_is_a_warning_for_projects(cli_runner, 
                                                                     monkeypatch):
     shutil.move(str(lab), str(tmp_path / "elsewhere"))  # as if Dropbox has not synced it yet
     root = tmp_path / "p"
-    created = ok(run(cli_runner, "project", "new", root))
+    created = ok(run(cli_runner, "experiment", "new", root))
     assert created.stderr.count("warning: the joined lab is not available") == 1
     assert str(lab) in created.stderr
-    opened = as_json(ok(run(cli_runner, "project", "open", root, "--json")))
+    opened = as_json(ok(run(cli_runner, "experiment", "open", root, "--json")))
     assert opened["lab"] is None and str(lab) in opened["lab_warning"]
     monkeypatch.chdir(root)
     payload = json.loads(run(cli_runner, "doctor", "--offline", "--json").stdout)
@@ -336,7 +336,7 @@ def test_doctor_skips_settings_nobody_set_up(cli_runner, settings_home, tmp_path
 
 
 def test_new_commands_are_listed_in_help(cli_runner):
-    for args, needle in ((["lab", "--help"], "registry"), (["project", "--help"], "new"),
+    for args, needle in ((["lab", "--help"], "registry"), (["experiment", "--help"], "new"),
                          (["config", "--help"], "where"), (["executor", "--help"], "show"),
                          (["lab", "add", "--help"], "additive")):
         assert needle in ok(run(cli_runner, *args)).output

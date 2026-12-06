@@ -497,7 +497,7 @@ class Resolved:
     """The entry a project copy will hold, and how it got there."""
 
     entry: Entry
-    #: copied, added_to_lab, project_only or unchanged
+    #: copied, added_to_lab, experiment_only or unchanged
     status: str
     in_store: bool
     in_lab: bool
@@ -563,8 +563,8 @@ class RegistryView:
                 hint="Refer to it by ID, or by a disp_name only one entry has.", where=where,
                 field=field_name, kind=kind, name=text, merge_key=(kind, text.lower()))
             return None
-        where_looked = "the lab registry or this project" if self.lab_joined else \
-            "this project (no lab is joined)"
+        where_looked = "the lab registry or this experiment" if self.lab_joined else \
+            "this experiment (no lab is joined)"
         self.issues.error(
             "not_in_registry", "%s %r is not in %s." % (kind, text, where_looked),
             hint=LAB_ADD_HINT[kind], where=where, field=field_name, kind=kind, name=text,
@@ -597,8 +597,8 @@ class RegistryView:
                 extra = gaps(kind, labbed.content, definition.content)
                 if extra:
                     self.issues.warning(
-                        "registry_incomplete", "%s %s in the lab registry has no %s; this project "
-                        "keeps the value given here, other projects will not see it." % (
+                        "registry_incomplete", "%s %s in the lab registry has no %s; this experiment "
+                        "keeps the value given here, other experiments will not see it." % (
                             kind, labbed.name, ", ".join(extra)),
                         hint="Registry entries are never changed in place; the lab maintainer can "
                              "replace %s by hand." % (labbed.path or "the entry"),
@@ -619,10 +619,10 @@ class RegistryView:
                     if diffs:
                         source = "this import" if base.source == "import" else _source_name(base)
                         self._conflict(base if base.where else stored,
-                                       "%s %s in this project differs from %s: %s (project vs %s)." % (
+                                       "%s %s in this experiment differs from %s: %s (experiment vs %s)." % (
                                            kind, entry_id, source, "; ".join(diffs),
                                            "here" if base.source == "import" else "lab"),
-                                       "The project keeps its copy; give the entry another name, "
+                                       "The experiment keeps its copy; give the entry another name, "
                                        "or fix the registry entry by hand.")
                         continue
                 if definition is not None and labbed is None and self.lab_joined:
@@ -640,7 +640,7 @@ class RegistryView:
                                "Define the construct with nt_info in the create YAML.")
                 continue
             if base.source == "import":
-                status = "added_to_lab" if self.lab_joined else "project_only"
+                status = "added_to_lab" if self.lab_joined else "experiment_only"
             else:
                 status = "copied"
             result[key] = Resolved(base, status, False, labbed is not None)

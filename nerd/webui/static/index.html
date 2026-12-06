@@ -11,7 +11,7 @@
 <header class="topbar">
   <div class="brand"><span class="brand-mark">nerd</span><span id="modeLabel" class="brand-sub">web UI</span><span id="modeBadge" class="pill pill-idle"></span></div>
   <div class="connect-bar">
-    <input id="projectDir" class="input" placeholder="Project root" size="30">
+    <input id="experimentDir" class="input" placeholder="Experiment root" size="30">
     <input id="labelInput" class="input" placeholder="label" value="sample_import" size="12">
     <button id="connectBtn" class="btn btn-primary">Connect</button>
     <span id="connectStatus" class="pill pill-idle">not connected</span>
@@ -28,7 +28,7 @@
   <button class="step" data-panel="stagedPanel"><span class="step-num">·</span> New entries <span id="stagedCount" class="mini-badge"></span></button>
 </div>
 
-<div id="readOnlyNotice" class="step-bar hidden"><span>Read-only: this workspace browses the project's inputs. Editing inputs returns in a later release; until then, fix the sheet or config and import it again with <code>nerd run create</code>.</span></div>
+<div id="readOnlyNotice" class="step-bar hidden"><span>Read-only: this workspace browses the experiment's inputs. Editing inputs returns in a later release; until then, fix the sheet or config and import it again with <code>nerd create samples</code>.</span></div>
 <div id="databaseBar" class="step-bar hidden">
   <button class="step" data-db-type="probe_sample">Probe samples</button>
   <button class="step active" data-db-type="construct">Constructs</button>
@@ -154,7 +154,7 @@
       </label>
       <div class="structure-sequence-block">
         <div class="control-heading"><b>Sequence</b><span id="structureSequenceLength" class="hint"></span></div>
-        <div id="structureSequence" class="structure-sequence">Connect to a project to choose a construct.</div>
+        <div id="structureSequence" class="structure-sequence">Connect to an experiment to choose a construct.</div>
       </div>
       <label class="field">Dot-bracket structure <span class="hint">editable</span>
         <textarea id="structureDotBracket" class="input input-mono" rows="3" spellcheck="false"
@@ -211,7 +211,7 @@
     <button id="ingestFastqBtn" class="btn btn-primary">Pair reads &amp; build rows</button>
     <span class="hint">R1/R2 are paired automatically; sample_name, fq_dir, r1_file, r2_file get filled.</span>
   </div>
-  <p id="fqSourceHelp" class="hint">Remote HPC locations appear only after an <code>ssh_slurm</code> executor is configured in <code>.nerd/project.toml</code>. Its OpenSSH alias can be overridden on this computer with <code>NERD_SSH_HOST_EXECUTOR</code> (for example, <code>NERD_SSH_HOST_QUEST=quest-login</code>).</p>
+  <p id="fqSourceHelp" class="hint">Remote HPC locations appear only after an <code>ssh_slurm</code> executor is configured in <code>.nerd/experiment.toml</code>. Its OpenSSH alias can be overridden on this computer with <code>NERD_SSH_HOST_EXECUTOR</code> (for example, <code>NERD_SSH_HOST_QUEST=quest-login</code>).</p>
   <details class="fallback">
     <summary>No fastq files — just paste sample names</summary>
     <textarea id="plainNames" class="input input-mono" rows="4" placeholder="one sample name per line"></textarea>
@@ -372,7 +372,7 @@
     <span class="spacer"></span>
     <button type="button" id="reviewBackBtn" class="btn btn-ghost" data-close>Back</button>
     <button type="button" id="confirmGenerateBtn" class="btn btn-primary">Write config files</button>
-    <button type="button" id="importBtn" class="btn btn-primary hidden">Import into project</button>
+    <button type="button" id="importBtn" class="btn btn-primary hidden">Import into experiment</button>
     <button type="button" id="continueCreatingBtn" class="btn btn-secondary hidden">Keep creating samples</button>
     <button type="button" id="shutdownBtn" class="btn btn-primary hidden">Close and return to CLI</button>
   </div>

@@ -1,6 +1,6 @@
 """Which tables each store role may write, enforced by triggers.
 
-* ``inputs`` (``.nerd/inputs.sqlite``, the project owner's): registry copies,
+* ``inputs`` (``.nerd/inputs.sqlite``, the experiment owner's): registry copies,
   inputs and the owner's ``create`` tasks. Result tables stay empty.
 * ``results`` (``.nerd/results/<netid>.sqlite``, one person's): that person's
   results, their payload, picks and tasks. Registry and input tables stay
@@ -41,10 +41,10 @@ _WHY: Dict[Tuple[str, str], str] = {
         "results belong in each person's .nerd/results/<netid>.sqlite"
     ),
     ("results", schema.REGISTRY): (
-        "registry copies belong in the project owner's .nerd/inputs.sqlite"
+        "registry copies belong in the experiment owner's .nerd/inputs.sqlite"
     ),
     ("results", schema.INPUTS): (
-        "inputs belong in the project owner's .nerd/inputs.sqlite"
+        "inputs belong in the experiment owner's .nerd/inputs.sqlite"
     ),
 }
 

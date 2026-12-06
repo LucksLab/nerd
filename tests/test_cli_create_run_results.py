@@ -21,7 +21,7 @@ def fit(tmp_path):
 
 
 def _invoke(cli_runner, root, *args):
-    return cli_runner.invoke(app, ["--project", str(root), *args])
+    return cli_runner.invoke(app, ["--experiment", str(root), *args])
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +44,7 @@ def test_create_group_dry_run_then_import(cli_runner, fit):
 
     again = _invoke(cli_runner, root, "create", "group", "pair", "--varies", "time", "--from-group", GROUP)
     assert again.exit_code == 1
-    assert "Create failed: Reaction group pair already exists in this project." in again.stderr
+    assert "Create failed: Reaction group pair already exists in this experiment." in again.stderr
 
 
 def test_create_group_needs_the_owner(cli_runner, fit):
@@ -52,7 +52,7 @@ def test_create_group_needs_the_owner(cli_runner, fit):
     result = _invoke(cli_runner, fit["root"], "create", "group", "pair", "--varies", "time", "--samples",
                      "time-30,time-60")
     assert result.exit_code == 1
-    assert "Create failed: Only the project owner (ekc) can import inputs; you are smf." in result.stderr
+    assert "Create failed: Only the experiment owner (ekc) can import inputs; you are smf." in result.stderr
     assert "hint: Ask ekc to run the create task" in result.stderr
 
 
@@ -104,7 +104,7 @@ def test_create_nmr_and_samples_refuse_the_wrong_input(cli_runner, tmp_path):
 
 def test_run_dry_run_shows_each_value_and_its_source(cli_runner, fit):
     root = fit["root"]
-    toml = root / ".nerd" / "project.toml"
+    toml = root / ".nerd" / "experiment.toml"
     toml.write_text(toml.read_text() + "\n[defaults.timecourse]\nvaltype = \"modrate\"\n")
     result = _invoke(cli_runner, root, "run", "timecourse", "--groups", GROUP, "--set", "min_points=2",
                      "--dry-run")
@@ -112,7 +112,7 @@ def test_run_dry_run_shows_each_value_and_its_source(cli_runner, fit):
     lines = [" ".join(line.split()) for line in result.stdout.splitlines()]
     assert lines[0] == "timecourse (dry run, label timecourse, as ppl_ekc): nothing was written"
     assert "run.label: timecourse (default)" in lines
-    assert "timecourse.valtype: modrate (project default)" in lines
+    assert "timecourse.valtype: modrate (experiment default)" in lines
     assert "timecourse.min_points: 2 (flag)" in lines
     assert 'timecourse.reaction_groups: ["%s"] (flag)' % GROUP in lines
     assert "reaction_group %s: would run" % GROUP in " ".join(lines)
@@ -207,4 +207,4 @@ def test_results_ids_are_checked(cli_runner, fit):
     bad = _invoke(cli_runner, fit["root"], "results", "pick", "tsk_123")
     assert bad.exit_code == 2 and "'tsk_123' is not a result ID" in bad.stderr
     missing = _invoke(cli_runner, fit["root"], "results", "show", "res_nope")
-    assert missing.exit_code == 1 and "Show failed: There is no result res_nope in this project." in missing.stderr
+    assert missing.exit_code == 1 and "Show failed: There is no result res_nope in this experiment." in missing.stderr

@@ -20,7 +20,7 @@ DEMO_CONFIGS = REPO / "demo_folder" / "01_create_samples" / "configs"
 DEMO_SHEET = DEMO_CONFIGS / "to_import" / "filtered.csv"
 
 OWNER = "ekc"
-PROJECT = "prj_" + "0" * 31 + "1"
+PROJECT = "exp_" + "0" * 31 + "1"
 #: A construct whose case gives the default numbering: 4 nt flank, target, 4 nt flank.
 SEQUENCE = "ggacAUGCAUGCAUGCuucg"
 

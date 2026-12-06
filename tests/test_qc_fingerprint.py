@@ -104,7 +104,7 @@ def test_create_compares_its_sheet_with_the_inputs(tmp_path):
     sheet.write_text("name,pH,composition,disp_name\nb1,7.5,x,B1\n")
     changed = service.run_task("create", config, project=root, person="ekc")
     assert changed.status == "failed"
-    assert "buffer buf_b1 in this project differs from this import: ph: 7.0 vs 7.5" in changed.summary.failures[0].message
+    assert "buffer buf_b1 in this experiment differs from this import: ph: 7.0 vs 7.5" in changed.summary.failures[0].message
 
     # ... and a new row is imported.
     sheet.write_text("name,pH,composition,disp_name\nb1,7.0,x,B1\nb2,8.0,y,B2\n")

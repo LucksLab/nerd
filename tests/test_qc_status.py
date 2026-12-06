@@ -35,7 +35,7 @@ def test_status_matrix_shows_qc_and_round(cli_runner, tmp_path, monkeypatch):
     assert outcome.status == "completed_with_warnings"
     as_person("ekc")
 
-    shown = cli_runner.invoke(app, ["--project", str(root), "status"])
+    shown = cli_runner.invoke(app, ["--experiment", str(root), "status"])
 
     assert shown.exit_code == 0, shown.output
     rows = [[cell.strip() for cell in line.split("│")] for line in shown.output.splitlines() if "│" in line]
@@ -44,7 +44,7 @@ def test_status_matrix_shows_qc_and_round(cli_runner, tmp_path, monkeypatch):
     assert cells["cold"] == ["✓ 5/5", "⚠F", "·"]
     assert cells["unfit"] == ["✓ 5/5", "·", "·"]
 
-    as_json = cli_runner.invoke(app, ["--project", str(root), "status", "--json"])
+    as_json = cli_runner.invoke(app, ["--experiment", str(root), "status", "--json"])
     assert as_json.exit_code == 0, as_json.output
     by_label = {row["label"]: row["cells"] for row in json.loads(as_json.stdout)["reaction_groups"]}
     warm = by_label["warm"]["timecourse"]

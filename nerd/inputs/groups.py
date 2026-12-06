@@ -132,7 +132,7 @@ def settle(label: str, members: Sequence[Member], *, declared: Optional[str], st
     differing = [c for c in conditions if len({m.value(c) for m in treated}) > 1]
 
     if declared is not None and stored_varies is not None and declared != stored_varies:
-        error("varies_conflict", "the project has it varying %s, but this import says %s." % (
+        error("varies_conflict", "the experiment has it varying %s, but this import says %s." % (
             _names(stored_varies, display), _names(declared, display)),
             "nerd never changes an existing group; give the group a new label.")
         return None

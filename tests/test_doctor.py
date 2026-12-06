@@ -60,10 +60,10 @@ class FakeHost:
 
 def _project(root: Path, executors: str = "", inputs: bool = True, uuid: str = None) -> Path:
     """A 0.3 project owned by ekc; ``inputs`` creates its (empty) inputs store."""
-    uuid = uuid or ids.new_id("project")
+    uuid = uuid or ids.new_id("experiment")
     (root / ".nerd").mkdir(parents=True)
-    (root / ".nerd" / "project.toml").write_text(
-        '[project]\nname = "doc"\nowner = "ekc"\nproject_uuid = "%s"\ndefault_executor = "local"\n\n'
+    (root / ".nerd" / "experiment.toml").write_text(
+        '[experiment]\nname = "doc"\nowner = "ekc"\nexperiment_id = "%s"\ndefault_executor = "local"\n\n'
         '[paths]\noutput = "outputs"\n\n'
         '[executors.local]\ntype = "local"\n' % uuid + executors
     )
@@ -107,7 +107,7 @@ def test_clean_project_is_ok(tmp_path, monkeypatch):
     monkeypatch.chdir(root)
     report = run_doctor(ProjectContext(), runner_factory=FakeHost().factory)
     statuses = {c.section: c.status for c in report.checks}
-    assert statuses["project"] == OK and statuses["executors"] == OK
+    assert statuses["experiment"] == OK and statuses["executors"] == OK
     (inputs,) = _by(report, "stores", "inputs")
     assert inputs.status == OK and "owner ppl_ekc" in inputs.message
     (results,) = _by(report, "stores", "results")
@@ -142,7 +142,7 @@ def test_a_0_2_project_is_reported_not_read(tmp_path, monkeypatch):
     (inputs,) = _by(report, "stores", "inputs")
     assert inputs.status == FAIL
     assert "is a nerd 0.2 database, which this nerd does not read or migrate" in inputs.message
-    assert "nerd project new" in inputs.hint and "nerd create samples" in inputs.hint
+    assert "nerd experiment new" in inputs.hint and "nerd create samples" in inputs.hint
     assert report.exit_code == 1
     assert (root / ".nerd" / "nerd.sqlite").read_bytes() == before
     assert not (root / ".nerd" / "inputs.sqlite").exists()
@@ -154,27 +154,27 @@ def test_missing_inputs_store_fails(tmp_path, monkeypatch):
     report = run_doctor(ProjectContext(), runner_factory=FakeHost().factory)
     (inputs,) = _by(report, "stores", "inputs")
     assert inputs.status == FAIL and "No inputs store at" in inputs.message
-    assert "nerd project new" in inputs.hint
+    assert "nerd experiment new" in inputs.hint
     assert report.exit_code == 1
 
 
 def test_an_inputs_store_from_another_project_fails(tmp_path, monkeypatch):
     root = _project(tmp_path / "p", inputs=False)
     open_store(root / ".nerd" / "inputs.sqlite", "inputs", create=True, owner="ekc",
-               project_uuid=ids.new_id("project")).close()
+               project_uuid=ids.new_id("experiment")).close()
     monkeypatch.chdir(root)
     report = run_doctor(ProjectContext(), runner_factory=FakeHost().factory)
     (inputs,) = _by(report, "stores", "inputs")
-    assert inputs.status == FAIL and "belongs to project" in inputs.message
-    assert "copied from another project" in inputs.hint
+    assert inputs.status == FAIL and "belongs to experiment" in inputs.message
+    assert "copied from another experiment" in inputs.hint
 
 
 def test_no_project_fails(tmp_path, monkeypatch, cli_runner):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("NERD_PROJECT", raising=False)
+    monkeypatch.delenv("NERD_EXPERIMENT", raising=False)
     result = cli_runner.invoke(app, ["doctor", "--offline"])
     assert result.exit_code == 1, result.output
-    assert "FAIL  project: No NERD project found" in result.output
+    assert "FAIL  experiment: No NERD experiment found" in result.output
 
 
 def test_ssh_checked_by_default_and_skipped_offline(tmp_path, monkeypatch):

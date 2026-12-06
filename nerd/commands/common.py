@@ -1,6 +1,6 @@
 """What every command module shares: the invocation context, argument checks and failure output.
 
-``nerd.cli``'s callback stores the global options (``--project``,
+``nerd.cli``'s callback stores the global options (``--experiment``,
 ``--verbose``, ``--quiet``, ``--no-color``, ``--log-file``) on the typer
 context; the helpers here read them. A failure prints one line and a hint
 (or, with ``--verbose``, the traceback), and exits with the documented code.
@@ -27,7 +27,7 @@ USER_ERRORS = (NerdUserError, FileNotFoundError, yaml.YAMLError, SystemExit)
 
 #: Options most commands share.
 JSON_OPTION = typer.Option(False, "--json", help="Write only JSON to stdout.")
-PROJECT_OPTION = typer.Option(None, "--project", help="Project directory.")
+PROJECT_OPTION = typer.Option(None, "--experiment", help="Experiment directory.")
 
 
 def workflow_arg(value: Optional[str]) -> Optional[str]:
@@ -80,7 +80,7 @@ def command_context(ctx: typer.Context, project: Optional[Path] = None) -> Proje
 
 
 def project_option(ctx: typer.Context, project: Optional[Path]) -> Optional[Path]:
-    """The --project given to the command, else to nerd itself, else None (discover)."""
+    """The --experiment given to the command, else to nerd itself, else None (discover)."""
     return project or invocation(ctx)["project_context"].project
 
 
@@ -184,7 +184,7 @@ def run_log(ctx: typer.Context, cfg: Any, json_output: bool) -> Optional[Path]:
 
 
 def open_reader(ctx: typer.Context, project: Optional[Path], failure: str):
-    """(project root, a read-only reader over every store file), or exit 1 with one line and a hint."""
+    """(experiment root, a read-only reader over every store file), or exit 1 with one line and a hint."""
     from nerd.read import open_project_reader
 
     try:

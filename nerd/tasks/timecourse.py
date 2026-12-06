@@ -88,7 +88,7 @@ def resolve_seed(ws: Workspace, value: str, owner: Optional[str] = None) -> Arrh
                               hint="Use res_..., res_...:<target label>, or a target label such as nmr_k|dms.")
         found = ws.results.get(result_id)
         if found is None or found.result.step != "tempgrad":
-            raise SelectionError("%s names %s, which is not a tempgrad result of this project." % (
+            raise SelectionError("%s names %s, which is not a tempgrad result of this experiment." % (
                 SEED_OPTION, result_id), hint="Use the ID of a tempgrad result with an Arrhenius fit.")
         if found.result.status not in schema.USABLE_STATUSES:
             raise SelectionError("Tempgrad result %s is %s, so it cannot seed kdeg." % (

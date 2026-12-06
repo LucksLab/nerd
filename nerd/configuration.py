@@ -1,4 +1,4 @@
-"""Project-aware analysis configuration validation, resolution, and templates."""
+"""Experiment-aware analysis configuration validation, resolution, and templates."""
 
 from __future__ import annotations
 
@@ -47,14 +47,15 @@ def resolve_config(
     path: Path, *, context: Optional[ProjectContext] = None,
     executor: Optional[str] = None,
 ) -> Tuple[LoadedConfig, Optional[ProjectConfig]]:
-    """Merge project defaults -> source-relative YAML -> explicit executor."""
+    """Merge experiment defaults -> source-relative YAML -> explicit executor."""
     # `nerd create samples SHEET.csv` and `nerd run STEP` (flags) pass a config built in memory.
     source = path if isinstance(path, LoadedConfig) else load_config(path)
-    forbidden = set(source) & {"project", "project_id", "project_name"}
+    forbidden = set(source) & {"experiment", "experiment_id", "experiment_name",
+                               "project", "project_id", "project_name"}
     if forbidden:
         raise ConfigValidationError(
-            "Analysis YAML must not redefine project identity (%s); set the canonical "
-            "name only in .nerd/project.toml." % ", ".join(sorted(forbidden))
+            "Analysis YAML must not redefine experiment identity (%s); set the canonical "
+            "name only in .nerd/experiment.toml." % ", ".join(sorted(forbidden))
         )
     project = (context or ProjectContext()).resolve_project(config_path=source.source_path)
     merged: Dict[str, Any] = dict(source)
@@ -62,7 +63,7 @@ def resolve_config(
     defaults_used: Dict[str, Dict[str, Any]] = {}
     if project is not None:
         inherited = project.analysis_defaults()
-        # [defaults.<workflow>] (lab, then project) applies only to the
+        # [defaults.<workflow>] (lab, then experiment) applies only to the
         # workflow this YAML selects; adding other workflow sections would
         # make the config select several.
         for workflow, block in (getattr(project, "defaults", None) or {}).items():
@@ -79,7 +80,7 @@ def resolve_config(
         run_block["executor"] = executor
     resolved = LoadedConfig(merged, source.source_path)
     # Scientific cache identity uses authored YAML plus effective executor/tool
-    # settings, not project name/root/database metadata.
+    # settings, not experiment name/root/database metadata.
     resolved.hash_data = deepcopy(source.hash_data)
     resolved.authored = deepcopy(source.hash_data)
     if defaults_used:
@@ -210,7 +211,7 @@ def validate_config(
     if not run.get("label"):
         raise ConfigValidationError(
             "run.label is required and is a per-run label (for example, baseline-import); "
-            "it does not need to repeat the project identifier."
+            "it does not need to repeat the experiment identifier."
         )
     if chosen == "create" and "create" not in cfg:
         block: Any = {}
@@ -301,7 +302,7 @@ def _store_owner(store: Path) -> Optional[str]:
 def check_create_inputs(cfg: Mapping[str, Any], project: Optional[ProjectConfig] = None) -> List[str]:
     """Dry-run the inputs import a create config describes; nothing is written.
 
-    Every row, reference and file is checked against the project's inputs
+    Every row, reference and file is checked against the experiment's inputs
     store, the lab registry and nerd's built-in probes, exactly as
     `nerd create samples` checks them. Errors raise ConfigValidationError,
     except references another config may define first
@@ -323,7 +324,7 @@ def check_create_inputs(cfg: Mapping[str, Any], project: Optional[ProjectConfig]
     # will), so a labmate can validate the owner's config too.
     owner = _store_owner(store) or (project.owner if project is not None else None) \
         or load_user_config().netid or "nerd"
-    project_uuid = (project.project_uuid if project is not None else None) or "prj_" + "0" * 32
+    project_uuid = (project.project_uuid if project is not None else None) or "exp_" + "0" * 32
     try:
         report = create_inputs(store, inputs, owner=owner, project_uuid=project_uuid, project_root=root,
                                origin=source, dry_run=True,
@@ -364,8 +365,8 @@ def resolved_view(
     engine = block.get("engine")
     values: Dict[str, Any] = {
         "schema_version": "1.0",
-        "project": {
-            "id": project.name if project else None,
+        "experiment": {
+            "name": project.name if project else None,
             "root": str(project.root) if project else None,
         },
         "inputs_store": str(project.inputs_store) if project else None,
@@ -386,7 +387,7 @@ def resolved_view(
 
 
 def _results_file(project: Optional[ProjectConfig]) -> Optional[str]:
-    """Your results file in ``project`` (it is created on your first result)."""
+    """Your results file in the experiment (it is created on your first result)."""
     if project is None:
         return None
     from nerd.read.files import results_dir

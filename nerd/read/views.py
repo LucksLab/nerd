@@ -778,7 +778,7 @@ _SAMPLE_DOCS: Dict[str, ViewColumn] = {
     "additives": ("Additives and their concentrations, as name:concentration+unit joined by ';'.", None),
     "reaction_groups": ("Labels of the reaction groups the sample is in, joined by ';'.", None),
     "fq_source": ("Where the FASTQs are: local or remote_hpc:<executor>.", None),
-    "fq_dir": ("FASTQ folder as stored (project:<relative path> for a local one).", None),
+    "fq_dir": ("FASTQ folder as stored (experiment:<relative path> for a local one).", None),
     "r1_file": ("Read 1 FASTQ file name.", None),
     "r2_file": ("Read 2 FASTQ file name.", None),
 }
@@ -990,7 +990,7 @@ _USES_DOCS: Dict[str, ViewColumn] = {
     "used_subject_kind": ("Subject kind of a used result.", None),
     "used_subject_id": ("Subject of a used result.", None),
     "used_label": ("Label of the used input, or of the used result's subject.", None),
-    "resolved": ("1 when what is used exists in some file of the project; see nerd.read.check.", None),
+    "resolved": ("1 when what is used exists in some file of the experiment; see nerd.read.check.", None),
 }
 
 _ALIAS_RENAMES = {"probe_conc_m": ("Probe concentration.", _C.MOLAR)}

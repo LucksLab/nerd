@@ -20,7 +20,7 @@ class SettingsFileUnavailable(SettingsError):
     that is wrong.
 
     A joined lab lives in a synced folder that may not have synced yet, so
-    loading a project treats this as a warning; a lab.toml that is there
+    loading an experiment treats this as a warning; a lab.toml that is there
     but malformed stays a plain SettingsError.
     """
 
@@ -33,5 +33,5 @@ class LabWriteNotConfirmed(SettingsError):
     missing option).
     """
 
-    hint = "Pass --yes to change the shared lab file, or use --scope project."
+    hint = "Pass --yes to change the shared lab file, or use --scope experiment."
     exit_code = 2

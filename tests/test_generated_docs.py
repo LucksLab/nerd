@@ -56,7 +56,7 @@ def test_nerd_init_writes_a_project_agents_md(cli_runner, tmp_path):
     result = cli_runner.invoke(app, ["init", str(root), "--name", "agents-test"])
     assert result.exit_code == 0, result.output
     text = (root / "AGENTS.md").read_text()
-    assert "this nerd project" in text and "--dry-run" in text
+    assert "this nerd experiment" in text and "--dry-run" in text
     assert "Developing nerd" not in text
 
 

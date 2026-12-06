@@ -1,6 +1,6 @@
 """Response shapes for the Web UI analysis and browse workspaces, read through :mod:`nerd.read`.
 
-Every read goes through a project reader (``open_project_reader``): the
+Every read goes through an experiment reader (``open_project_reader``): the
 mutation rates are ``v_mut_count`` rows, the fits are ``v_timecourse_rates``
 rows (each site's best fit in the most recent usable timecourse result,
 completed with :func:`nerd.read.complete_rates`), and groups come from
@@ -323,7 +323,7 @@ def timecourse_data(conn: Any, handles: Handles, rg_id: int, nt_ids: Sequence[in
 
 
 def browse_entities(conn: Any) -> Dict[str, Any]:
-    """The project's inputs for the read-only view and edit workspaces."""
+    """The experiment's inputs for the read-only view and edit workspaces."""
     count = {
         "construct": "SELECT COUNT(*) FROM samples WHERE construct_id = ?",
         "buffer": "SELECT COUNT(*) FROM samples WHERE buffer_id = ?",

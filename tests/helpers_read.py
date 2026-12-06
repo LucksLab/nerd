@@ -1,6 +1,6 @@
 """Small projects for the read, export and web UI tests.
 
-:func:`fit_project` is a project folder (``.nerd/project.toml`` and an
+:func:`fit_project` is a project folder (``.nerd/experiment.toml`` and an
 inputs store owned by ``ekc``) holding one time-axis reaction group of the
 tiny construct: an untreated control and two treated samples, each with a
 mut_count result. :func:`record_rounds` records a timecourse result whose
@@ -59,10 +59,19 @@ def make_legacy_database(path: Path, *, released: bool = False) -> Path:
 
 
 def write_project_toml(root: Path, *, owner: str = "ekc", name: str = "test") -> Path:
-    """The ``.nerd/project.toml`` that makes ``root`` a project for Session.connect and the CLI."""
-    path = Path(root) / ".nerd" / "project.toml"
+    """The ``.nerd/experiment.toml`` that makes ``root`` a project for Session.connect and the CLI."""
+    path = Path(root) / ".nerd" / "experiment.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render_project_toml(name, owner=owner), encoding="utf-8")
+    return path
+
+
+def write_legacy_project_toml(root: Path, *, name: str = "old") -> Path:
+    """The ``.nerd/project.toml`` of a nerd 0.2 project (no experiment.toml)."""
+    path = Path(root) / ".nerd" / "project.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[project]\nname = "%s"\n\n[paths]\ndatabase = ".nerd/nerd.sqlite"\noutput = "outputs"\n'
+                    % name, encoding="utf-8")
     return path
 
 

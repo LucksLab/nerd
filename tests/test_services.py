@@ -24,7 +24,7 @@ def fit(tmp_path):
 
 
 def _add_defaults(root: Path, text: str) -> None:
-    toml = Path(root) / ".nerd" / "project.toml"
+    toml = Path(root) / ".nerd" / "experiment.toml"
     toml.write_text(toml.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
 
 
@@ -68,7 +68,7 @@ def test_create_group_from_a_group_and_its_errors(fit):
     with pytest.raises(NerdUserError, match="no reaction group nope"):
         inputs.create_group("x", "time", from_group="nope", project=root, person="ekc")
     # Only the owner imports, a group too.
-    with pytest.raises(NerdUserError, match=r"Only the project owner \(ekc\) can import inputs; you are smf"):
+    with pytest.raises(NerdUserError, match=r"Only the experiment owner \(ekc\) can import inputs; you are smf"):
         inputs.create_group("pair", "time", ["time-30", "time-60"], project=root, person="smf")
 
 
@@ -156,9 +156,9 @@ def test_flags_win_over_the_file_and_the_file_over_defaults(fit, tmp_path):
                                                                                        "modrate", True)
     assert block["engine_options"] == {"initial_kdeg": 0.002}
     assert built.sources == {
-        "run.label": "file", "run.output_dir": "project", "run.executor": "project",
+        "run.label": "file", "run.output_dir": "experiment", "run.executor": "experiment",
         "timecourse.reaction_groups": "file", "timecourse.min_points": "flag", "timecourse.engine": "file",
-        "timecourse.valtype": "project default", "timecourse.engine_options.initial_kdeg": "flag",
+        "timecourse.valtype": "experiment default", "timecourse.engine_options.initial_kdeg": "flag",
         "timecourse.force": "flag",
     }
     assert built.config_path == config.resolve() and built.project_root == Path(root).resolve()
@@ -343,10 +343,10 @@ def test_status_and_store_files(fit):
     root = fit["root"]
     report = status.project_status(root)
     data = report.to_dict()
-    assert data["project_root"] == str(Path(root).resolve())
+    assert data["experiment_root"] == str(Path(root).resolve())
     assert [row["label"] for row in data["reaction_groups"]] == [GROUP]
     files = status.store_files(root)
     assert [item["role"] for item in files["files"]] == ["inputs", "results"]
-    assert status.summary(root)["project_root"] == str(Path(root).resolve())
+    assert status.summary(root)["experiment_root"] == str(Path(root).resolve())
     assert status.check(root).ok
     assert status.schema()["views"]

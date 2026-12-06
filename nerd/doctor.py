@@ -1,15 +1,15 @@
-"""``nerd doctor``: is this project ready to run?
+"""``nerd doctor``: is this experiment ready to run?
 
 One pass over everything a run depends on, each reported as ok, warn, fail
 or skip:
 
 * settings: the user config and the joined lab are valid (skipped when
   there is none);
-* project: ``.nerd/project.toml`` found and valid;
-* stores: the project's inputs store (and each person's results file) is
-  readable, belongs to this project and is at this nerd's schema; a 0.2
+* experiment: ``.nerd/experiment.toml`` found and valid;
+* stores: the experiment's inputs store (and each person's results file) is
+  readable, belongs to this experiment and is at this nerd's schema; a 0.2
   database is reported, since 0.3 does not read it;
-* executors: every profile in the project (Slurm commands present for
+* executors: every profile in the experiment (Slurm commands present for
   ``slurm``; an SSH connection for ``ssh_slurm``, skipped with ``offline``);
 * configs: any passed explicitly are validated;
 * ShapeMapper: native binary or container image, per mut_count config;
@@ -30,7 +30,7 @@ import shutil
 import subprocess
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from nerd.project import ContextResolutionError, ProjectConfig, ProjectContext
+from nerd.project import ContextResolutionError, LegacyProjectError, ProjectConfig, ProjectContext
 from nerd.scheduler.profiles import ExecutorProfile, load_executor_profile
 from nerd.ssh import ssh_destination
 
@@ -96,7 +96,7 @@ class DoctorReport:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "schema_version": "2.0", "status": self.status,
-            "project_root": self.project_root, "inputs_store": self.inputs_store,
+            "experiment_root": self.project_root, "inputs_store": self.inputs_store,
             "counts": self.counts, "checks": [c.to_dict() for c in self.checks],
         }
 
@@ -150,7 +150,7 @@ def _check_settings(report: DoctorReport) -> None:
         report.add("settings", "user config", SKIP, "none at %s" % user_config_path(),
                    "Run `nerd setup --name NAME --netid NETID`.")
     elif not user.netid:
-        # `nerd init` records recent projects without asking who you are.
+        # `nerd init` records recent experiments without asking who you are.
         report.add("settings", "user config", SKIP, "%s has no [user].netid" % user.path,
                    "Run `nerd setup --name NAME --netid NETID`.")
     else:
@@ -161,7 +161,7 @@ def _check_settings(report: DoctorReport) -> None:
     try:
         lab = load_lab(user.lab_path)
     except SettingsFileUnavailable as exc:
-        # Often a synced folder that has not arrived yet; projects still
+        # Often a synced folder that has not arrived yet; experiments still
         # load, without the lab's settings.
         report.add("settings", "lab", WARN, str(exc), exc.hint)
         return
@@ -171,20 +171,21 @@ def _check_settings(report: DoctorReport) -> None:
     report.add("settings", "lab", OK, "%s at %s" % (lab.name, lab.root))
 
 
-# ---------------------------------------------------------------- project / db
+# ---------------------------------------------------------------- experiment / db
 
 def _check_project(report: DoctorReport, context: ProjectContext) -> Optional[ProjectConfig]:
     try:
         project = context.resolve_project()
     except ContextResolutionError as exc:
-        report.add("project", "project", FAIL, str(exc), "Fix .nerd/project.toml.")
+        hint = exc.hint if isinstance(exc, LegacyProjectError) else "Fix .nerd/experiment.toml."
+        report.add("experiment", "experiment", FAIL, str(exc), hint)
         return None
     if project is None:
-        report.add("project", "project", FAIL, "No NERD project found from %s." % Path.cwd(),
-                   "Run inside a project, pass --project PATH, or run `nerd init PATH`.")
+        report.add("experiment", "experiment", FAIL, "No NERD experiment found from %s." % Path.cwd(),
+                   "Run inside an experiment, pass --experiment PATH, or run `nerd init PATH`.")
         return None
     report.project_root = str(project.root)
-    report.add("project", "project", OK, "%s at %s" % (project.name, project.root))
+    report.add("experiment", "experiment", OK, "%s at %s" % (project.name, project.root))
     return project
 
 
@@ -205,7 +206,7 @@ def _check_stores(report: DoctorReport, project: ProjectConfig):
     report.inputs_store = str(path)
     if not path.is_file():
         report.add("stores", "inputs", FAIL, "No inputs store at %s." % path,
-                   "Create the project with `nerd project new` (or `nerd init`), which makes it.")
+                   "Create the experiment with `nerd experiment new` (or `nerd init`), which makes it.")
         return None
     try:
         conn = open_store(path, "inputs", read_only=True)
@@ -213,12 +214,12 @@ def _check_stores(report: DoctorReport, project: ProjectConfig):
         report.add("stores", "inputs", FAIL, str(exc), exc.hint)
         return None
     meta = read_meta(conn)
-    recorded = meta.get("project_uuid")
+    recorded = meta.get("experiment_id")
     if project.project_uuid and recorded and recorded != project.project_uuid:
         report.add("stores", "inputs", FAIL,
-                   "%s belongs to project %s, but .nerd/project.toml says %s." % (path, recorded,
-                                                                                project.project_uuid),
-                   "The inputs store was copied from another project; restore this project's own.")
+                   "%s belongs to experiment %s, but .nerd/experiment.toml says %s." % (
+                       path, recorded, project.project_uuid),
+                   "The inputs store was copied from another experiment; restore this experiment's own.")
     else:
         report.add("stores", "inputs", OK, "%s (owner %s, schema v%s)" % (
             path, meta.get("owner"), meta.get("schema_version") or SCHEMA_VERSION))
@@ -233,7 +234,7 @@ def _check_stores(report: DoctorReport, project: ProjectConfig):
         report.add("stores", "results", OK, "%s (owner %s)" % (item.path, item.owner))
     for item in found.skipped:
         report.add("stores", "results", WARN, "skipped %s: %s" % (item.path, item.reason),
-                   "Move the file out of .nerd/results/ if it is not this project's.")
+                   "Move the file out of .nerd/results/ if it is not this experiment's.")
     return conn
 
 
@@ -289,7 +290,7 @@ def _ssh_reachable(profile: ExecutorProfile, runner_factory: RunnerFactory,
 # ---------------------------------------------------------------- configs
 
 def discover_configs(project: ProjectConfig) -> List[Path]:
-    """YAML files under the project root, skipping hidden dirs and outputs."""
+    """YAML files under the experiment root, skipping hidden dirs and outputs."""
     skip = {project.output_dir.resolve()}
     found: List[Path] = []
     for directory, dirnames, filenames in os.walk(project.root):
@@ -328,7 +329,7 @@ def _load_configs(report: DoctorReport, context: ProjectContext, explicit: Seque
             try:
                 cfg, _ = resolve_config(path, context=context, executor=profile)
             except Exception:
-                continue  # not every YAML under a project is a nerd config
+                continue  # not every YAML under an experiment is a nerd config
             if any(key in cfg for key in _WORKFLOWS):
                 loaded.append((path, cfg))
     return loaded
@@ -506,7 +507,7 @@ def _check_fastqs(report: DoctorReport, conn, project: Optional[ProjectConfig], 
             source = str(row["fq_source"])
         directory = str(row["fq_dir"])
         if source == LOCAL and project is not None:
-            # Local folders are stored relative to the project root (project:...).
+            # Local folders are stored relative to the experiment root (experiment:...).
             directory = str(resolve_input_path(project.root, directory))
         groups.setdefault((source, directory), []).append(
             (str(row["r1_file"]), str(row["r2_file"])))

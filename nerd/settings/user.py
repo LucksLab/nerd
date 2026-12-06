@@ -18,10 +18,10 @@ Example::
     [executors.quest]
     host = "quest-nerd"
 
-    [[recent_projects]]
+    [[recent_experiments]]
     path = "/Users/me/work/EKC.07.00.000"
     name = "EKC.07.00.000"
-    project_uuid = "prj_..."
+    experiment_id = "exp_..."
     opened_at = "2026-12-05T15:04:05Z"
 
 A missing file is an empty config: nerd works without one, and nothing that
@@ -44,28 +44,28 @@ from nerd.settings.schema import (
 from nerd.settings.tomlio import read_toml, write_toml
 
 ENV_VAR = "NERD_CONFIG"
-#: How many recent projects the user config remembers.
+#: How many recent experiments the user config remembers.
 RECENT_LIMIT = 20
 
 _NETID = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
-_TOP_LEVEL = ("user", "lab", "executors", "recent_projects")
+_TOP_LEVEL = ("user", "lab", "executors", "recent_experiments")
 _ELSEWHERE = {
-    "qc": "belongs in lab.toml or .nerd/project.toml, not the user config.",
-    "defaults": "belongs in lab.toml or .nerd/project.toml, not the user config.",
-    "project": "belongs in .nerd/project.toml, not the user config.",
-    "paths": "belongs in .nerd/project.toml, not the user config.",
+    "qc": "belongs in lab.toml or .nerd/experiment.toml, not the user config.",
+    "defaults": "belongs in lab.toml or .nerd/experiment.toml, not the user config.",
+    "experiment": "belongs in .nerd/experiment.toml, not the user config.",
+    "paths": "belongs in .nerd/experiment.toml, not the user config.",
 }
 _EXECUTOR_ELSEWHERE = {
-    key: "is shared by the lab; set it in lab.toml or .nerd/project.toml."
+    key: "is shared by the lab; set it in lab.toml or .nerd/experiment.toml."
     for key in ("type", "preset", "preamble", "container_runtime", "container_sif",
                 "partition", "qos", "constraint", "time", "env", "stage_out",
                 "shared_filesystem", "ssh_options", "port")
 }
 _HEADER = """\
 nerd user config: who you are, the lab you joined, your own executor
-settings, and recent projects. Written by `nerd setup`, `nerd lab join` and
-`nerd project new|open`. You may edit it; nerd keeps your values but not
-your comments. See docs/cli/setup.md."""
+settings, and recent experiments. Written by `nerd setup`, `nerd lab join`
+and `nerd experiment new|open`. You may edit it; nerd keeps your values
+but not your comments. See docs/cli/setup.md."""
 
 
 def user_config_path(environ: Optional[Mapping[str, str]] = None) -> Path:
@@ -99,6 +99,8 @@ def utc_now() -> str:
 
 @dataclass
 class RecentProject:
+    """A ``[[recent_experiments]]`` entry (``project_uuid`` is its ``experiment_id``)."""
+
     path: str
     name: Optional[str] = None
     project_uuid: Optional[str] = None
@@ -107,7 +109,7 @@ class RecentProject:
     def to_dict(self) -> Dict[str, Any]:
         return {key: value for key, value in (
             ("path", self.path), ("name", self.name),
-            ("project_uuid", self.project_uuid), ("opened_at", self.opened_at),
+            ("experiment_id", self.project_uuid), ("opened_at", self.opened_at),
         ) if value is not None}
 
 
@@ -142,7 +144,7 @@ class UserConfig:
     def to_data(self) -> Dict[str, Any]:
         data = self.layer()
         if self.recent_projects:
-            data["recent_projects"] = [item.to_dict() for item in self.recent_projects]
+            data["recent_experiments"] = [item.to_dict() for item in self.recent_projects]
         return data
 
 
@@ -183,16 +185,16 @@ def load_user_config(path: Optional[Path] = None, *,
             checked["netid"] = validate_netid(checked["netid"], "%s.netid" % where)
         config.executors[str(name)] = checked
 
-    recent = raw.get("recent_projects") or []
+    recent = raw.get("recent_experiments") or []
     if not isinstance(recent, list):
-        raise SettingsError("%s recent_projects must be an array of tables." % source, hint=hint)
+        raise SettingsError("%s recent_experiments must be an array of tables." % source, hint=hint)
     for index, entry in enumerate(recent):
-        where = "%s recent_projects[%d]" % (source, index)
+        where = "%s recent_experiments[%d]" % (source, index)
         entry = require_table(entry, where, hint=hint)
-        check_keys(entry, ("path", "name", "project_uuid", "opened_at"), where, hint=hint)
+        check_keys(entry, ("path", "name", "experiment_id", "opened_at"), where, hint=hint)
         config.recent_projects.append(RecentProject(
             path=require_string(entry.get("path"), "%s.path" % where, hint=hint),
-            name=entry.get("name"), project_uuid=entry.get("project_uuid"),
+            name=entry.get("name"), project_uuid=entry.get("experiment_id"),
             opened_at=entry.get("opened_at"),
         ))
     return config
@@ -220,7 +222,7 @@ def update_identity(*, name: str, netid: str, lab_path: Optional[Path] = None,
 def remember_project(path: Path, *, name: Optional[str], project_uuid: Optional[str],
                      environ: Optional[Mapping[str, str]] = None,
                      now: Optional[str] = None) -> UserConfig:
-    """Put a project first in the recent list (once), keeping RECENT_LIMIT entries."""
+    """Put an experiment first in the recent list (once), keeping RECENT_LIMIT entries."""
     config = load_user_config(environ=environ)
     root = str(Path(path).expanduser().resolve())
     kept = [item for item in config.recent_projects

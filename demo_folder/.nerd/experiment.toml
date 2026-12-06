@@ -1,0 +1,12 @@
+# Marks demo_folder as the demo experiment. `nerd demo` copies the folder and
+# makes the copy a new experiment (owner, experiment_id, inputs store) instead
+# of copying this file.
+[experiment]
+name = "nerd-demo"
+default_executor = "local"
+
+[paths]
+output = "outputs"
+
+[executors.local]
+type = "local"

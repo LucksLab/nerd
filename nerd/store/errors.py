@@ -16,7 +16,7 @@ class StoreError(NerdUserError):
 class LegacyDatabaseError(StoreError):
     """A nerd 0.2 project database, which nerd 0.3 neither reads nor migrates."""
 
-    hint = "Create a new project with 'nerd project new' and re-import its samples with 'nerd create samples'."
+    hint = "Create an experiment with `nerd experiment new` and re-import its samples with `nerd create samples`."
 
 
 def legacy_database_error(path: object) -> LegacyDatabaseError:

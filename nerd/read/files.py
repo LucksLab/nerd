@@ -51,7 +51,7 @@ class StoreFile:
 
     def to_dict(self) -> Dict[str, Optional[str]]:
         return {"path": str(self.path), "role": self.role, "owner": self.owner,
-                "project_uuid": self.project_uuid}
+                "experiment_id": self.project_uuid}
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ def store_file(path: PathLike, role: str, *, project_uuid: Optional[str] = None)
     finally:
         conn.close()
     return StoreFile(path=path.resolve(), role=role, owner=str(meta.get("owner") or ""),
-                     project_uuid=meta.get("project_uuid"))
+                     project_uuid=meta.get("experiment_id"))
 
 
 def inputs_path(project: PathLike) -> Path:
@@ -141,8 +141,8 @@ def project_files(project_root: PathLike, *, owners: Optional[Iterable[str]] = N
         from nerd.store.connect import refuse_legacy_project
 
         refuse_legacy_project(root)
-        raise StoreError("No inputs store at %s; is %s a nerd 0.3 project?" % (path, root),
-                         hint="Open the folder that holds .nerd/, or create the project with 'nerd project new'.")
+        raise StoreError("No inputs store at %s; is %s a nerd 0.3 experiment?" % (path, root),
+                         hint="Open the folder that holds .nerd/, or create the experiment with 'nerd experiment new'.")
     inputs = store_file(path, "inputs")
     wanted = {schema.person_id(owner) for owner in owners} if owners is not None else None
     results: List[StoreFile] = []

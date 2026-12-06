@@ -120,7 +120,7 @@ def as_selection(selection: Optional[Selection] = None, **filters: Any) -> Selec
 def _layout(conn: sqlite3.Connection) -> views.Layout:
     layout = getattr(conn, "layout", None)
     if layout is None:
-        raise ReadError("This connection is not a project reader.",
+        raise ReadError("This connection is not an experiment reader.",
                         hint="Open one with nerd.read.open_project_reader(project_root).")
     return layout
 

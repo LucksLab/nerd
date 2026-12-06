@@ -62,7 +62,7 @@ def test_create_imports_its_own_definitions_without_a_lab(project):
     (member,) = query(inputs_store(project), "SELECT g.label, s.sample_name, s.fq_dir FROM reaction_group_members m "
                                              "JOIN reaction_groups g ON g.id = m.group_id "
                                              "JOIN samples s ON s.id = m.sample_id")
-    assert tuple(member) == ("65_1", "s1", "project:fastq")
+    assert tuple(member) == ("65_1", "s1", "experiment:fastq")
     issues = [item["message"] for item in outcome.summary.metrics["inputs"]["issues"]]
     assert any("No lab is joined" in message for message in issues)
     # The same config again changes nothing.
@@ -152,7 +152,7 @@ def test_sheet_paths_resolve_against_the_sheet_not_the_working_directory(project
         "sequencing_runs": [RUN]}))
 
     assert outcome.status == "completed", outcome.summary.failures
-    assert query(inputs_store(project), "SELECT fq_dir FROM samples")[0][0] == "project:fastq"
+    assert query(inputs_store(project), "SELECT fq_dir FROM samples")[0][0] == "experiment:fastq"
     regions = "".join(r[0] for r in query(inputs_store(project),
                                           "SELECT base_region FROM nucleotides ORDER BY site"))
     assert regions == "".join("1" if b.isupper() else ("0" if i < 4 else "2") for i, b in enumerate(SEQUENCE))

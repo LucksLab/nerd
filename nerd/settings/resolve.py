@@ -2,12 +2,12 @@
 
 Layers, most specific first::
 
-    flag -> env -> project -> user -> lab -> preset
+    flag -> env -> experiment -> user -> lab -> preset
 
 * **flag**: a command-line option (``--lab PATH``);
 * **env**: an environment variable (``NERD_SSH_HOST_<NAME>`` for an
   ssh_slurm executor's ``host``);
-* **project**: ``.nerd/project.toml``;
+* **experiment**: ``.nerd/experiment.toml``;
 * **user**: the user config (:mod:`nerd.settings.user`);
 * **lab**: the joined lab's ``lab.toml``;
 * **preset**: a packaged executor preset, used only when a layer names it.
@@ -17,20 +17,20 @@ Rules by kind of key:
 * **Executors merge field by field.** ``executors.quest.host`` can come from
   the user config while ``executors.quest.account`` comes from the lab.
   ``resources`` and ``env`` merge key by key too. An executor exists when
-  the project or the lab defines it; a user-config entry only fills in
+  the experiment or the lab defines it; a user-config entry only fills in
   fields.
-* **Personal executor fields rank the user above the project**: for
+* **Personal executor fields rank the user above the experiment**: for
   ``host``, ``netid``, ``remote_base_dir``, ``container_cache_dir``,
   ``account`` and ``resources`` the order is
-  ``flag -> env -> user -> project -> lab -> preset``. Someone re-running in
-  a labmate's project gets their own SSH alias, ``/scratch`` and allocation
-  without editing that project's file, even one written before 0.3 with
-  literal values. The user config may set nothing else, so shared fields
-  keep ``flag -> env -> project -> lab -> preset``.
-* **QC thresholds replace per check.** A project's
+  ``flag -> env -> user -> experiment -> lab -> preset``. Someone re-running
+  in a labmate's experiment gets their own SSH alias, ``/scratch`` and
+  allocation without editing that experiment's file, even one with literal
+  values. The user config may set nothing else, so shared fields keep
+  ``flag -> env -> experiment -> lab -> preset``.
+* **QC thresholds replace per check.** An experiment's
   ``[qc.mut_count.read_depth_median]`` replaces the lab's whole entry for
   that check (both levels), and the lab's other checks still apply.
-* **Defaults merge key by key** (the project wins).
+* **Defaults merge key by key** (the experiment wins).
 * Everything else: the most specific layer that sets the key wins.
 
 ``{user}`` in any executor string is replaced by nerd, not by the remote
@@ -57,9 +57,9 @@ from nerd.settings.schema import EXECUTOR_FIELDS, NESTED_EXECUTOR_FIELDS, USER_E
 from nerd.settings.user import UserConfig, load_user_config, user_config_path
 from nerd.specs.base import suggest
 
-SOURCES = ("flag", "env", "project", "user", "lab", "preset")
+SOURCES = ("flag", "env", "experiment", "user", "lab", "preset")
 #: The order for the executor fields a person sets (USER_EXECUTOR_FIELDS).
-PERSONAL_SOURCES = ("flag", "env", "user", "project", "lab", "preset")
+PERSONAL_SOURCES = ("flag", "env", "user", "experiment", "lab", "preset")
 #: Executor fields that steer resolution and are not passed to executors.
 META_FIELDS = ("preset", "netid")
 
@@ -262,7 +262,7 @@ def ssh_host_override(executor: str, environ: Optional[Mapping[str, str]] = None
                       ) -> Optional[Tuple[str, str]]:
     """``(variable, alias)`` from ``NERD_SSH_HOST_<NAME>`` or ``NERD_SSH_HOST``.
 
-    Executor names are shared project identifiers, while SSH aliases are
+    Executor names are shared experiment identifiers, while SSH aliases are
     details of one computer; the profile-specific variable wins.
     """
     env = os.environ if environ is None else environ
@@ -333,7 +333,7 @@ _WARNED: set = set()
 def _warn_once(message: str) -> None:
     """One stderr line per message per process.
 
-    A project is loaded several times in one command (discovery, then the
+    An experiment is loaded several times in one command (discovery, then the
     run), and the same missing lab should not be reported each time.
     stderr keeps ``--json`` output on stdout clean.
     """
@@ -359,7 +359,7 @@ class Settings:
         self.flags = dict(flags or {})
         self._ssh_user = ssh_user
         self.flag_layer = Layer("flag", "command-line flag", _unflatten(self.flags))
-        self.project_layer = project if project is not None else Layer("project", "", {})
+        self.project_layer = project if project is not None else Layer("experiment", "", {})
         self.user_layer = Layer("user", str(self.user.path), self.user.layer())
         self.lab_layer = Layer("lab", str(lab.path) if lab else "", lab.layer() if lab else {})
 
@@ -479,7 +479,7 @@ class Settings:
         return tables
 
     def executor_names(self) -> List[str]:
-        """Executors the project or the lab (or a flag) defines, in first-seen order."""
+        """Executors the experiment or the lab (or a flag) defines, in first-seen order."""
         names: Dict[str, None] = {}
         for layer in (self.flag_layer, self.project_layer, self.lab_layer):
             for name in (layer.data.get("executors") or {}):
@@ -487,7 +487,7 @@ class Settings:
         return list(names)
 
     def user_only_executors(self) -> List[str]:
-        """User-config entries no project or lab defines (they are ignored)."""
+        """User-config entries no experiment or lab defines (they are ignored)."""
         defined = set(self.executor_names())
         return [name for name in (self.user.executors or {}) if name not in defined]
 
@@ -496,10 +496,10 @@ class Settings:
         defined_by = tuple(layer.source for layer, _ in tables if layer.source != "user")
         if not defined_by:
             known = self.executor_names()
-            message = "Executor %r is not defined by the project or the lab.%s" % (
+            message = "Executor %r is not defined by the experiment or the lab.%s" % (
                 name, suggest(name, known))
             if name in self.user.executors:
-                message += " Your user config sets fields for it, but only a project or lab defines one."
+                message += " Your user config sets fields for it, but only an experiment or lab defines one."
             raise SettingsError(message, hint="Defined executors: %s." % (", ".join(known) or "none"))
         layered: List[Tuple[str, str, Dict[str, Any]]] = [
             (layer.source, layer.origin, _flatten_executor(table)) for layer, table in tables]
@@ -582,7 +582,7 @@ class Settings:
     # -- QC and defaults
 
     def merged_qc(self) -> Dict[str, Dict[str, Dict[str, float]]]:
-        """Lab thresholds, with each project (or flag) check replacing the lab's."""
+        """Lab thresholds, with each experiment (or flag) check replacing the lab's."""
         merged: Dict[str, Dict[str, Dict[str, float]]] = {}
         for layer in (self.lab_layer, self.project_layer, self.flag_layer):
             for workflow, checks in (layer.data.get("qc") or {}).items():
@@ -592,7 +592,7 @@ class Settings:
         return merged
 
     def merged_defaults(self) -> Dict[str, Dict[str, Any]]:
-        """``[defaults.<workflow>]``: lab, then project (and flags) key by key."""
+        """``[defaults.<workflow>]``: lab, then experiment (and flags) key by key."""
         from nerd.settings.defaults import merge
 
         merged: Dict[str, Dict[str, Any]] = {}

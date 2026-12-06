@@ -71,7 +71,7 @@ def test_a_moved_project_resolves_its_inputs_where_it_now_is(tmp_path):
     store = owner_copy / ".nerd" / "inputs.sqlite"
     report = run(store, read_create_config(owner_copy / "configs" / "create.yaml"), lab=lab)
     assert report.ok and report.written and not report.warnings, [i.line() for i in report.issues]
-    assert _stored_paths(store) == ["project:../data/fastq", "project:nmr/rep1", "project:nmr/rep1.csv"]
+    assert _stored_paths(store) == ["experiment:../data/fastq", "experiment:nmr/rep1", "experiment:nmr/rep1.csv"]
 
     # A labmate's computer sees the synced folder elsewhere, at another depth.
     labmate = tmp_path / "smf" / "Library" / "CloudStorage" / "Dropbox"
@@ -80,7 +80,7 @@ def test_a_moved_project_resolves_its_inputs_where_it_now_is(tmp_path):
     for stored in _stored_paths(moved_store):
         resolved = resolve_input_path(labmate / "proj", stored)
         assert resolved.exists() and labmate in resolved.parents, resolved
-    assert resolve_input_path(labmate / "proj", "project:../data/fastq") == (labmate / "data" / "fastq").resolve()
+    assert resolve_input_path(labmate / "proj", "experiment:../data/fastq") == (labmate / "data" / "fastq").resolve()
 
     # The same config read from the moved copy is the same import: nothing changes.
     again = run(moved_store, read_create_config(labmate / "proj" / "configs" / "create.yaml"), lab=lab)
