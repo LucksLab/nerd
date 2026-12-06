@@ -520,6 +520,8 @@ def test_generate_then_import_runs_the_create_task(webui, cli_runner, tmp_path):
         "create_meta.yaml", "completed", "create_probing_samples.yaml", "completed")
     assert meta["task_id"].startswith("tsk_") and samples["task_id"].startswith("tsk_")
     assert meta["counts"]["sequencing_runs"] == 1
+    # The construct and buffer are kept in the project (no lab); the samples copy the built-in dms.
+    assert meta["counts"]["registry"] == 2 and samples["counts"]["registry"] == 1
     assert (samples["counts"]["samples"], samples["counts"]["reaction_groups"]) == (3, 1)
     assert any("No lab is joined" in issue["line"] for issue in meta["issues"])
     assert all(issue["severity"] == "warning" for o in imported["outcomes"] for issue in o["issues"])

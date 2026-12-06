@@ -272,9 +272,12 @@ def _run_job_here(task: MutCountTask, run: TaskRun, units: Sequence[Unit],
         run.records.record_container_provenance(run.task_id, provenance)
     code = LocalRunner().run(job.script, run.run_dir, env=_job_env(task.cfg, profile) or None)
     if code != 0:
-        lines = [line for line in tail_lines(run.run_dir / "command.log", 20).splitlines() if line.strip()]
+        log_path = run.run_dir / "command.log"
+        tail = tail_lines(log_path, 20)
+        lines = [line for line in tail.splitlines() if line.strip()]
         issues.append(TaskIssue("job_failed", "The job exited with code %d%s" % (
-            code, ": %s" % lines[-1].strip() if lines else "."), details={"exit_code": code}))
+            code, ": %s" % lines[-1].strip() if lines else "."),
+            details={"exit_code": code, "log_path": str(log_path), "log_tail": tail}))
     for unit in runnable:
         run.outcomes.append(Outcome(unit, task.record_unit(run, unit)))
     return issues

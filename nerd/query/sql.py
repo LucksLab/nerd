@@ -34,6 +34,9 @@ _ALLOWED_ACTIONS = {
 _DENIED_FUNCTIONS = {"load_extension", "readfile", "writefile", "edit", "fts3_tokenizer"}
 _COMMENT = re.compile(r"\A(?:\s+|--[^\n]*(?:\n|\Z)|/\*.*?\*/)*", re.S)
 _FIRST_WORD = re.compile(r"[A-Za-z]+")
+#: SQLite refuses a write to a view while preparing, before the authorizer
+#: sees it; the project reader's tables are TEMP views over the stores.
+_VIEW_WRITE = re.compile(r"cannot modify (\S+) because it is a view")
 
 
 class UnsafeQueryError(ValueError):
@@ -110,6 +113,11 @@ def run_query(conn: sqlite3.Connection, sql: str, *, limit: int = DEFAULT_LIMIT)
             if denied:
                 raise UnsafeQueryError(
                     "nerd query is read-only; refused %s." % ", ".join(dict.fromkeys(denied))
+                ) from exc
+            view_write = _VIEW_WRITE.search(str(exc))
+            if view_write:
+                raise UnsafeQueryError(
+                    "nerd query is read-only; refused a write to %s." % view_write.group(1)
                 ) from exc
             raise
         columns = _unique([str(item[0]) for item in cursor.description or ()])

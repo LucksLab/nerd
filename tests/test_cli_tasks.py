@@ -50,6 +50,7 @@ def test_detached_create_tasks_through_their_lifecycle(cli_runner, project):
     summary = json.loads(shown.stdout)
     assert (summary["task_id"], summary["status"]) == (task_id, "completed")
     assert summary["metrics"]["executor_type"] == "controller"
+    assert summary["metrics"]["message"].startswith("Imported 2 registry entries, 1 sequencing run")
     assert summary["store_path"].endswith("inputs.sqlite")  # create's tasks are in the inputs store
     details = words(_invoke(cli_runner, project, "task", "show", task_id, "--details").stdout)
     assert "Task %s · create" % task_id in details
@@ -62,6 +63,8 @@ def test_detached_create_tasks_through_their_lifecycle(cli_runner, project):
         result = _invoke(cli_runner, project, *command)
         assert result.exit_code == 0, (command, result.output)
     assert json.loads(_invoke(cli_runner, project, "task", "wait", task_id, "--json").stdout)["status"] == "completed"
+    logged = _invoke(cli_runner, project, "task", "logs", task_id)
+    assert "ran inside nerd and wrote no command log" in words(logged.stdout)
 
     # A task that ran inside nerd has no job to collect, cancel or retry.
     for action in ("collect", "cancel", "retry"):

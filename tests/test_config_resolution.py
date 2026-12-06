@@ -52,8 +52,7 @@ def test_run_outside_a_project_is_refused(cli_runner, tmp_path, monkeypatch):
         assert "No NERD project found" in result.output
         assert "--project" in result.output
         assert "Traceback" not in result.output
-        if extra:
-            assert not (config_dir / "relative-output").exists()
+        assert not (config_dir / "relative-output").exists()
     assert not list(tmp_path.rglob("*.sqlite"))
 
 

@@ -322,6 +322,17 @@ def _base_status(recorded: Sequence[Outcome], failures: Sequence[TaskIssue]) -> 
     return "partial_success"
 
 
+def _cached_sources(ws: Workspace, cached: Sequence[Outcome]) -> List[str]:
+    """The tasks that recorded the cache hits, in order of first appearance."""
+    sources: List[str] = []
+    for outcome in cached:
+        found = ws.results.get(outcome.recorded.result_id) if outcome.recorded is not None else None
+        task_id = found.result.task_id if found is not None else None
+        if task_id and task_id not in sources:
+            sources.append(task_id)
+    return sources
+
+
 def summarize(run: TaskRun, *, observations: Sequence[Mapping[str, Any]] = (),
               failures: Sequence[TaskIssue] = (), plots: Sequence[Mapping[str, Any]] = (),
               distributions: Optional[Mapping[str, Any]] = None,
@@ -360,6 +371,12 @@ def summarize(run: TaskRun, *, observations: Sequence[Mapping[str, Any]] = (),
         }
     warnings = [TaskIssue("skipped", item.reason, item=item.label) for item in task.skipped]
     warnings += [TaskIssue("note", note) for note in task.notes]
+    sources = _cached_sources(run.ws, cached)
+    if status == "cached" and cached:
+        warnings.append(TaskIssue(
+            "cached", "Nothing ran: every result was already recorded with these settings and inputs. "
+            "Set `force: true` in the %s block to record new versions." % task.workflow,
+            details={"source_task_ids": sources}))
     run_metrics: Dict[str, Any] = {"results": [o.to_dict() for o in run.outcomes]}
     run_metrics.update(dict(metrics or {}))
     elapsed = time.monotonic() - run.started
@@ -373,6 +390,7 @@ def summarize(run: TaskRun, *, observations: Sequence[Mapping[str, Any]] = (),
         log_path=str(run.run_dir / "command.log") if (run.run_dir / "command.log").exists() else None,
         store_path=str(run.records.path),
         next_actions=["nerd task show %s" % run.task_id],
+        source_task_id=sources[0] if len(sources) == 1 else None,
     )
     if write_files:
         entities: Dict[str, Dict[str, Dict[str, Any]]] = {}
@@ -403,6 +421,10 @@ def status_message(summary: TaskSummary) -> Optional[str]:
     if flagged:
         return "QC %s: %s%s" % (flagged[0].status, flagged[0].name,
                                 " (%s)" % flagged[0].item if flagged[0].item else "")
+    inputs = (summary.metrics or {}).get("inputs")
+    if summary.workflow == "create" and isinstance(inputs, Mapping) and inputs.get("counts") is not None:
+        from nerd.inputs.issues import added_message  # create records inputs, not results
+        return added_message(inputs["counts"])
     counts = summary.counts
     return "%d result(s) recorded, %d cached" % (counts.get("succeeded", 0), counts.get("cached", 0))
 

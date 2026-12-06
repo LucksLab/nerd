@@ -82,6 +82,7 @@ def test_query_human_table_and_one_output_format(cli_runner, project):
         "VACUUM INTO '/tmp/nerd-copy.sqlite'",
         "/* hide */ -- me\n DELETE FROM core_tasks",
         "WITH t AS (SELECT 1) INSERT INTO reaction_groups (id, label) SELECT 'grp_x', 'x' FROM t",
+        "WITH t AS (SELECT 1) DELETE FROM core_tasks",
         "SELECT * FROM pragma_table_info('core_tasks')",
         "SELECT load_extension('x')",
         "SELECT 1; DELETE FROM core_tasks",

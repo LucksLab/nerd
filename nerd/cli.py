@@ -183,10 +183,7 @@ def _failure_summary(workflow: str, exc: BaseException, *, started: float,
         started_at=(ended_at - timedelta(seconds=duration)).isoformat(),
         ended_at=ended_at.isoformat(), duration_seconds=duration,
         counts={"attempted": 1, "succeeded": 0, "failed": 1, "skipped": 0},
-        failures=[TaskIssue("execution_failed", str(exc), details=(
-            {"exit_code": exc.code, "log_path": exc.log_path, "log_tail": exc.log_tail}
-            if hasattr(exc, "log_tail") else {}
-        ))],
+        failures=[TaskIssue("execution_failed", str(exc))],
         store_path=store_path,
     )
 
@@ -688,6 +685,10 @@ def _run_command(ctx: typer.Context, name: str, config: Any, task_kwargs: Option
                                           task_kwargs=task_kwargs)
         else:
             if not dry_run:
+                # Find the project before the run log is created, so a run
+                # outside any project fails without writing anything.
+                ProjectContext(project=project).resolve_project(
+                    config_path=getattr(cfg, "source_path", None), required=True)
                 log_path = _run_log(ctx, cfg, json_output)
             outcome = service.run_task(name, config, dry_run=dry_run, project=project, task_kwargs=task_kwargs)
     except (Exception, SystemExit) as exc:

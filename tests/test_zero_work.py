@@ -72,6 +72,10 @@ def test_a_cache_hit_runs_nothing_and_force_makes_a_new_version(tmp_path):
     assert cached.summary.checks == []
     (result,) = cached.summary.metrics["results"]
     assert result["cached"] is True
+    # The summary says nothing ran, how to rerun, and which task recorded the result.
+    (hint,) = [w for w in cached.summary.warnings if w.code == "cached"]
+    assert "Nothing ran" in hint.message and "`force: true` in the nmr_kinetic_fit block" in hint.message
+    assert cached.summary.source_task_id == first.task_id
 
     forced = service.run_task("nmr_kinetic_fit", write_config(root, "force.yaml", nmr_fit_config(force=True)),
                               project=root, person="ekc")

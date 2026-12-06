@@ -376,15 +376,15 @@ def retry(records: TaskRecords, task_id: TaskId, *, handler: Optional[TaskHandle
 
 def _logs_for_row(row: Row, tail: int) -> str:
     log_path = row["log_path"]
-    if row["executor_type"] in IN_PROCESS and not log_path:
-        return ("Task %s ran inside nerd and wrote no command log; its messages are in the run log."
-                % row["task_id"])
     local_path = Path(str(log_path)) if log_path else None
     if local_path is not None and local_path.is_file():
         lines = local_path.read_text(errors="replace").splitlines()
         return "\n".join(lines[-tail:]) if tail > 0 else ""
     if row["executor_type"] in IN_PROCESS:
-        return ""
+        # A task that runs no external command (create, NMR fits) records a
+        # command.log path that is never written.
+        return ("Task %s ran inside nerd and wrote no command log; its messages are in the run log."
+                % row["task_id"])
     return executor_for(profile_for_row(row)).logs(JobHandle(str(row["scheduler_id"])), job_spec(row), tail=tail)
 
 

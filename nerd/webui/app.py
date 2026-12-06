@@ -42,7 +42,7 @@ from nerd.fastq_sources import (
     FastqSourceError, LOCAL, SRA, list_remote_directory, normalize_source,
     profile_for_source, remote_profiles,
 )
-from nerd.inputs.issues import Issue
+from nerd.inputs.issues import Issue, added_counts
 from nerd.read import open_project_reader
 from nerd.webui import analysis
 from nerd.webui.structure import StructurePredictionError, predict_mfe_structure
@@ -690,8 +690,9 @@ def _import_outcome(config: str) -> Dict[str, Any]:
     summary = outcome.summary
     metrics = (getattr(summary, "metrics", None) or {}) if summary is not None else {}
     report = metrics.get("inputs") or {}
-    # counts are {kind: {status: n}}; the page shows what this import added.
-    entry["counts"] = {kind: by_status.get("new", 0) for kind, by_status in (report.get("counts") or {}).items()}
+    # counts are {kind: {status: n}}; the page shows what this import added
+    # (new rows, and registry entries copied or added to the lab).
+    entry["counts"] = added_counts(report.get("counts") or {})
     entry["issues"] = [
         {"severity": item.get("severity"), "line": Issue(**item).line(), "hint": item.get("hint")}
         for item in report.get("issues") or []

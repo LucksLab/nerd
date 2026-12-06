@@ -190,4 +190,36 @@ class InputsReport:
         }
 
 
-__all__ = ["ERROR", "WARNING", "Where", "Issue", "Issues", "InputsReport"]
+#: Statuses that mean a row was already there: everything else was added
+#: (``new`` rows, and registry entries ``copied``, ``added_to_lab`` or
+#: ``project_only``).
+KEPT_STATUSES = ("unchanged", "stored")
+
+_ADDED_LABELS = (
+    ("registry", "registry entry", "registry entries"),
+    ("sequencing_runs", "sequencing run", "sequencing runs"),
+    ("samples", "sample", "samples"),
+    ("reaction_groups", "reaction group", "reaction groups"),
+    ("nmr_reactions", "NMR reaction", "NMR reactions"),
+    ("people", "person", "people"),
+)
+
+
+def added_counts(counts: Dict[str, Dict[str, int]]) -> Dict[str, int]:
+    """Rows an import added, per table, from ``InputsReport.counts``."""
+    return {kind: sum(n for status, n in by_status.items() if status not in KEPT_STATUSES)
+            for kind, by_status in counts.items()}
+
+
+def added_message(counts: Dict[str, Dict[str, int]]) -> str:
+    """One line saying what an import added, e.g. ``Imported 4 samples, 2 reaction groups.``"""
+    added = added_counts(counts)
+    parts = ["%d %s" % (added[kind], one if added[kind] == 1 else many)
+             for kind, one, many in _ADDED_LABELS if added.get(kind)]
+    if not parts:
+        return "Nothing new to import; every row is already in the project."
+    return "Imported %s." % ", ".join(parts)
+
+
+__all__ = ["ERROR", "WARNING", "Where", "Issue", "Issues", "InputsReport", "KEPT_STATUSES",
+           "added_counts", "added_message"]

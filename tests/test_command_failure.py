@@ -47,9 +47,12 @@ def test_sync_command_failure_reports_command_log_tail(cli_runner, tmp_path, mon
     job = next(failure for failure in summary["failures"] if failure["code"] == "job_failed")
     assert job["message"] == "The job exited with code 3: ERROR: reference fasta not found"
     assert job["details"]["exit_code"] == 3
+    assert job["details"]["log_path"].endswith("command.log")
+    assert "ERROR: reference fasta not found" in job["details"]["log_tail"]
     assert {failure["item"] for failure in summary["failures"] if failure["code"] == "result_failed"} == {
         "sample_1", "sample_2"}
     run_dir = next(a["path"] for a in summary["artifacts"] if a["kind"] == "output_directory")
+    assert job["details"]["log_path"] == "%s/command.log" % run_dir
     assert "ERROR: reference fasta not found" in tail_lines("%s/command.log" % run_dir, 5)
 
     # The task and its results are recorded as failed in the person's results file.
