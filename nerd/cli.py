@@ -35,6 +35,7 @@ from nerd.commands import run as run_commands
 from nerd.commands import samples as samples_commands
 from nerd.commands import status as status_commands
 from nerd.commands import task as task_commands
+from nerd.commands import ui as ui_commands
 from nerd.commands import webui as webui_commands
 from nerd.project import ProjectContext
 from nerd.utils.logging import setup_logger
@@ -141,6 +142,7 @@ app.add_typer(db_commands.db_app, name="db")
 app.add_typer(config_commands.config_app, name="config")
 app.add_typer(export_commands.export_app, name="export")
 app.add_typer(webui_commands.webui_app, name="webui")
+app.command("ui")(ui_commands.ui)
 
 # Settings commands (wave 4.5a): setup, lab, experiment, config where, executor show.
 from nerd.settings.commands import register as _register_settings_commands  # noqa: E402
