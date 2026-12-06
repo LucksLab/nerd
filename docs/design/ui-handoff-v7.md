@@ -108,23 +108,23 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 | Method and path | Returns |
 |---|---|
 | `GET /me` | `{person: {id, netid, name}, lab: {name, path} \| null}` |
-| `GET /projects` | Home's list, as in `projects.json` |
-| `GET /projects/{p}` | header: name, title, kind (`probing` / `nmr`), owner, `role` (`owner` / `collaborator`), counts |
+| `GET /experiments` | Home's list, as in `projects.json` |
+| `GET /experiments/{e}` | header: name, title, kind (`probing` / `nmr`), owner, `role` (`owner` / `collaborator`), counts |
 
 ### The tree and progress (S7)
 | Method and path | Returns |
 |---|---|
-| `GET /projects/{p}/tree` | groups, each with its reactions and their sequencing samples, or the NMR reactions. Each node carries `progress: {step: {state, n_accepted, n_ran, n_total, running, note}}`. |
+| `GET /experiments/{e}/tree` | groups, each with its reactions and their sequencing samples, or the NMR reactions. Each node carries `progress: {step: {state, n_accepted, n_ran, n_total, running, note}}`. |
 
 ### Inputs
 | Method and path | Returns |
 |---|---|
-| `GET /projects/{p}/inputs` | sequencing runs, samples, reaction groups and NMR reactions, as in `inputs.json` and `nmr.json`, with the registry entries they reference |
+| `GET /experiments/{e}/inputs` | sequencing runs, samples, reaction groups and NMR reactions, as in `inputs.json` and `nmr.json`, with the registry entries they reference |
 
 ### Results
 | Method and path | Returns |
 |---|---|
-| `GET /projects/{p}/results?step=&subject=&owner=&latest=` | a list as in `results.json`, without `payload`, plus `accepted`, `is_latest` and `fresh` (a newer version is waiting for a verdict) |
+| `GET /experiments/{e}/results?step=&subject=&owner=&latest=` | a list as in `results.json`, without `payload`, plus `accepted`, `is_latest` and `fresh` (a newer version is waiting for a verdict) |
 | `GET /results/{id}` | the full result and `payload`, by step (below) |
 | `GET /results/{id}/log` | the raw run log, as text (S6) |
 | `POST /results/{id}/accept`, `/unaccept`, `/reject` | the updated result (S1). Refused for someone else's result. |
@@ -139,44 +139,44 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 |---|---|
 | `GET /results/{id}/residuals` | `{times[], sites[], cells: [[resid_sd \| null]], samples[], suggested: [{sample_id, site, valtype}]}` |
 | `GET /results/{id}/kdeg-context` | `{groups: [{group_id, temperature_c, kdeg_per_s, se}], nmr: [{temperature_c, k_per_s, se}], nmr_fit: {ea_kcal_per_mol, ln_a}, free_round_kdeg: [..]}` |
-| `GET /projects/{p}/staged?group=` | staged exclusions, mine |
-| `POST /projects/{p}/staged` | `{group_id?, kind, sample_id, site?, valtype?, reason}`. Without `group_id`, it stages the sample in every group that holds it. |
+| `GET /experiments/{e}/staged?group=` | staged exclusions, mine |
+| `POST /experiments/{e}/staged` | `{group_id?, kind, sample_id, site?, valtype?, reason}`. Without `group_id`, it stages the sample in every group that holds it. |
 | `DELETE /staged/{id}` | — |
-| `POST /projects/{p}/groups/{g}/refit` | runs timecourse with the staged exclusions, then returns `{task_id}`. When the task finishes, the result has a `changes` block: what was dropped, median R² before and after, and the number of sites whose k_obs moved more than 1.5×. |
+| `POST /experiments/{e}/groups/{g}/refit` | runs timecourse with the staged exclusions, then returns `{task_id}`. When the task finishes, the result has a `changes` block: what was dropped, median R² before and after, and the number of sites whose k_obs moved more than 1.5×. |
 
 ### Running steps
 | Method and path | Returns |
 |---|---|
 | `GET /specs/{step}` | the step's JSON Schema, as `nerd describe --json` gives it, with defaults and their sources, for the generated form |
-| `POST /projects/{p}/run` | `{step, subjects[], set{}, uses{}, exclude[], outliers[], executor, force, dry_run}`. With `dry_run`, it returns the selection and the commands. Without it, it returns `{task_id}`. It mirrors `nerd run STEP`. |
-| `GET /projects/{p}/tasks`, `GET /tasks/{id}`, `GET /tasks/{id}/logs` | tasks, as in `tasks.json` |
-| `GET /projects/{p}/events` (Server-Sent Events) | task state changes, new results and new events, so the right panel and the sidebar update live |
+| `POST /experiments/{e}/run` | `{step, subjects[], set{}, uses{}, exclude[], outliers[], executor, force, dry_run}`. With `dry_run`, it returns the selection and the commands. Without it, it returns `{task_id}`. It mirrors `nerd run STEP`. |
+| `GET /experiments/{e}/tasks`, `GET /tasks/{id}`, `GET /tasks/{id}/logs` | tasks, as in `tasks.json` |
+| `GET /experiments/{e}/events` (Server-Sent Events) | task state changes, new results and new events, so the right panel and the sidebar update live |
 | `POST /executors/{name}/check` | `{ok, host, user, message, checked_at}` (S9) |
 
 ### History (S8)
 | Method and path | Returns |
 |---|---|
-| `GET /projects/{p}/history?before=&limit=` | events from every person, newest first |
+| `GET /experiments/{e}/history?before=&limit=` | events from every person, newest first |
 
 ### Create (S10; project owner only, read-only for others)
 | Method and path | Returns |
 |---|---|
-| `GET` and `PUT /projects/{p}/draft` | the draft, with `revision`. `PUT` is refused when its revision is stale. |
-| `POST /projects/{p}/draft/list` | `{source: local\|quest, dir}` or `{listing}` or `{names}`. Pairs R1 and R2, and returns the rows plus `{files, pairs, unpaired}`. |
-| `POST /projects/{p}/draft/patterns/preview` | `{patterns[]}`. Returns how each row parses, which pattern read it, and the unmatched rows. |
-| `POST /projects/{p}/draft/patterns/suggest` | a pattern for a given unmatched name |
+| `GET` and `PUT /experiments/{e}/draft` | the draft, with `revision`. `PUT` is refused when its revision is stale. |
+| `POST /experiments/{e}/draft/list` | `{source: local\|quest, dir}` or `{listing}` or `{names}`. Pairs R1 and R2, and returns the rows plus `{files, pairs, unpaired}`. |
+| `POST /experiments/{e}/draft/patterns/preview` | `{patterns[]}`. Returns how each row parses, which pattern read it, and the unmatched rows. |
+| `POST /experiments/{e}/draft/patterns/suggest` | a pattern for a given unmatched name |
 | `GET /tokens`; `POST` and `DELETE /tokens/{name}` | name tokens |
-| `POST /projects/{p}/draft/fill` | `{column, value, rows?: [..]}` |
-| `POST /projects/{p}/draft/groups/find`; `POST .../groups/{label}/ladder` | groups and their ladders |
+| `POST /experiments/{e}/draft/fill` | `{column, value, rows?: [..]}` |
+| `POST /experiments/{e}/draft/groups/find`; `POST .../groups/{label}/ladder` | groups and their ladders |
 | `GET` and `POST /ladders` | saved time ladders |
-| `POST /projects/{p}/draft/check` | the checklist: `[{step, ok, message}]` |
-| `POST /projects/{p}/draft/import` | the counts, or the errors. All or nothing. |
-| `POST /projects/{p}/draft/write-config` | `{csv: bool}`. Returns the paths written. |
+| `POST /experiments/{e}/draft/check` | the checklist: `[{step, ok, message}]` |
+| `POST /experiments/{e}/draft/import` | the counts, or the errors. All or nothing. |
+| `POST /experiments/{e}/draft/write-config` | `{csv: bool}`. Returns the paths written. |
 
 ### Interpret
 | Method and path | Returns |
 |---|---|
-| `GET /projects/{p}/accepted?step=` | accepted results, everyone's. Until A6 exists, Interpret reads these (D1). |
+| `GET /experiments/{e}/accepted?step=` | accepted results, everyone's. Until A6 exists, Interpret reads these (D1). |
 
 ## 5. Decisions
 
@@ -193,6 +193,34 @@ Each decision has a recommendation. The backend session must not start S1 to S8 
 | D7 | Is history per person or for everyone? | Everyone, merged, with names. Each person writes only their own file. |
 | D8 | "Experiment" in the UI and "project" in the CLI (v5 vocabulary) | Keep both for now. The UI says experiment, and the API and CLI say project. |
 | D9 | Point-level drops in tempgrad | Out of scope. Tempgrad has no `outliers` yet, so the Series fit page has no residual grid. |
+
+### Confirmed by Edric (2026-12-06)
+
+Where a ruling differs from the recommendation above, the ruling wins.
+
+- **D1, D2, D3, D6, D7, D9:** as recommended.
+- **D4:** the prototype's numbers become nerd's packaged defaults, and `lab init` writes them into `lab.toml` `[qc]`, where they can be edited:
+  - k_deg CI ±30 %;
+  - fewer than 50 % of sites in the global fit;
+  - reduced χ² above 1.5;
+  - NMR ratio outside 0.5–2×;
+  - `timecourse.residual_outlier_sd = 3`, a placeholder for Edric to revise.
+
+  Every threshold shows where it came from (nerd default or lab), and the cards are coloured from the start.
+- **D5, changed:** nerd does not pick a k_deg reference automatically. `kdeg-context` lists every k_deg that is available, and **the person chooses**. Both kinds of source are candidates:
+  - (a) **earlier probing fits**: the global k_deg of other timecourse results, with their temperature, probe, buffer and concentration;
+  - (b) **independent NMR**: nmr_kinetic_fit degradation results, alone or through an Arrhenius fit.
+
+  Each candidate shows how it matches: the same probe and buffer, and how far its probe concentration and temperature are from the group's. The choice is recorded on the next version as a `kdeg_seed` use, so the result says which reference it used.
+
+  Candidates come from the same experiment. Once saving to lab (A6) exists, results saved to lab also count. Other experiments' personal files are never read, which keeps the rule that experiments are compared only through saved results.
+- **D8, changed: "experiment" everywhere.** The CLI, API, files, messages and docs say experiment, not project:
+  - `nerd experiment new|open|list`;
+  - `.nerd/experiment.toml`;
+  - `exp_` IDs;
+  - API paths `/experiments/{e}/…` in place of `/projects/{p}/…`, and `experiment` for every `project` field in §4.
+
+  Python identifiers inside nerd (`ProjectConfig`, `find_project`, `nerd/project.py`) are not renamed; nobody outside the code sees them.
 
 ## 6. Frontend plan
 
