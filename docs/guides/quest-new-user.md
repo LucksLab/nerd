@@ -1,248 +1,48 @@
-# Running NERD on Quest from a Mac
+# Running nerd on Quest from a Mac
 
 This guide is for a Mac user who already has access to Northwestern's Quest
-computing system. It assumes you are using the Lucks Lab Quest allocation:
+computing system and uses the Lucks Lab Quest allocation:
 
 ```text
 account: b1044
 partition: buyin
 ```
 
-You will run NERD from your Mac. NERD will send the time-consuming ShapeMapper
-work to Quest, check its progress, and bring the results back to your Mac.
+You run nerd on your Mac. nerd sends the slow ShapeMapper work to Quest,
+checks on it, and brings the results back. You do not need ShapeMapper,
+Docker or Singularity on your Mac.
 
-You do not need to install ShapeMapper, Docker, or Singularity on your Mac.
+The whole first run, in order:
+
+```bash
+nerd setup                                  # once per computer: you, the lab, Quest
+nerd lab join ~/Dropbox/LucksLab/nerd-lab   # only if you skipped the lab in setup
+nerd project new ~/nerd-work/EKC.07.00.000  # a project for one experiment
+cd ~/nerd-work/EKC.07.00.000
+nerd create samples ...                     # import samples (project owner)
+nerd run mut_count --missing --detach       # count mutations on Quest
+nerd task collect <task-id>                 # bring the results back
+nerd run timecourse                         # fit the timecourses on your Mac
+```
+
+The sections below go through each step.
 
 ## Before you begin
 
 You need:
 
-- Your Northwestern NetID and password.
-- A Mac with the Terminal application.
-- Your experiment metadata and FASTQ files on the Mac.
-- Python 3.12 or newer on the Mac.
+- your Northwestern NetID and password (and Duo);
+- a Mac with the Terminal application (`Applications > Utilities > Terminal`);
+- your FASTQ files on the Mac;
+- Python 3.12 or newer.
 
-Open **Terminal** from `Applications > Utilities > Terminal` for the commands
-in this guide.
+## 1. Install nerd on your Mac
 
-## 1. Confirm that you can log into Quest
-
-Replace `abc123` with your lowercase Northwestern NetID:
+nerd is installed from its GitHub repository into an ordinary Python
+environment:
 
 ```bash
-ssh abc123@login.quest.northwestern.edu
-```
-
-The first connection may ask whether you trust the Quest computer. Compare the
-message with Northwestern's current
-[Quest login instructions](https://rcdsdocs.it.northwestern.edu/systems/quest/user-guide/login/login-quest.html),
-then enter `yes`. Enter your Northwestern password when prompted.
-
-The password will not appear while you type. This is normal.
-
-If the login succeeds, you will see a new command prompt on Quest. Return to
-your Mac by entering:
-
-```bash
-exit
-```
-
-## 2. Create a short SSH alias
-
-NERD connects to Quest several times while checking and collecting a job. A
-short SSH alias makes that connection simpler.
-
-On your Mac, open the SSH configuration file:
-
-```bash
-mkdir -p ~/.ssh
-nano ~/.ssh/config
-```
-
-Add the following block. Replace `abc123` with your lowercase NetID:
-
-```sshconfig
-Host quest
-    HostName login.quest.northwestern.edu
-    User abc123
-    Port 22
-    ServerAliveInterval 60
-    ServerAliveCountMax 3
-    ControlMaster auto
-    ControlPath ~/.ssh/nerd-quest-%C
-    ControlPersist 15m
-```
-
-In `nano`, save by pressing `Control-O`, press `Return`, and exit with
-`Control-X`.
-
-Protect the configuration file:
-
-```bash
-chmod 700 ~/.ssh
-chmod 600 ~/.ssh/config
-```
-
-Test the new alias:
-
-```bash
-ssh quest
-```
-
-Enter your Northwestern password if prompted, then enter `exit` to return to
-your Mac.
-
-The `ControlMaster` settings let several NERD commands reuse the same login for
-15 minutes. You may be asked for your password again later. Do not save your
-Northwestern password in this file or in a NERD configuration file.
-
-### Use the local SSH profile in NERD
-
-The block beginning with `Host quest` is a local SSH profile. Its profile name
-is `quest`:
-
-```sshconfig
-Host quest
-    HostName login.quest.northwestern.edu
-    User abc123
-```
-
-NERD uses that profile name in the `host` field of an `ssh_slurm` executor:
-
-```yaml
-executors:
-  quest:
-    type: ssh_slurm
-    host: quest
-```
-
-These two uses of `quest` connect the files:
-
-```text
-NERD host: quest
-        -> local ~/.ssh/config profile: Host quest
-        -> abc123@login.quest.northwestern.edu
-```
-
-NERD automatically turns off configured remote commands and terminal
-allocation for its own SSH and rsync calls. This means an alias that opens a
-custom interactive shell can still be used by NERD. Normal `ssh quest` sessions
-keep their configured interactive behavior. NERD also disables authentication
-prompts, so connect once first or load the required key into `ssh-agent`.
-
-NERD passes the profile name to your Mac's normal `ssh` command. This means
-that the hostname, NetID, port, connection reuse, and any institution-approved
-SSH settings stay in `~/.ssh/config`. NERD does not need to know or store your
-password.
-
-Always test a local SSH profile before using it in NERD:
-
-```bash
-ssh -o BatchMode=yes -o RemoteCommand=none -T quest hostname
-```
-
-The command should print the name of a Quest login node and return to your Mac.
-You can also ask SSH to show the settings it resolved for the profile:
-
-```bash
-ssh -G quest | head
-```
-
-If you want separate profiles, give each one a different local name. For
-example, this profile keeps NERD-specific connection reuse settings separate
-from an existing `quest` profile:
-
-```sshconfig
-Host quest-nerd
-    HostName login.quest.northwestern.edu
-    User abc123
-    Port 22
-    ServerAliveInterval 60
-    ServerAliveCountMax 3
-    ControlMaster auto
-    ControlPath ~/.ssh/nerd-quest-%C
-    ControlPersist 15m
-```
-
-The matching NERD executor would use:
-
-```yaml
-executors:
-  quest:
-    type: ssh_slurm
-    host: quest-nerd
-```
-
-The executor name under `executors` can be anything meaningful, such as
-`quest`, `quest_test`, or `quest_large`. The `host` value must exactly match a
-`Host` name in `~/.ssh/config`, unless this computer supplies a local
-`NERD_SSH_HOST_<EXECUTOR>` override:
-
-```yaml
-run:
-  executor: quest_test
-
-executors:
-  quest_test:
-    type: ssh_slurm
-    host: quest-nerd
-```
-
-For example, `NERD_SSH_HOST_QUEST_TEST=quest-login` keeps the shared executor
-name `quest_test` but makes this computer connect with `ssh quest-login`.
-
-Do not add `ssh_options` merely to set `BatchMode=yes` or `RequestTTY=no`;
-NERD enforces both behaviors for every direct SSH call and rsync transfer.
-
-Do not add `password`, `private_key`, `identity_file`, or `key_file` to the NERD
-YAML. NERD intentionally rejects credential paths in executor profiles. If
-Northwestern later provides an approved key-based login method, configure it
-in `~/.ssh/config`, not in NERD.
-
-## 3. Prepare your Quest folders
-
-NERD needs one folder for jobs and one for the ShapeMapper software package.
-Create both with this command on your Mac:
-
-```bash
-ssh quest 'mkdir -p /scratch/$USER/nerd-runs /scratch/$USER/nerd-container-cache'
-```
-
-Quest's `/scratch` area is intended for temporary working files. It is not
-backed up, and files are normally removed after 30 days without use. NERD will
-collect the important results back to your Mac.
-
-## 4. Check that Quest provides Singularity
-
-Singularity is the program Quest uses to open the packaged ShapeMapper
-software. Check it once:
-
-```bash
-ssh quest
-module spider singularity
-module load singularityce/4.3.1-gcc-8.5.0
-singularity --version
-exit
-```
-
-If the `module load` command reports that this exact version is unavailable,
-copy the current version shown by `module spider singularity`. You will use
-that name in the NERD configuration later.
-
-## 5. Install NERD on your Mac
-
-NERD is currently installed from its GitHub repository. It uses an ordinary
-Python environment; `uv` is not required.
-
-Check Python:
-
-```bash
-python3 --version
-```
-
-If this reports Python 3.12 or newer, install NERD:
-
-```bash
+python3 --version          # 3.12 or newer
 git clone https://github.com/LucksLab/nerd.git
 cd nerd
 git switch dev
@@ -253,287 +53,415 @@ python -m pip install -e .
 nerd --help
 ```
 
-If `python3` or `git` is not found, ask a lab member for help installing it
-before continuing.
-
-Whenever you open a new Terminal window, reactivate NERD:
+If `python3` or `git` is not found, ask a lab member for help installing it.
+Whenever you open a new Terminal window, reactivate the environment:
 
 ```bash
-cd /path/to/nerd
-source .venv/bin/activate
+source /path/to/nerd/.venv/bin/activate
 ```
 
-Replace `/path/to/nerd` with the folder created by `git clone`.
+## 2. Log into Quest once
 
-## 6. Create an experiment folder
-
-Keep experiment files outside the NERD source-code folder:
+Replace `abc123` with your lowercase NetID:
 
 ```bash
-mkdir -p ~/nerd-work/my-experiment/configs
-cd ~/nerd-work/my-experiment
+ssh abc123@login.quest.northwestern.edu
 ```
 
-Your FASTQ files must be readable from the Mac. NERD will copy them to Quest
-when the job is submitted.
+The first connection asks whether you trust the Quest computer. Compare the
+message with Northwestern's
+[Quest login instructions](https://rcdsdocs.it.northwestern.edu/systems/quest/user-guide/login/login-quest.html),
+then enter `yes`. Enter your password (it does not appear while you type) and
+approve the Duo request. Then return to your Mac with `exit`.
 
-Tell NERD who you are (once per computer), then make the experiment folder a
-NERD project. Replace the name and NetID with yours:
+## 3. Run `nerd setup`
 
 ```bash
-nerd setup --name "Ada Lovelace" --netid abc123
-nerd project new . --name my-experiment --existing
+nerd setup
 ```
 
-`--existing` allows the project in a folder that already has files (the
-`configs/` folder). This creates `.nerd/project.toml`, the project's inputs
-store `.nerd/inputs.sqlite`, and an `outputs/` folder. A lab folder is
-optional: the probes `dms` and `etoh` are built in. If the lab has a shared
-folder, join it with `nerd lab join PATH` (see [lab](../cli/lab.md)).
-
-Prepare the sample sheet and sample-creation configuration described in the
-[sample organization guide](sample-organization.md). In `configs/create.yaml`,
-use the same experiment name that will appear in the Quest configuration:
-
-```yaml
-run:
-  label: my_experiment
-```
-
-Then register the experiment:
-
-```bash
-nerd run create configs/create.yaml
-```
-
-The command finishes with a completion summary naming the task ID, what was
-imported, and where the log and store live. See
-[Reading NERD output](#reading-nerd-output) if the summary is unfamiliar.
-
-The samples go into `.nerd/inputs.sqlite`. Your analysis results and task
-history go into your own results file, `.nerd/results/abc123.sqlite`, which
-your first analysis run creates. Keep the `.nerd/` folder with the
-experiment; run later NERD commands from inside the experiment folder so they
-find the project.
-
-## 7. Create the Quest analysis configuration
-
-Create `configs/mut_count_quest.yaml` with the following starting template.
-Replace:
-
-- `abc123` with your lowercase NetID.
-- `my_experiment` with a short experiment name.
-- `<reaction-group>` with the reaction group registered in the previous step.
-- The Singularity module name if Quest showed a different current version.
-
-```yaml
-run:
-  label: my_experiment
-  executor: quest
-  threads: 8
-  mem_gb: 32
-  time: "04:00:00"
-
-executors:
-  quest:
-    type: ssh_slurm
-    host: quest
-    remote_base_dir: /scratch/abc123/nerd-runs
-    container_runtime: singularity
-    container_cache_dir: /scratch/abc123/nerd-container-cache
-    preamble:
-      - module load singularityce/4.3.1-gcc-8.5.0
-    resources:
-      account: b1044
-      partition: buyin
-      cpus: 8
-      memory: 32G
-      time: "04:00:00"
-
-mut_count:
-  plugin: shapemapper
-  reaction_groups: ["<reaction-group>"]
-  tool:
-    execution: container
-  params:
-    dms_mode: true
-    amplicon: true
-    n_proc: 8
-    output_N7: false
-    per_read_histograms: true
-```
-
-The words `account`, `partition`, `cpus`, `memory`, and `time` tell Quest which
-lab allocation to use and approximately how much computing power the analysis
-needs. The starting values above are reasonable for an initial test and can be
-adjusted later.
-
-Do not add your Quest password or a GitHub token to this file.
-
-## 8. Ask NERD to check the setup
-
-Run:
-
-```bash
-nerd plugin doctor shapemapper configs/mut_count_quest.yaml --profile quest
-```
-
-This checks that your Mac can reach Quest and that Quest can find its job
-system, Singularity, and the container-cache folder. It does not start an
-analysis or download the ShapeMapper package.
-
-Each check prints on its own line, prefixed `OK` or `NOT READY`, and the last
-line reads `ready: yes` or `ready: no`:
+`nerd setup` asks a few questions. Press Enter to keep the value shown in a
+question; Ctrl-C stops at any point. A session looks like this:
 
 ```text
-execution_host: quest
-executor: quest (ssh_slurm)
-OK  ssh_prerequisites: OpenSSH and rsync are available
-OK  scheduler: sbatch, squeue, sacct, and scancel are available
-OK  architecture: x86_64 (supported: x86_64)
-OK  runtime: singularity: singularity version 4.3.1
-OK  cache: /scratch/abc123/nerd-container-cache is writable
-OK  image: immutable image identity configured: ghcr.io/edr-choi/nerd-shapemapper2@sha256:192732b1...
-ready: yes
+nerd setup: who you are, your lab, and Quest. Press Enter to keep a shown value.
+? Your full name (as labmates know you) Ada Lovelace
+? Your NetID abc123
+? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) ~/Dropbox/LucksLab/nerd-lab
+Joining Lucks Lab: the quest executor (account b1044, partition buyin); a registry of ...
+? Do you run jobs on Quest? Yes
+
+Quest: nerd sends long jobs to Quest over SSH, as you, with your own ssh. It never asks for or stores your password.
+No Host in /Users/ada/.ssh/config reaches login.quest.northwestern.edu. nerd can add this one:
+
+Host quest
+    HostName login.quest.northwestern.edu
+    User abc123
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+    ControlMaster auto
+    ControlPath ~/.ssh/nerd-%C
+    ControlPersist 15m
+
+It holds no password. You log in yourself, once; ControlMaster then reuses that login for 15 minutes, so nerd's own connections need no password.
+? Add this block to /Users/ada/.ssh/config? Yes
+nerd could not connect to quest without a prompt: abc123@login.quest.northwestern.edu: Permission denied (...)
+Open another Terminal window and run `ssh quest` once: log in with your password (and Duo). ...
+? Try the connection again? Yes
+nerd connected to quest.
+? Use the allocation account b1044, partition buyin? Yes
+? CPUs per job 8
+? Memory per job (e.g. 32G) 32G
+? Time limit per job (HH:MM:SS) 04:00:00
+quest offers singularityce/4.3.1-gcc-8.5.0, singularity/3.8.1, apptainer/1.1.9; the newest is singularityce/4.3.1-gcc-8.5.0.
+? Singularity module to load before each job singularityce/4.3.1-gcc-8.5.0
+nerd keeps each task's work in one folder on Quest, and the ShapeMapper image in another. /scratch is not backed up; nerd copies results back.
+? Folder for task work on Quest /scratch/abc123/nerd-runs
+? Folder for container images on Quest /scratch/abc123/nerd-container-cache
+? Create these folders on Quest now (mkdir -p)? Yes
+Created (or found) /scratch/abc123/nerd-runs, /scratch/abc123/nerd-container-cache on quest.
+
+Saved to /Users/ada/.config/nerd/config.toml.
+  You: Ada Lovelace (abc123)
+  Lab: Lucks Lab (/Users/ada/Dropbox/LucksLab/nerd-lab)
+  Jobs: connected to quest; sbatch, squeue, sacct and scancel are available
+  Folders: /scratch/abc123/nerd-runs exists and is writable; ...
+  Containers: the ShapeMapper image is not prepared yet (hint: Run `nerd image prepare shapemapper CONFIG --profile quest` once (a large download).)
+next: nerd project new PATH
 ```
 
-If any line reports `NOT READY`, read its message and consult the
-troubleshooting section below. The command exits non-zero when a check fails,
-and accepts `--json` if you want the result in a script.
+What each question does:
 
-## 9. Prepare the ShapeMapper package
+- **Lab folder.** The lab's shared folder in Dropbox, with `lab.toml`. It
+  brings the Quest allocation, analysis defaults, QC thresholds and the
+  registry of constructs, buffers and probes. Leave it empty to skip (a lab is
+  optional; see step 4).
+- **SSH alias.** nerd connects to Quest with your Mac's own `ssh`, through a
+  `Host` alias in `~/.ssh/config`. If you already have one that reaches
+  `login.quest.northwestern.edu`, nerd lists it. Otherwise it shows the block
+  above and adds it only when you say yes. The `ControlMaster` lines let one
+  login (with your password and Duo) cover every nerd connection for 15
+  minutes. Never put your password in `~/.ssh/config` or in a nerd file.
+- **Connection test.** nerd runs `ssh -o BatchMode=yes quest true`, which
+  fails rather than asks for a password. When it fails, open another Terminal
+  window, run `ssh quest`, log in, and answer yes to "Try the connection
+  again?". You can also skip and run `nerd executor test quest` later.
+- **Allocation and resources.** The lab's account and partition, and the
+  CPUs, memory and time limit each job asks Slurm for. The starting values
+  are fine for a first run.
+- **Singularity module.** Singularity is how Quest runs the packaged
+  ShapeMapper. nerd lists the modules Quest has and offers the newest.
+  Choosing a different module than the lab's changes the shared `lab.toml`,
+  so nerd asks before writing it (the default is no).
+- **Scratch folders.** One folder for task work and one for the ShapeMapper
+  image, under `/scratch/abc123`. Quest's `/scratch` is not backed up and
+  removes files after 30 days without use; nerd copies the results back to
+  your Mac.
 
-ShapeMapper is distributed as a prebuilt package called a container. NERD
-downloads it once to Quest and reuses it for later analyses.
+Your answers go to your user config (`~/.config/nerd/config.toml`): your
+name, NetID, lab, SSH alias and folders. Nothing in it is a password. Run
+`nerd setup` again at any time: it shows your saved answers and asks whether
+to go through Quest again.
 
-The current test package is private. Ask the NERD maintainer whether it has
-become public. If it is public, skip directly to `image prepare shapemapper` below.
+Without a terminal (in a script), `nerd setup` asks nothing; give the answers
+as flags:
 
-If it is still private, the maintainer must first give your GitHub account read
-access. Create a GitHub personal access token with only the `read:packages`
-permission, then log in interactively on Quest:
+```bash
+nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-lab
+nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
+```
+
+## 4. Join the lab
+
+If you skipped the lab folder in `nerd setup`, join it now:
+
+```bash
+nerd lab join ~/Dropbox/LucksLab/nerd-lab
+```
+
+If the lab defines the Quest executor and you have not answered the Quest
+questions yet, run `nerd executor add quest`: it asks only for your own
+part (SSH alias, connection test, folders) and never changes the lab.
+
+A lab is optional: the probes `dms` and `etoh` are built in. Without a lab,
+the Quest settings go into each project (step 5). A lab maintainer creates the
+lab once with `nerd lab init PATH --name "Lucks Lab"` (see [lab](../cli/lab.md)).
+
+## 5. Create a project
+
+Make one project per experiment, outside the nerd source folder. Lucks Lab
+members name it after the experiment identifier:
+
+```bash
+nerd project new ~/nerd-work/EKC.07.00.000
+cd ~/nerd-work/EKC.07.00.000
+```
+
+This creates `.nerd/project.toml` (with you as the owner), the inputs store
+`.nerd/inputs.sqlite` and an `outputs/` folder. Run later commands from inside
+the project folder so nerd finds it. For a folder that already has files, add
+`--existing`.
+
+Send this project's jobs to Quest by default, then check that Quest is ready:
+
+```bash
+nerd executor add quest --default
+nerd executor test quest
+```
+
+When the lab defines `quest`, `executor add quest --default` only records the
+project's default executor (it asks whether to go through your Quest settings
+again; answer no). Without a lab it asks the Quest questions, and the shared
+part (preset, allocation, module) goes into `.nerd/project.toml`.
+
+`nerd executor test quest` checks the SSH connection, the Slurm commands, your
+scratch folders, Singularity and the ShapeMapper image, one line each. It
+exits 0 when everything is OK, 3 with warnings, and 1 when a check fails;
+each warning or failure has a hint. It creates nothing on Quest. Before step
+6, the image line is a warning:
+
+```text
+containers:
+  OK    runtime: singularity-ce version 4.3.1
+  WARN  image: the ShapeMapper image is not prepared yet
+```
+
+## 6. Prepare the ShapeMapper image (once)
+
+ShapeMapper comes as a prebuilt package (a container image). nerd downloads
+it once to your container folder on Quest and reuses it.
+
+The current test package is private. Ask the nerd maintainer whether it has
+become public. If it is still private, the maintainer gives your GitHub
+account read access; then create a GitHub personal access token with only the
+`read:packages` permission and log in on Quest:
 
 ```bash
 ssh quest
-module load singularityce/4.3.1-gcc-8.5.0
+module load singularityce/4.3.1-gcc-8.5.0   # the module you chose in setup
 singularity registry login --username <github-username> docker://ghcr.io
 exit
 ```
 
-Paste the token only when Singularity asks for a password or token. Never put
-the token in the NERD configuration, a script, or GitHub.
+Paste the token only when Singularity asks for it. Never put the token in a
+nerd file, a script or GitHub.
 
-Now prepare ShapeMapper:
+`nerd image prepare` reads a mut_count configuration. A minimal one is
+enough; save it as `configs/image.yaml`:
 
-```bash
-nerd image prepare shapemapper configs/mut_count_quest.yaml --profile quest
+```yaml
+run:
+  label: image
+mut_count:
+  plugin: shapemapper
+  reaction_groups: ["any"]
+  tool:
+    execution: container
 ```
 
-NERD downloads the exact tested image, checks it, and runs
-`shapemapper --version`. The command prints the location and checksum of the
-prepared file. Running it a second time should reuse the existing copy instead
-of downloading it again.
-
-## 10. Submit the analysis
-
-Run:
+Then:
 
 ```bash
-nerd run mut_count configs/mut_count_quest.yaml --detach --profile quest
+nerd image prepare shapemapper configs/image.yaml --profile quest
 ```
 
-NERD prepares the inputs, copies the necessary files to Quest, submits the job,
-and returns without waiting for the analysis to finish.
+nerd downloads the exact tested image, checks it, and runs
+`shapemapper --version`. A second run reuses the copy. `nerd executor test
+quest` now reports the image as prepared.
 
-NERD prints the task and where it went. The two identifiers to note are:
+## 7. Import your samples
 
-- the task ID, a string that starts with `tsk_` (for example
-  `tsk_01a248c49aac742c8ec53b31e2017baf`): NERD's name for the analysis;
+The project owner imports the samples once:
+
+```bash
+nerd create samples ~/data/EKC.07.00.000/fastq
+```
+
+`nerd create samples` reads the FASTQ names (or a sample sheet), proposes the
+samples and reaction groups, checks them against the lab registry, and creates
+everything at once. See the [sample organization guide](sample-organization.md)
+and [create](../cli/create.md). The samples go into `.nerd/inputs.sqlite`.
+Labmates who open the project can run analyses but not change its inputs.
+
+Your FASTQ files stay on the Mac; nerd copies them to Quest when it submits a
+job.
+
+## 8. Count mutations on Quest
+
+First look at what would run, then submit it:
+
+```bash
+nerd run mut_count --missing --dry-run
+nerd run mut_count --missing --detach
+```
+
+`--missing` selects every sample that has no mut_count result yet; `--detach`
+submits the work to the project's default executor (Quest) and returns
+without waiting. nerd copies the inputs to Quest, submits the Slurm job and
+prints the task:
+
+- the task ID, starting with `tsk_` (for example
+  `tsk_01a248c49aac742c8ec53b31e2017baf`): nerd's name for the job;
 - the scheduler ID: Quest's Slurm job ID.
 
-The other lines give the task's state, attempt and executor.
+You may close Terminal; the job keeps running on Quest. `nerd task list` shows
+your tasks again later.
 
-Write down the task ID; `nerd task list` shows it again later. Adding `--json` prints the same information as a single
-JSON document, which is easier to capture in a script.
+ShapeMapper's options come from the step defaults in the lab and the project.
+See them, with where each value comes from:
 
-You may close Terminal after submission; the Quest job will continue.
+```bash
+nerd defaults show mut_count
+```
 
-## 11. Check progress and logs
+Change one for this project (each key is checked; a typo gets a
+did-you-mean):
 
-Use the task ID printed during submission:
+```bash
+nerd defaults set mut_count params.dms_mode=true params.n_proc=8
+nerd defaults edit mut_count        # the same, as a form
+```
+
+`params.n_proc` should match the CPUs per job from setup. Make sure
+`tool.execution` is `container`, so Quest runs the prepared image.
+
+## 9. Check progress and logs
 
 ```bash
 nerd task show <task-id>
 nerd task logs <task-id> --tail 200
-```
-
-`<task-id>` is the full `tsk_...` ID. Run these from inside the experiment
-folder, so NERD finds the project.
-
-Common states are:
-
-- `submitted` or `queued`: Quest is waiting to start the job.
-- `running`: ShapeMapper is running.
-- `awaiting_collection`: Quest finished and the results are ready to collect.
-- `failed`: the job stopped with an error.
-
-List all NERD tasks with:
-
-```bash
 nerd task list
 ```
 
-## 12. Collect the results
+Common states:
 
-When the state is `awaiting_collection`, run:
+- `submitted` or `queued`: Quest is waiting to start the job;
+- `running`: ShapeMapper is running;
+- `awaiting_collection`: Quest finished and the results are ready to collect;
+- `failed`: the job stopped with an error.
+
+## 10. Collect the results
+
+When the state is `awaiting_collection`:
 
 ```bash
 nerd task collect <task-id>
 ```
 
-NERD copies the outputs from Quest, checks that the expected ShapeMapper files
-are present, and records one mut_count result per sample in your results file,
-`.nerd/results/abc123.sqlite`.
+nerd copies the outputs from Quest, checks that the expected ShapeMapper
+files are there, and records one mut_count result per sample in your results
+file, `.nerd/results/abc123.sqlite`. The task becomes `completed` only after
+these checks pass; if an expected result is missing, the attempt becomes
+`validation_failed` instead.
 
-The task becomes `completed` only after these checks pass. If Quest finished
-but an expected result is missing, the attempt becomes `validation_failed`
-instead of incorrectly claiming success.
+`nerd status` shows what has been counted. Each run directory under
+`outputs/` holds the ShapeMapper files, `command.log` (messages from the
+remote job), `qc.json` and `report.html` (QC checks and read-depth plots) and
+`.nerd-container-provenance.json` (the exact image and Singularity version).
 
-See what was counted with `nerd status`.
+## 11. Fit the timecourses
 
-Important records include:
+The timecourse fits are quick and run on your Mac:
 
-- ShapeMapper output files under the run directory in `outputs/my_experiment/mut_count/`.
-- `command.log`, which records messages from the remote job.
-- `qc.json` and `report.html`, the run's QC checks and read-depth plots.
-- `.nerd-container-provenance.json`, which records the exact ShapeMapper
-  package and Singularity version used.
-- `.nerd/inputs.sqlite` and `.nerd/results/abc123.sqlite`, which store the
-  experiment, the results and the analysis history.
+```bash
+nerd run timecourse --dry-run
+nerd run timecourse
+```
 
-## 13. Cancel or retry a job
+Each reaction group gets one timecourse result, linked to the mut_count
+results it used. `nerd defaults show timecourse` lists the fit options.
 
-Cancel the current attempt:
+## 12. Cancel or retry a job
 
 ```bash
 nerd task cancel <task-id>
-```
-
-Retry a failed, cancelled, or validation-failed task:
-
-```bash
 nerd task retry <task-id>
 ```
 
-NERD keeps the earlier attempt and its logs so it is still possible to see what
-happened.
+`retry` works on failed, cancelled and validation-failed tasks. nerd keeps the
+earlier attempt and its logs.
+
+## Setting up Quest by hand
+
+`nerd setup` does all of this for you; this section explains what it writes,
+for when you prefer to do it yourself.
+
+### The SSH alias
+
+The block in `~/.ssh/config` (the folder `~/.ssh` should be `chmod 700` and
+the file `chmod 600`):
+
+```sshconfig
+Host quest
+    HostName login.quest.northwestern.edu
+    User abc123
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+    ControlMaster auto
+    ControlPath ~/.ssh/nerd-%C
+    ControlPersist 15m
+```
+
+`quest` here is a local name. nerd's executor field `host` names it:
+
+```text
+nerd executor host: quest
+        -> ~/.ssh/config: Host quest
+        -> abc123@login.quest.northwestern.edu
+```
+
+Any name works (for example `quest-nerd`, when you already use `quest` for
+something else); tell nerd yours with `nerd executor add quest --ssh-host
+quest-nerd`. Your alias goes in your user config, so it applies in every
+project, including labmates' projects, without changing them. On one
+computer, `NERD_SSH_HOST_QUEST=quest-login` overrides it for the executor
+named `quest`.
+
+Test an alias the way nerd uses it:
+
+```bash
+ssh -o BatchMode=yes -o RemoteCommand=none -T quest hostname
+```
+
+It should print the name of a Quest login node. nerd turns off configured
+remote commands and terminal allocation for its own SSH and rsync calls, and
+never prompts for a password, so log in once first (or load a key into
+`ssh-agent`). nerd rejects passwords and key paths in its files: SSH logins
+stay in `~/.ssh/config`.
+
+### The executor
+
+The `quest` preset holds what is true for everyone on Quest (an `ssh_slurm`
+executor, the alias `quest`, Singularity, `/scratch/{user}/...` folders, where
+`{user}` becomes each person's NetID). The lab's `lab.toml` adds the
+allocation:
+
+```toml
+[executors.quest]
+preset = "quest"
+account = "b1044"
+partition = "buyin"
+```
+
+`nerd executor show quest` lists every field with where it comes from, and
+`nerd config where executors.quest.account` explains one. To set fields
+yourself:
+
+```bash
+nerd executor add quest --ssh-host quest-nerd --no-input           # your alias
+nerd executor add quest --module singularity/3.8.1 --scope project --no-input
+ssh quest 'mkdir -p /scratch/$USER/nerd-runs /scratch/$USER/nerd-container-cache'
+```
+
+Find the available Singularity modules with `ssh quest module spider
+singularity`.
 
 ## Reading NERD output
 
 ### Completion summaries
 
-Commands that run a workflow on your Mac — `nerd run create`, and any `nerd run`
-without `--detach` — end with a short completion summary instead of stopping
+Commands that run a workflow on your Mac (importing samples, and any `nerd run`
+without `--detach`) end with a short completion summary instead of stopping
 after the last progress line:
 
 ```text
@@ -651,7 +579,7 @@ the `collect`, `cancel`, and `retry` commands, as well as `nerd plugin doctor`
 and `nerd image inspect` / `nerd image prepare`:
 
 ```bash
-nerd run mut_count configs/mut_count_quest.yaml --detach --profile quest --json
+nerd run mut_count --missing --detach --json
 nerd task show <task-id> --json
 nerd task list --json
 ```
@@ -693,68 +621,69 @@ Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG
 
 ## Troubleshooting
 
-### `ssh quest` does not connect
+### nerd cannot connect to Quest
 
-First retry the complete address:
-
-```bash
-ssh <netid>@login.quest.northwestern.edu
-```
-
-Check that the NetID is lowercase and that the `Host quest` block was saved in
-`~/.ssh/config`. For account or password problems, contact Northwestern Quest
-support at `quest-help@northwestern.edu`.
-
-### NERD asks for the Quest password repeatedly
-
-Confirm that the `ControlMaster`, `ControlPath`, and `ControlPersist` lines are
-present in `~/.ssh/config`. A new password prompt after the 15-minute reuse
-period is expected.
-
-### Doctor cannot find Singularity
-
-Log into Quest and run:
+`nerd executor test quest` says `cannot connect`. nerd never types a
+password, so log in once yourself, in another Terminal window:
 
 ```bash
-module spider singularity
+ssh quest
 ```
 
-Copy the exact available module name into the `preamble` line of the YAML file.
+then run `nerd executor test quest` again. If `ssh quest` itself fails, try
+the full address, `ssh abc123@login.quest.northwestern.edu`, and check that
+the NetID is lowercase and the `Host quest` block is in `~/.ssh/config`.
+`nerd executor show quest` shows which alias nerd uses and where it was set.
+For account or password problems, contact Quest support at
+`quest-help@northwestern.edu`.
 
-### Quest rejects the job account or queue
+### nerd asks for the Quest password repeatedly
 
-Confirm that the YAML contains exactly:
+nerd itself never asks; your `ssh` does. Check that the `ControlMaster`,
+`ControlPath` and `ControlPersist` lines are in the `Host` block. A new login
+after the 15-minute reuse period is expected.
 
-```yaml
-account: b1044
-partition: buyin
+### Singularity is not found
+
+`nerd executor test quest` fails on `runtime`. Run `nerd executor add quest`
+again: it lists the modules Quest has now. Or set one yourself, for this
+project:
+
+```bash
+nerd executor add quest --module singularityce/4.3.1-gcc-8.5.0 --scope project --no-input
 ```
 
-If those values are present, ask a lab member to confirm that your Quest user
-has access to the Lucks Lab allocation.
+### Quest rejects the job account or partition
+
+```bash
+nerd config where executors.quest.account
+nerd config where executors.quest.partition
+```
+
+show the values and where they come from. If they read `b1044` and `buyin`,
+ask a lab member to confirm that your Quest user has access to the Lucks Lab
+allocation. To use an allocation of your own, `nerd executor add quest
+--account bXXXX --no-input` (it goes in your user config).
 
 ### Image preparation says `unauthorized` or `denied`
 
-The current package may still be private. Confirm that:
-
-- The maintainer gave your GitHub account read access.
-- Your token has the `read:packages` permission.
-- You ran `singularity registry login` on Quest, not on your Mac.
+The package may still be private. Confirm that the maintainer gave your
+GitHub account read access, that your token has the `read:packages`
+permission, and that you ran `singularity registry login` on Quest, not on
+your Mac.
 
 ### The job finishes but collection fails
-
-Run:
 
 ```bash
 nerd task logs <task-id> --tail 200
 ```
 
-Look near the end for a missing FASTQ, memory error, ShapeMapper error, or
-missing output. Send the task ID, Slurm job ID, and log to a lab member when
-asking for help.
+Look near the end for a missing FASTQ, a memory error, a ShapeMapper error or
+a missing output. Send the task ID, the Slurm job ID and the log to a lab
+member when asking for help.
 
 ### A file disappeared from Quest scratch
 
 Scratch files are temporary and normally expire after 30 days without use.
 Your collected results on the Mac (the `outputs/` folder) and the project's
-`.nerd/` store files are the important copies to preserve.
+`.nerd/` store files are the copies to keep.

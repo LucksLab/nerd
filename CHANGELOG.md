@@ -196,7 +196,47 @@ nerd now reads settings from three levels. See
 - `project.toml` accepts `[project] owner` and `project_uuid`, and a
   `[defaults.<workflow>]` table.
 - `nerd.ids` has a `project` kind (`prj_` + UUIDv7).
-- Every settings command is non-interactive and takes `--json`.
+- Every settings command takes flags and `--json`, and works without a
+  terminal.
+- **Setup questions.** In a terminal, `nerd setup` without `--name` or
+  `--netid` asks for your name, NetID and lab folder (previewing what the
+  lab brings, or offering `lab init`). Then it asks "Do you run jobs on
+  Quest?" and ends with a plain doctor summary and one next step. The Quest
+  questions, shared with `nerd executor add`:
+  - finds an SSH alias in `~/.ssh/config`, or appends a `Host quest` block
+    with ControlMaster after a yes; never a password;
+  - tests the connection with `ssh -o BatchMode=yes ALIAS true`, with a
+    log-in-once retry hint;
+  - asks for the allocation and resources, and offers the newest
+    Singularity module from `module -t avail`;
+  - creates the `/scratch/<netid>` folders with `mkdir -p` after a yes.
+  See [setup](docs/cli/setup.md#the-quest-questions) and the rewritten
+  [Quest guide](docs/guides/quest-new-user.md).
+- nerd asks questions only when standard input and output are terminals and
+  neither `--no-input` nor `NERD_NO_INPUT` is set (`--json` never asks).
+  Otherwise a missing answer exits 2 naming its flag. Every change to the
+  shared `lab.toml` needs a yes in a terminal or `--yes`.
+- `nerd executor add NAME` adds an executor, or your own settings for one
+  the project or lab defines. Shared fields go to the project or the lab
+  (`--scope`), personal ones to your user config. Without a terminal it
+  writes only what the flags say:
+  `nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input`.
+- `nerd executor list`, `nerd executor test NAME [--offline]` and
+  `nerd executor remove NAME [--scope project|lab|user]`.
+  - `test` checks SSH, Slurm, the remote folders, the container runtime and
+    the ShapeMapper image, and creates nothing.
+  - `remove` puts the project's default executor back to `local` when it
+    goes.
+- `nerd defaults show [STEP]`, `nerd defaults set STEP KEY=VALUE...
+  [--unset KEY] [--scope project|lab]` and `nerd defaults edit STEP`.
+  - `show` lists each option with its value, source and meaning.
+  - `set` checks dotted keys against the step spec, with did-you-mean.
+  - `edit` is a form built from the spec, in a terminal.
+  - Writes keep the file's comments outside the changed table.
+- `nerd.prompts`: `interactive()` and thin questionary wrappers (`text`,
+  `integer`, `number`, `confirm`, `select`, `checkbox`, `path`,
+  `edit_form`). Tests drive them with a prompt_toolkit pipe input. New
+  dependency: `questionary>=2.0`.
 
 ### Changed
 
@@ -222,6 +262,13 @@ nerd now reads settings from three levels. See
   to the executor as options.
 - The test suite never reads or writes the real home directory: `conftest.py`
   points `HOME` and `NERD_CONFIG` at temporary folders and stubs `ssh -G`.
+- `nerd setup`: `--name` and `--netid` are no longer required. In a terminal
+  it asks for them. Without a terminal it uses the saved values, and exits 2
+  naming the flag when there are none.
+- `[defaults.<workflow>]` in `lab.toml` and `project.toml` is checked against
+  the engine's options even when it names no engine (the workflow's default
+  engine is assumed), so an unknown `params` key is now an error when the
+  project loads.
 
 ## 0.2.0 (2026-11-15)
 
