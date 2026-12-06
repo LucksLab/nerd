@@ -62,6 +62,7 @@ def test_a_cache_hit_runs_nothing_and_force_makes_a_new_version(tmp_path):
     root, config = nmr_project(tmp_path, temperatures=(25,))
     first = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc")
     assert first.status == "completed"
+    assert first.summary.started_at.endswith("Z") and first.summary.ended_at.endswith("Z")  # UTC
 
     cached = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc")
 
@@ -77,8 +78,14 @@ def test_a_cache_hit_runs_nothing_and_force_makes_a_new_version(tmp_path):
     assert "Nothing ran" in hint.message and "`force: true` in the nmr_kinetic_fit block" in hint.message
     assert cached.summary.source_task_id == first.task_id
 
-    forced = service.run_task("nmr_kinetic_fit", write_config(root, "force.yaml", nmr_fit_config(force=True)),
-                              project=root, person="ekc")
+    # A dry run shows the cache hit, unless force is set.
+    (unit,) = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc", dry_run=True).plan["units"]
+    assert unit["existing_result"] is not None
+    force_config = write_config(root, "force.yaml", nmr_fit_config(force=True))
+    planned = service.run_task("nmr_kinetic_fit", force_config, project=root, person="ekc", dry_run=True).plan
+    assert planned["force"] is True and planned["units"][0]["existing_result"] is None
+
+    forced = service.run_task("nmr_kinetic_fit", force_config, project=root, person="ekc")
 
     assert forced.status == "completed"
     assert forced.summary.counts["attempted"] == 1

@@ -1,6 +1,5 @@
 run:
   label: 02_nmr_kinetics
-  backend: local
 
 # Select species or substrates with matching experimental conditions (buffer, temp, etc.).
 nmr_kinetic_fit:

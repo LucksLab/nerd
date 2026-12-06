@@ -1,6 +1,5 @@
 run:
   label: 02_nmr_kinetics
-  backend: local
 
 nmr_kinetic_fit:
   fit_type: degradation

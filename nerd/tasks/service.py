@@ -174,13 +174,21 @@ def _note_claims_in_progress(task: StepTask, cached: Sequence[Outcome]) -> None:
 # ---------------------------------------------------------------------------
 
 def plan_task(task: StepTask, units: Sequence[Unit], profile: Optional[ExecutorProfile] = None) -> Dict[str, Any]:
-    """What a task would do: its units (with any identical existing result), skips and commands."""
+    """What a task would do: its units (with any identical existing result), skips and commands.
+
+    With ``force``, an identical result is no cache hit: every unit would run.
+    """
+    force = bool(getattr(task.options, "force", False))
+
+    def existing(unit: Unit) -> Any:
+        return None if force else unit.existing
+
     plan: Dict[str, Any] = {
         "workflow": task.workflow, "label": task.label, "person": task.session.person,
-        "results_file": str(task.session.results_store),
+        "results_file": str(task.session.results_store), "force": force,
         "units": [{"subject_kind": u.subject_kind, "subject_id": u.subject_id, "label": u.label,
-                   "existing_result": u.existing.id if u.existing is not None else None,
-                   "existing_status": u.existing.status if u.existing is not None else None,
+                   "existing_result": existing(u).id if existing(u) is not None else None,
+                   "existing_status": existing(u).status if existing(u) is not None else None,
                    "detail": task.describe(u), "notes": list(u.notes)} for u in units],
         "skipped": [{"label": s.label, "reason": s.reason} for s in task.skipped],
         "notes": list(task.notes),

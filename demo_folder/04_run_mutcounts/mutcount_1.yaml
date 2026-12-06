@@ -1,6 +1,5 @@
 run:
   label: 04_run_mutcounts
-  backend: local
   threads: 8
   mem_gb: 16
   time: "01:21:00"

@@ -8,11 +8,13 @@ store (``.nerd/inputs.sqlite``) and each person's results file
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import enum
 import json
+import os
 from pathlib import Path
 import socket
+import sys
 import time
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -174,14 +176,19 @@ def _set_json_logging(ctx: typer.Context) -> None:
                  json_mode=True)
 
 
+def _utc_text(moment: datetime) -> str:
+    """A UTC time as the stores write it: 2026-12-05T10:00:00.123Z."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (moment.microsecond // 1000)
+
+
 def _failure_summary(workflow: str, exc: BaseException, *, started: float,
                      store_path: Optional[str] = None) -> TaskSummary:
     duration = round(time.monotonic() - started, 6)
-    ended_at = datetime.now()
+    ended_at = datetime.now(timezone.utc)
     return TaskSummary(
         status="failed", workflow=workflow,
-        started_at=(ended_at - timedelta(seconds=duration)).isoformat(),
-        ended_at=ended_at.isoformat(), duration_seconds=duration,
+        started_at=_utc_text(ended_at - timedelta(seconds=duration)),
+        ended_at=_utc_text(ended_at), duration_seconds=duration,
         counts={"attempted": 1, "succeeded": 0, "failed": 1, "skipped": 0},
         failures=[TaskIssue("execution_failed", str(exc))],
         store_path=store_path,
@@ -1392,9 +1399,14 @@ def database_migrate(ctx: typer.Context):
 
 
 def _export(ctx: typer.Context, name: str, output: Optional[Path], project: Optional[Path],
-            owner: Optional[str], **options: Any) -> None:
+            owner: Optional[str], *, names: str, **options: Any) -> None:
+    """Write export ``name``; ``names`` says what the positional arguments name, for the usage error."""
     from nerd.read import Selection, export_csv
 
+    chosen = sum(1 for key, value in options.items() if key != "task_id" and value)
+    if chosen + (options.get("task_id") is not None) != 1:
+        typer.echo("Error: Choose exactly one of %s, --all or --task-id." % names, err=True)
+        raise typer.Exit(code=2)
     root, conn = _open_reader(ctx, project, "Export")
     try:
         if owner:
@@ -1402,10 +1414,25 @@ def _export(ctx: typer.Context, name: str, output: Optional[Path], project: Opti
         written, count = export_csv(conn, name, output, **options)
         if written is not None:
             typer.echo("Exported %d rows to %s" % (count, written))
+        else:
+            sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader of standard output (such as `head`) stopped early: not an error.
+        _silence_stdout()
     except Exception as exc:
         _fail(ctx, "Export failed", exc)
     finally:
         conn.close()
+
+
+def _silence_stdout() -> None:
+    """Point standard output at /dev/null, so the interpreter's final flush cannot fail again."""
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+    except (OSError, ValueError, AttributeError):  # pragma: no cover - stdout is not a real file
+        pass
 
 
 _OUTPUT = typer.Option(None, "--output", "-o", help="CSV path; writes CSV to standard output when omitted.")
@@ -1425,8 +1452,8 @@ def export_mut_count(
     project: Optional[Path] = _PROJECT,
 ) -> None:
     """Export per-site mutation rates and read depths."""
-    _export(ctx, "mut_count", output, project, owner, samples=samples or None, groups=group or None,
-            all_samples=all_samples, task_id=task_id)
+    _export(ctx, "mut_count", output, project, owner, names="sample names, --group",
+            samples=samples or None, groups=group or None, all_samples=all_samples, task_id=task_id)
 
 
 @export_app.command("timecourse")
@@ -1440,8 +1467,8 @@ def export_timecourse(
     project: Optional[Path] = _PROJECT,
 ) -> None:
     """Export each site's best timecourse fit."""
-    _export(ctx, "timecourse", output, project, owner, groups=groups or None, all_groups=all_groups,
-            task_id=task_id)
+    _export(ctx, "timecourse", output, project, owner, names="reaction group labels",
+            groups=groups or None, all_groups=all_groups, task_id=task_id)
 
 
 @export_app.command("tempgrad")
@@ -1455,8 +1482,8 @@ def export_tempgrad(
     project: Optional[Path] = _PROJECT,
 ) -> None:
     """Export Arrhenius and two-state melt fits."""
-    _export(ctx, "tempgrad", output, project, owner, series=series or None, all_series=all_series,
-            task_id=task_id)
+    _export(ctx, "tempgrad", output, project, owner, names="series keys",
+            series=series or None, all_series=all_series, task_id=task_id)
 
 
 @export_app.command("nmr_kinetic_fit")
@@ -1470,8 +1497,8 @@ def export_nmr(
     project: Optional[Path] = _PROJECT,
 ) -> None:
     """Export NMR kinetic fits (kdeg or kadd per reaction)."""
-    _export(ctx, "nmr_kinetic_fit", output, project, owner, reactions=reactions or None,
-            all_reactions=all_reactions, task_id=task_id)
+    _export(ctx, "nmr_kinetic_fit", output, project, owner, names="NMR reaction IDs",
+            reactions=reactions or None, all_reactions=all_reactions, task_id=task_id)
 
 
 @export_app.command("probe_timecourse", hidden=True,
@@ -1502,12 +1529,12 @@ def demo(
         if hint:
             typer.echo("hint: %s" % hint, err=True)
         raise typer.Exit(code=1)
-    typer.echo("Copied the demo project to %s (owner: you)" % destination)
+    typer.echo("Copied the demo project to %s; you own its inputs store." % destination)
     typer.echo("Run the steps from inside it, in order (see the README quick start):")
     typer.echo("  cd %s" % destination)
     for step in STEPS:
         typer.echo("  %s" % step)
-    typer.echo("mut_count needs ShapeMapper on PATH; step 06 needs its real output.")
+    typer.echo("mut_count needs ShapeMapper on PATH; the timecourse and its tempgrad fit use its counts.")
 
 
 @app.command("init")

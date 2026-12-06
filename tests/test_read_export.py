@@ -157,3 +157,30 @@ def test_export_cli_writes_csv_to_a_file_or_stdout(fitted, cli_runner, tmp_path)
     lines = stdout.output.splitlines()
     assert lines[0] == ",".join(ex.MUT_COUNT_COLUMNS) and len(lines) == 1 + 12
     assert lines[1].startswith("time-30,1,A,modrate,")
+
+
+@pytest.mark.parametrize("argv, names", [
+    (["timecourse"], "reaction group labels"),
+    (["timecourse", "70_3", "--all"], "reaction group labels"),
+    (["mut_count", "time-30", "--group", "g"], "sample names, --group"),
+])
+def test_export_cli_needs_exactly_one_selector(fitted, cli_runner, argv, names):
+    from nerd.cli import app
+
+    result = cli_runner.invoke(app, ["--project", str(fitted["root"]), "export", *argv])
+    assert result.exit_code == 2
+    assert "Choose exactly one of %s, --all or --task-id." % names in result.stderr
+
+
+def test_export_to_a_closed_pipe_is_quiet(fitted, cli_runner, monkeypatch):
+    """`nerd export ... | head` stops reading early: no "Export failed", no traceback."""
+    import nerd.read
+    from nerd.cli import app
+
+    def closed(*args, **kwargs):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    monkeypatch.setattr(nerd.read, "export_csv", closed)
+    result = cli_runner.invoke(app, ["--project", str(fitted["root"]), "export", "mut_count", "--all"])
+    assert result.exit_code == 0, result.output
+    assert "Export failed" not in result.output and result.exception is None

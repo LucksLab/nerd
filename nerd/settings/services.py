@@ -267,10 +267,12 @@ def project_summary(project: Any) -> Dict[str, Any]:
 
 
 def project_open(path: Path, *, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """Check a project loads, list it first in recent projects, and summarize it."""
+    """Check a project loads (and is not a 0.2 project), list it first in recent projects, and summarize it."""
     from nerd.project import load_project
+    from nerd.store.connect import refuse_legacy_project
 
     project = load_project(Path(path))
+    refuse_legacy_project(project.root, getattr(project, "database", None))
     remember_project(project.root, name=project.name, project_uuid=project.project_uuid,
                      environ=environ)
     return dict({"schema_version": "1.0", "status": "opened"}, **project_summary(project))

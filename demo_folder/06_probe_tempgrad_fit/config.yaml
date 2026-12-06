@@ -1,6 +1,5 @@
 run:
   label: 06_probe_tempgrad_fit
-  backend: local
 
 # Arrhenius fit on the probe timecourse kinetics of 05_probe_tc_kinetics
 # (melted temperatures only). Each set of conditions (construct, buffer,

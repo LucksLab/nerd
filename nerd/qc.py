@@ -21,7 +21,6 @@ check). A ``warn`` result makes the run ``completed_with_warnings``; a
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 import json
 import math
 from pathlib import Path
@@ -30,6 +29,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from nerd.errors import QCError
 from nerd.specs.base import suggest as _suggest
 from nerd.reporting.summary import QCCheck, _json_value
+from nerd.store.schema import utc_now
 
 QC_SCHEMA_VERSION = "1.0"
 QC_FILE = "qc.json"
@@ -316,7 +316,7 @@ def write_run_files(summary: Any, run_dir: Path, *,
         "task_id": summary.task_id,
         "label": summary.label,
         "status": summary.status,
-        "generated_at": datetime.now().isoformat(),
+        "generated_at": utc_now(),
         "thresholds": dict(thresholds),
         "checks": [check.to_dict() for check in summary.checks],
         "counts": dict(summary.counts),

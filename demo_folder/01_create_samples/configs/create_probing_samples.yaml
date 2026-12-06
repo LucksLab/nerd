@@ -1,5 +1,4 @@
 run:
   label: 01_create_samples
-  backend: local
 create:
   samples: to_import/filtered.csv

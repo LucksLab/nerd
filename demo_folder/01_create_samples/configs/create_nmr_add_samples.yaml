@@ -1,6 +1,5 @@
 run:
   label: 01_create_samples
-  backend: local
 
 nmr_create:
   reactions:

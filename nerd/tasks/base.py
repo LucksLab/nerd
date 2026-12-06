@@ -91,7 +91,7 @@ class TaskRun:
     run_dir: Path
     outcomes: List[Outcome] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
-    started_at: str = field(default_factory=lambda: datetime.now().isoformat())
+    started_at: str = field(default_factory=schema.utc_now)
 
     @property
     def force(self) -> bool:
@@ -383,7 +383,7 @@ def summarize(run: TaskRun, *, observations: Sequence[Mapping[str, Any]] = (),
     summary = TaskSummary(
         status=status, workflow=task.workflow, task_id=run.task_id, label=task.label,  # type: ignore[arg-type]
         plugin=task.tool(), engine=task.engine_name(), version=task.tool_version(),
-        started_at=run.started_at, ended_at=datetime.now().isoformat(),
+        started_at=run.started_at, ended_at=schema.utc_now(),
         duration_seconds=round(elapsed, 3) if math.isfinite(elapsed) else None,
         counts=dict(counts), metrics=run_metrics, warnings=warnings, failures=issues, checks=checks,
         artifacts=[ArtifactReference("output_directory", str(run.run_dir), exists=run.run_dir.exists())],

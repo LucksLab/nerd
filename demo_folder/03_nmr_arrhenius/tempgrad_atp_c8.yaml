@@ -1,6 +1,5 @@
 run:
   label: 03_nmr_arrhenius
-  backend: local
 
 tempgrad:
   mode: arrhenius

@@ -113,3 +113,5 @@ def test_a_failed_run_still_emits_one_json_summary(cli_runner, project, monkeypa
     payload = json.loads(failed.stdout)
     assert payload["status"] == "failed" and payload["workflow"] == "create"
     assert payload["failures"][0]["message"] == "invalid scientific configuration"
+    # Times are UTC, as the stores and `task list --json` write them.
+    assert payload["started_at"].endswith("Z") and payload["ended_at"].endswith("Z")

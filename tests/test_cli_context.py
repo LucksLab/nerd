@@ -89,7 +89,7 @@ def test_a_0_2_project_is_refused_with_the_fix(cli_runner, tmp_path, monkeypatch
     before = (root / ".nerd" / "nerd.sqlite").read_bytes()
     monkeypatch.chdir(root)
 
-    for argv in (["task", "list"], ["status"], ["db", "summary"], ["query", "SELECT 1"]):
+    for argv in (["task", "list"], ["status"], ["db", "summary"], ["query", "SELECT 1"], ["project", "open"]):
         result = cli_runner.invoke(app, argv)
         assert result.exit_code == 1, (argv, result.output)
         assert "is a nerd 0.2 database, which this nerd does not read or migrate" in result.output

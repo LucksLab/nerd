@@ -1,6 +1,5 @@
 run:
   label: 05_probe_tc_kinetics_profiled
-  backend: local
   threads: 4
   time: "00:30:00"
 
