@@ -46,7 +46,7 @@ def validate_defaults(table: Any, where: str, base_dir: Path) -> Dict[str, Dict[
                 hint=hint)
         if not isinstance(block, Mapping):
             raise SettingsError("%s.%s must be a table." % (where, workflow), hint=hint)
-        problems = [line for line in block_errors(workflow, dict(block))
+        problems = [line for line in block_errors(workflow, with_engine_default(workflow, block))
                     if not _INCOMPLETE.search(line)]
         if problems:
             raise SettingsError("%s: %s" % (where, problems[0]), hint=hint)
@@ -58,6 +58,27 @@ def validate_defaults(table: Any, where: str, base_dir: Path) -> Dict[str, Dict[
             raise SettingsError("%s: %s" % (where, exc)) from exc
         result[workflow] = normalized[workflow]
     return result
+
+
+def with_engine_default(workflow: str, block: Mapping[str, Any]) -> Dict[str, Any]:
+    """``block`` with the engine key's spec default filled in when it is absent.
+
+    Defaults rarely name the engine (``plugin = "shapemapper"``), but their
+    engine options (``params``) must still be checked against the engine a
+    run will use; without an engine, ``block_errors`` cannot check them.
+    Used for validation only: the stored defaults are not changed.
+    """
+    from nerd.specs import WORKFLOW_SPECS
+
+    block = dict(block)
+    spec = WORKFLOW_SPECS.get(workflow)
+    slot = spec.engine if spec is not None else None
+    if slot is None or slot.key in block:
+        return block
+    info = spec.options.model_fields.get(slot.key)
+    if info is not None and not info.is_required() and info.default not in (None, ""):
+        block[slot.key] = info.default
+    return block
 
 
 def merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> Dict[str, Any]:

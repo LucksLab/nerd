@@ -102,6 +102,55 @@ def lab_join(path: Path, *, environ: Optional[Mapping[str, str]] = None) -> Dict
     }
 
 
+def lab_preview(path: Path) -> Dict[str, Any]:
+    """What joining a lab folder brings, without joining it.
+
+    ``is_lab`` is False (with a ``message``) for a folder without lab.toml;
+    a lab.toml that is there but wrong is an error.
+    """
+    from nerd.settings.errors import SettingsFileUnavailable
+    from nerd.settings.lab import REGISTRY_TYPES
+
+    try:
+        lab = load_lab(path)
+    except SettingsFileUnavailable as exc:
+        return {"schema_version": "1.0", "is_lab": False, "path": str(Path(path).expanduser()),
+                "message": str(exc), "hint": exc.hint}
+    registry_counts = {kind: len(list((lab.registry_dir / folder).glob("*.yaml")))
+                       for kind, folder in REGISTRY_TYPES.items()}
+    executors = {name: {key: table[key] for key in ("preset", "type", "account", "partition")
+                        if key in table}
+                 for name, table in lab.executors.items()}
+    return {
+        "schema_version": "1.0", "is_lab": True, "name": lab.name, "path": str(lab.root),
+        "executors": executors, "defaults": sorted(lab.defaults),
+        "qc_checks": sum(len(checks) for checks in lab.qc.values()), "registry": registry_counts,
+    }
+
+
+def describe_lab_preview(preview: Mapping[str, Any]) -> str:
+    """One plain sentence: what joining the lab brings."""
+    parts = []
+    for name, table in (preview.get("executors") or {}).items():
+        details = ", ".join("%s %s" % (key, table[key]) for key in ("account", "partition")
+                            if key in table)
+        parts.append("the %s executor%s" % (name, " (%s)" % details if details else ""))
+    if preview.get("defaults"):
+        parts.append("defaults for %s" % ", ".join(preview["defaults"]))
+    if preview.get("qc_checks"):
+        parts.append("%d QC threshold%s" % (preview["qc_checks"], "" if preview["qc_checks"] == 1 else "s"))
+    from nerd.settings.lab import REGISTRY_TYPES
+
+    counts = preview.get("registry") or {}
+    # REGISTRY_TYPES maps each kind to its plural folder name (person -> people).
+    listed = ["%d %s" % (count, kind if count == 1 else REGISTRY_TYPES.get(kind, kind))
+              for kind, count in counts.items() if count]
+    if listed:
+        parts.append("a registry of %s" % ", ".join(listed))
+    brings = "; ".join(parts) if parts else "nothing yet (an empty lab)"
+    return "%s: %s." % (preview.get("name"), brings)
+
+
 def current_lab(lab: Optional[Path] = None, *,
                 environ: Optional[Mapping[str, str]] = None) -> LabConfig:
     """The lab from ``--lab``, else the user config; an error when there is none.

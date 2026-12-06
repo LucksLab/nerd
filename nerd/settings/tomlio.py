@@ -151,6 +151,195 @@ def write_toml(path: Path, data: Mapping[str, Any], *, header: Optional[str] = N
     return atomic_write_text(path, text)
 
 
+def replace_table(path: Path, keys: List[str], value: Optional[Mapping[str, Any]], *,
+                  header: Optional[str] = None, footer: Optional[str] = None) -> bool:
+    """Replace the table at ``keys`` in a TOML file, keeping the rest of its text.
+
+    ``value`` None (or empty) removes the table. Everything outside the
+    table, comments included, is kept: the table's ``[a.b]`` section and its
+    sub-sections are cut out and the new text goes where the first one was
+    (else after its sibling tables, else before the comment block that ends
+    the file). Comments inside the replaced sections go with them.
+
+    The result is checked by parsing it back; when the line edit cannot be
+    trusted (the table is written inline or with dotted keys, say) the whole
+    file is rewritten from its data with ``header`` and ``footer``, losing
+    its comments. Returns True when the file's comments were kept. Writes
+    are atomic. A missing file is created.
+    """
+    from copy import deepcopy
+
+    path = Path(path)
+    keys = [str(key) for key in keys]
+    original = path.read_text(encoding="utf-8") if path.exists() else ""
+    try:
+        data = tomllib.loads(original) if original.strip() else {}
+    except tomllib.TOMLDecodeError as exc:
+        raise SettingsError("Malformed TOML in %s: %s" % (path, exc),
+                            hint="Fix the file by hand; nerd will not overwrite it.") from exc
+    expected = deepcopy(data)
+    _set_table(expected, keys, dict(value) if value else None)
+    expected = _without_none(expected)
+    if not value:
+        # Removing [a.b] leaves no empty [a] behind (a bare `[a]` header line may stay).
+        _prune_empty(expected, keys[:-1])
+    block = dumps(_nest(keys, _without_none(dict(value)))) if value else ""
+    spliced = _splice(original, keys, block)
+    if spliced is not None:
+        try:
+            parsed = tomllib.loads(spliced)
+        except tomllib.TOMLDecodeError:
+            parsed = None
+        if parsed is not None and not value:
+            _prune_empty(parsed, keys[:-1])
+        if parsed == expected:
+            atomic_write_text(path, spliced)
+            return True
+    write_toml(path, expected, header=header, footer=footer)
+    return not _has_comments(original)
+
+
+def _nest(keys: List[str], value: Any) -> Dict[str, Any]:
+    nested: Any = value
+    for key in reversed(keys):
+        nested = {key: nested}
+    return nested
+
+
+def _set_table(data: Dict[str, Any], keys: List[str], value: Optional[Dict[str, Any]]) -> None:
+    here = data
+    for key in keys[:-1]:
+        child = here.get(key)
+        if not isinstance(child, dict):
+            if value is None:
+                return
+            child = here[key] = {}
+        here = child
+    if value is None:
+        here.pop(keys[-1], None)
+    else:
+        here[keys[-1]] = value
+
+
+def _prune_empty(data: Dict[str, Any], keys: List[str]) -> None:
+    """Drop the tables along ``keys`` that are empty, innermost first."""
+    for depth in range(len(keys), 0, -1):
+        here: Any = data
+        for key in keys[:depth - 1]:
+            here = here.get(key) if isinstance(here, dict) else None
+        if isinstance(here, dict) and here.get(keys[depth - 1]) == {}:
+            here.pop(keys[depth - 1])
+
+
+_HEADER_LINE = re.compile(r"^\s*(\[\[?)\s*([^\[\]]+?)\s*(\]\]?)\s*(#.*)?$")
+
+
+def _key_path(text: str) -> Optional[List[str]]:
+    """``a."b c".d`` -> ['a', 'b c', 'd'] (None when it is not a TOML key)."""
+    try:
+        parsed = tomllib.loads("%s = 0" % text)
+    except tomllib.TOMLDecodeError:
+        return None
+    found: List[str] = []
+    here: Any = parsed
+    while isinstance(here, dict) and len(here) == 1:
+        key = next(iter(here))
+        found.append(key)
+        here = here[key]
+    return found if here == 0 else None
+
+
+def _is_trivia(line: str) -> bool:
+    stripped = line.strip()
+    return not stripped or stripped.startswith("#")
+
+
+def _has_comments(text: str) -> bool:
+    return any(line.strip().startswith("#") for line in text.splitlines())
+
+
+def _headers(lines: List[str]) -> List[tuple]:
+    """``(line index, key path)`` of each table header, skipping multi-line strings."""
+    found = []
+    quote: Optional[str] = None
+    for index, line in enumerate(lines):
+        if quote is not None:
+            if line.count(quote) % 2 == 1:
+                quote = None
+            continue
+        opened = next((q for q in ('"""', "'''") if line.count(q) % 2 == 1), None)
+        if opened is not None:
+            quote = opened
+            continue
+        match = _HEADER_LINE.match(line)
+        if match and (match.group(1) == "[[") == (match.group(3) == "]]"):
+            key = _key_path(match.group(2))
+            if key is not None:
+                found.append((index, key))
+    return found
+
+
+def _sections(lines: List[str]) -> List[tuple]:
+    """``(start, end, key path)`` per header; ``end`` stops before trailing comments and blanks.
+
+    Trailing comments usually introduce the next section (or are the file's
+    footer), so they are not part of the section above them.
+    """
+    headers = _headers(lines)
+    sections = []
+    for number, (start, key) in enumerate(headers):
+        end = headers[number + 1][0] if number + 1 < len(headers) else len(lines)
+        while end > start + 1 and _is_trivia(lines[end - 1]):
+            end -= 1
+        sections.append((start, end, key))
+    return sections
+
+
+def _splice(text: str, keys: List[str], block: str) -> Optional[str]:
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    sections = _sections(lines)
+    owned = [(start, end) for start, end, key in sections if key[:len(keys)] == keys]
+    removed = {index for start, end in owned for index in range(start, end)}
+    kept: List[str] = []
+    insert_at: Optional[int] = None
+    for index, line in enumerate(lines):
+        if index in removed:
+            if insert_at is None:
+                insert_at = len(kept)
+            continue
+        kept.append(line)
+    if not block:
+        return _tidy("".join(kept))
+    if insert_at is None:
+        remaining = _sections(kept)
+        siblings = [end for start, end, key in remaining if key[:len(keys) - 1] == keys[:-1]
+                    and len(keys) > 1]
+        if siblings:
+            insert_at = max(siblings)
+        elif remaining:
+            insert_at = len(kept)
+            while insert_at > 0 and _is_trivia(kept[insert_at - 1]):
+                insert_at -= 1
+        else:
+            insert_at = len(kept)
+    before = kept[:insert_at]
+    after = kept[insert_at:]
+    new = block.splitlines(keepends=True)
+    if before and before[-1].strip():
+        new.insert(0, "\n")
+    if after and after[0].strip():
+        new.append("\n")
+    return _tidy("".join(before + new + after))
+
+
+def _tidy(text: str) -> str:
+    """At most one blank line in a row, and one newline at the end."""
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip("\n") + "\n" if text.strip() else ""
+
+
 def _comment(block: str) -> str:
     lines = []
     for line in block.strip("\n").splitlines():

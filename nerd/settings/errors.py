@@ -23,3 +23,15 @@ class SettingsFileUnavailable(SettingsError):
     loading a project treats this as a warning; a lab.toml that is there
     but malformed stays a plain SettingsError.
     """
+
+
+class LabWriteNotConfirmed(SettingsError):
+    """A change to the shared lab file that nobody confirmed.
+
+    ``lab.toml`` is shared by everyone in the lab, so commands that write it
+    ask first in a terminal and need ``--yes`` without one (exit 2, like a
+    missing option).
+    """
+
+    hint = "Pass --yes to change the shared lab file, or use --scope project."
+    exit_code = 2

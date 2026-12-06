@@ -609,6 +609,24 @@ def run_doctor(
     return report
 
 
+# ---------------------------------------------------------------- for other commands
+
+def check_settings(report: DoctorReport) -> None:
+    """Add the user-config and lab checks to ``report`` (``nerd setup`` uses these)."""
+    _check_settings(report)
+
+
+def check_executor(report: DoctorReport, profile: ExecutorProfile, *, offline: bool = False,
+                   runner_factory: RunnerFactory = default_runner,
+                   ssh_cache: Optional[Dict[str, Tuple[bool, str]]] = None) -> None:
+    """Add one executor's checks (SSH, then Slurm) to ``report``.
+
+    ``nerd executor test`` and ``nerd setup`` call this with their own report.
+    """
+    _check_executor(report, profile, offline=offline, runner_factory=runner_factory,
+                    ssh_cache={} if ssh_cache is None else ssh_cache)
+
+
 _LABELS = {OK: "OK", WARN: "WARN", FAIL: "FAIL", SKIP: "SKIP"}
 
 
