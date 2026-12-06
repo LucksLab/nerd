@@ -330,6 +330,10 @@ def run_timecourse(unit: Unit) -> TimecourseResult:
 # Record
 # ---------------------------------------------------------------------------
 
+#: Round statuses that mean the round produced fits (as 0.2 counted them).
+SUCCEEDED_ROUNDS = frozenset({"completed", "success", "succeeded", "ok"})
+
+
 def _round_rank(round_id: str) -> int:
     return tc_qc.ROUND_RANK.get(tc_qc.ROUND_LETTER.get(str(round_id).strip().lower(), ""), 0)
 
@@ -408,6 +412,14 @@ def record_timecourse(
     if error is not None or result is None:
         return record(ws, unit, workflow=QC_WORKFLOW, failure=error or "The engine returned no result.",
                       task_id=task_id, force=force)
+    if not any(str(r.status).strip().lower() in SUCCEEDED_ROUNDS for r in result.rounds):
+        # Nothing was fitted: a completed result would make the same config a
+        # cache hit, so the group is a failed result that a rerun retries.
+        notes = [str(r.notes) for r in result.rounds if r.notes]
+        return record(ws, unit, workflow=QC_WORKFLOW, task_id=task_id, force=force, failure=(
+            "No fit round succeeded (%d skipped)%s. Check that the group has usable fmod values and "
+            "that engine %r can fit them." % (len(result.rounds), ": %s" % notes[0] if notes else "",
+                                              result.engine)))
     rows = fit_rows(result, model=data.engine)
     observations, _, _, _ = tc_qc.group_qc(
         data.group_id, data.label, data.series, result,

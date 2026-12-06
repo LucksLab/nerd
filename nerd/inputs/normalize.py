@@ -118,6 +118,8 @@ class Sample:
     done_by: str
     groups: List[str] = field(default_factory=list)
     varies: Optional[str] = None
+    #: fq_dir as written, before a relative local path was resolved.
+    fq_dir_written: Optional[str] = None
 
 
 @dataclass
@@ -309,6 +311,7 @@ def read_samples(rows: Sequence[Mapping[str, Any]], issues: Issues, origin: Opti
             sequencing_run=_text(values["sequencing_run"]) if "sequencing_run" in values else None,
             fq_source=source,
             fq_dir=fq_dir,
+            fq_dir_written=_text(values["fq_dir"]),
             r1_file=_text(values["r1_file"]),
             r2_file=_text(values["r2_file"]),
             construct=_text(values["construct"]),
@@ -483,8 +486,10 @@ def check_fastqs(samples: Sequence[Sample], issues: Issues,
             continue
         base = Path(sample.fq_dir)
         if not base.is_dir():
-            issues.error("missing_file", "fq_dir %s does not exist." % base, where=sample.where,
-                         field="fq_dir", value=sample.fq_dir,
+            written = sample.fq_dir_written or sample.fq_dir
+            message = ("fq_dir %s does not exist." % base if written == str(base) else
+                       "fq_dir %r resolves to %s, which does not exist." % (written, base))
+            issues.error("missing_file", message, where=sample.where, field="fq_dir", value=written,
                          hint="A relative fq_dir resolves against the sheet or YAML it is written in.",
                          merge_key=("fq_dir", str(base)))
             continue

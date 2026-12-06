@@ -17,6 +17,11 @@ ports three 0.2 selection features:
   a use with role ``kdeg_seed``, so a refit of the seed is a new version.
 * ``missing_only`` skips groups that already have a timecourse result
   (usable, or claimed by a running task).
+
+With no ``reaction_groups`` named, every time-axis group is tried, and a
+group that cannot be selected (such as one with a sample not yet counted)
+is skipped with its reason; a named group that cannot be selected is an
+error.
 """
 
 from __future__ import annotations
@@ -175,6 +180,7 @@ class TimecourseTask(StepTask):
         seed_value = engine_options.pop(SEED_OPTION, None)
         if seed_value not in (None, ""):
             self.seed = resolve_seed(ws, str(seed_value), o.owner)
+        named = bool(as_list(o.reaction_groups))
         groups = self._groups(ws)
         members_of = {str(g["id"]): group_samples(ws.inputs, str(g["id"])) for g in groups}
         everyone = [row for rows in members_of.values() for row in rows]
@@ -225,15 +231,23 @@ class TimecourseTask(StepTask):
                 group_options.update({"initial_log_kdeg": log_kdeg, "initial_kdeg": math.exp(log_kdeg)})
                 metadata.update({"initial_log_kdeg": log_kdeg, "initial_kdeg": math.exp(log_kdeg),
                                  "initial_kdeg_source": "arrhenius:%s" % self.seed.target_label})
-            unit = tc.select_timecourse(
-                ws, reaction_groups=[group_id],
-                results={sid: rid for sid, rid in overrides.items() if sid in member_ids},
-                exclude=group_exclude, owner=o.owner, engine=o.engine, engine_options=group_options,
-                rounds=as_list(o.rounds) or None, valtypes=as_list(o.valtype) or ["modrate"],
-                min_points=o.min_points, sites=_sites(o.sites),
-                outliers=[raw for raw in outliers if outlier_sample[raw] in member_ids
-                          and tc._parse_outlier(raw)[0] in (None, group_id, label)],
-                global_metadata=metadata)[0]
+            try:
+                unit = tc.select_timecourse(
+                    ws, reaction_groups=[group_id],
+                    results={sid: rid for sid, rid in overrides.items() if sid in member_ids},
+                    exclude=group_exclude, owner=o.owner, engine=o.engine, engine_options=group_options,
+                    rounds=as_list(o.rounds) or None, valtypes=as_list(o.valtype) or ["modrate"],
+                    min_points=o.min_points, sites=_sites(o.sites),
+                    outliers=[raw for raw in outliers if outlier_sample[raw] in member_ids
+                              and tc._parse_outlier(raw)[0] in (None, group_id, label)],
+                    global_metadata=metadata)[0]
+            except SelectionError as exc:
+                if named:
+                    raise
+                # With no groups named, a group that is not ready (a sample
+                # not yet counted) is skipped, not the whole run.
+                self.skipped.append(Skipped(label, str(exc), "reaction_group", group_id))
+                continue
             if self.seed is not None:
                 unit.uses = unit.uses + (R.Use("result", self.seed.result_id, SEED_ROLE),)
                 unit.existing = None
@@ -241,7 +255,7 @@ class TimecourseTask(StepTask):
             units.append(unit)
         if not units:
             raise SelectionError("timecourse selected no reaction groups to fit.",
-                                 hint="; ".join(item.reason for item in self.skipped[:3]) or
+                                 hint=" ".join(item.reason for item in self.skipped[:3]) or
                                  "Name time-axis reaction groups.")
         return units
 

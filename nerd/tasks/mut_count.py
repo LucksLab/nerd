@@ -170,7 +170,7 @@ class MutCountTask(StepTask):
                 kept.append(unit)
         if not kept:
             raise SelectionError("mut_count selected no samples to count.",
-                                 hint="; ".join(item.reason for item in self.skipped[:3]) or
+                                 hint=" ".join(item.reason for item in self.skipped[:3]) or
                                  "Name samples or reaction groups that have members.")
         return kept
 

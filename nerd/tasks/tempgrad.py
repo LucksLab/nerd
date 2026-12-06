@@ -35,20 +35,30 @@ from nerd.steps.common import (
 from nerd.steps.stores import Workspace
 from nerd.store import schema
 from nerd.tasks.base import Skipped, StepTask, TaskRun
+from nerd.specs.base import suggest
 from nerd.specs.workflows import TempgradFilters, TempgradOptions as TempgradTaskOptions, as_list
 
 
 def _lookup(ws: Workspace, table: str, kind: str, text: str, columns: Sequence[str]) -> str:
-    """An ID of a registry row from its ID or one of ``columns``."""
+    """An ID of a registry row from its ID or one of ``columns`` (an exact match, else ignoring case)."""
     value = str(text).strip()
     if ids.is_id(value, kind):
         return value
-    where = " OR ".join("%s = ?" % column for column in columns)
-    row = ws.inputs.execute("SELECT id FROM %s WHERE %s" % (table, where), [value] * len(columns)).fetchone()
-    if row is None:
-        raise SelectionError("No %s %r in the inputs." % (kind.replace("_", " "), value),
-                             hint="Use a %s name or ID from the project's inputs." % kind.replace("_", " "))
-    return str(row[0])
+    what = kind.replace("_", " ")
+    for template in ("%s = ?", "LOWER(%s) = LOWER(?)"):
+        where = " OR ".join(template % column for column in columns)
+        found = sorted({str(row[0]) for row in ws.inputs.execute(
+            "SELECT id FROM %s WHERE %s" % (table, where), [value] * len(columns))})
+        if len(found) == 1:
+            return found[0]
+        if found:
+            raise SelectionError("%r names %d %ss in the inputs: %s." % (value, len(found), what, ", ".join(found)),
+                                 hint="Use the %s's ID." % what)
+    names = sorted({str(row[0]) for row in ws.inputs.execute(
+        "SELECT %s FROM %s" % (columns[0], table)) if row[0] is not None})
+    shown = ", ".join(names[:8]) + (", ..." if len(names) > 8 else "")
+    raise SelectionError("No %s %r in the inputs.%s" % (what, value, suggest(value, names)),
+                         hint="Known %ss: %s." % (what, shown or "none"))
 
 
 def _in_range(temperature: float, f: TempgradFilters) -> bool:
@@ -101,7 +111,7 @@ class TempgradTask(StepTask):
         explicit = bool(o.nmr_reactions or o.reaction_groups)
         if not series:
             raise SelectionError("tempgrad selected no series.",
-                                 hint="; ".join(item.reason for item in self.skipped[:3]) or
+                                 hint=" ".join(item.reason for item in self.skipped[:3]) or
                                  "Name the groups or reactions, or loosen the filters.")
         used_keys: set = set()
         units: List[Unit] = []
@@ -123,7 +133,7 @@ class TempgradTask(StepTask):
                                  hint="Map the series' groups, reactions or samples to result IDs.")
         if not units:
             raise SelectionError("tempgrad selected no series it could assemble.",
-                                 hint="; ".join(item.reason for item in self.skipped[:3]))
+                                 hint=" ".join(item.reason for item in self.skipped[:3]))
         return units
 
     def _overrides_for(self, ws: Workspace, source: str, refs: Sequence[str],

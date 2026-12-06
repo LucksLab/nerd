@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from nerd.errors import SelectionError
 from nerd.steps import tempgrad as tg
 from nerd.steps import timecourse as tc
 from tests.steps_helpers import Project, count, time_course
@@ -55,3 +56,7 @@ def test_a_newer_free_only_result_gives_its_own_best_fit(project):
         # A named round is read from the result chosen for the group: pin the older one to read its round.
         pinned = _fit_kinds(ws, fit_kind="round3_constrained", results={"tc37": project.first["tc37"].result_id})
         assert pinned == {37.0: {"round3_constrained"}, 45.0: {"round3_constrained"}}
+        # Unpinned, the newer result lacks that round: an error, not a series missing 37 C.
+        with pytest.raises(SelectionError, match="of reaction group tc37 has no round3_constrained fits") as excinfo:
+            _fit_kinds(ws, fit_kind="round3_constrained")
+        assert "leave fit_kind out" in excinfo.value.hint

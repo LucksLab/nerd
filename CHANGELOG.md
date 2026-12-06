@@ -84,6 +84,29 @@ on degradation fits matches nothing.
   resolve in no file and exits 1 when one is an error.
 - `nerd doctor` checks the store files instead of the database.
 
+**Caching and selection**
+
+- The cache is per result: a unit is a cache hit when you already have a
+  result with the same settings and the same inputs (`uses`). A `failed_qc`
+  result is a cache hit like any other usable result, since rerunning gives
+  the same values; only `failed` results are retried without `force`. (0.2
+  never treated a task with a failing QC check as a cache hit.) A cached run
+  says that nothing ran, how to force a rerun, and which task recorded the
+  results (`source_task_id`).
+- A timecourse group whose every round is skipped is a failed result (0.2
+  failed the task only when no group had a successful round), so the same
+  config retries it.
+- With no `reaction_groups` named, timecourse skips a group that cannot be
+  selected yet (for example, one with a sample not yet counted) and fits the
+  rest; a named group that cannot be selected is still an error.
+- mut_count with `missing_only` and no names counts every pending sample in
+  one job; 0.2 made one job per pending reaction group. Name reaction groups
+  to get one job each.
+- tempgrad filters (`construct`, `buffer`, `probe`) match names ignoring
+  case, and an unknown name lists the known ones. A named `fit_kind` that a
+  group's chosen timecourse result lacks is an error naming the group and
+  result, instead of leaving that temperature out.
+
 **Web UI**
 
 - `webui edit` browses the project's inputs read-only. Editing inputs in

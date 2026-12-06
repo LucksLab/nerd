@@ -34,8 +34,6 @@ TIMECOURSE_COLUMNS = [
     "site", "base", "construct", "temp", "rep", "buffer", "kappa", "kappa_err", "kobs", "kobs_err", "kdeg",
     "kdeg_err", "r2", "chisq", "best_fit_kind", "best_round", "reached_constrained", "round_note", "rg_label",
 ] + _PROVENANCE
-#: 0.2's name for the timecourse export's columns.
-PROBE_TIMECOURSE_COLUMNS = TIMECOURSE_COLUMNS
 TEMPGRAD_COLUMNS = [
     "series_key", "fit_name", "fit_kind", "data_source", "target_label", "site", "base", "valtype", "construct",
     "temperatures_c", "n_temperatures", "ea_kcal_per_mol", "ea_err_kcal_per_mol", "slope_k", "slope_err_k",
@@ -162,10 +160,6 @@ def timecourse_rows(
     return out
 
 
-#: 0.2's name for the timecourse export.
-probe_timecourse_rows = timecourse_rows
-
-
 def tempgrad_rows(
     conn: sqlite3.Connection,
     *,
@@ -233,7 +227,6 @@ def nmr_rows(
 EXPORTS: Dict[str, Tuple[List[str], Callable[..., List[Dict[str, Any]]], str, str]] = {
     "mut_count": (MUT_COUNT_COLUMNS, mut_count_rows, "samples", "all_samples"),
     "timecourse": (TIMECOURSE_COLUMNS, timecourse_rows, "groups", "all_groups"),
-    "probe_timecourse": (TIMECOURSE_COLUMNS, timecourse_rows, "groups", "all_groups"),
     "tempgrad": (TEMPGRAD_COLUMNS, tempgrad_rows, "series", "all_series"),
     "nmr_kinetic_fit": (NMR_COLUMNS, nmr_rows, "reactions", "all_reactions"),
 }
@@ -272,6 +265,6 @@ def export_csv(conn: sqlite3.Connection, name: str, output: Optional[Path] = Non
     return write_csv(rows, columns, output, stdout=stdout), len(rows)
 
 
-__all__ = ["MUT_COUNT_COLUMNS", "TIMECOURSE_COLUMNS", "PROBE_TIMECOURSE_COLUMNS", "TEMPGRAD_COLUMNS",
-           "NMR_COLUMNS", "EXPORTS", "mut_count_rows", "timecourse_rows", "probe_timecourse_rows",
+__all__ = ["MUT_COUNT_COLUMNS", "TIMECOURSE_COLUMNS", "TEMPGRAD_COLUMNS",
+           "NMR_COLUMNS", "EXPORTS", "mut_count_rows", "timecourse_rows",
            "tempgrad_rows", "nmr_rows", "write_csv", "export_csv"]

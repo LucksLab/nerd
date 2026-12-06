@@ -62,7 +62,6 @@ def test_timecourse_export(reader, demo):
     assert row["best_round"] == "constrained" and row["temp"] == 25.0
     one = ex.timecourse_rows(reader, groups=[demo.groups["25_4"]], version=1)
     assert {r["result_id"] for r in one} == {demo.results["ekc_tc_25_4"]}
-    assert ex.probe_timecourse_rows is ex.timecourse_rows
 
 
 def test_tempgrad_and_nmr_exports(reader, demo):

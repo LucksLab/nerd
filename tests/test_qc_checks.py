@@ -142,6 +142,37 @@ def test_one_failing_reaction_group_gives_partial_success(tmp_path, monkeypatch)
     assert report.startswith("<!doctype html>") and "<svg" in report
 
 
+class _SkippingEngine(TimecourseEngine):
+    """Skips every round for the reaction group labelled ``cold``; fits ``warm``."""
+
+    name = "_skipping"
+
+    def run(self, request):
+        if request.global_metadata.get("rg_label") == "cold":
+            return TimecourseResult(engine=self.name, engine_version="0", rounds=(
+                RoundResult("round1_free", "skipped", notes="too few time points"),
+                RoundResult("round2_global", "skipped")))
+        return TimecourseResult(engine=self.name, engine_version="0", rounds=(
+            RoundResult("round1_free", "completed", per_nt=tuple(_fit(s.nt_id, 0.1) for s in request.nucleotides)),))
+
+
+def test_a_group_whose_every_round_is_skipped_is_a_failed_result(tmp_path, monkeypatch):
+    monkeypatch.setitem(tc_base._REGISTRY, _SkippingEngine.name, _SkippingEngine)
+    root, _ = timecourse_project(tmp_path)
+    config = write_config(root, "tc.yaml", {"run": {"label": "tc"}, "timecourse": {
+        "engine": _SkippingEngine.name, "reaction_groups": ["warm", "cold"]}})
+
+    summary = service.run_task("timecourse", config, project=root, person="ekc").summary
+
+    assert summary.status == "partial_success"
+    failure, = summary.failures
+    assert failure.item == "cold"
+    assert failure.message.startswith("No fit round succeeded (2 skipped): too few time points.")
+    # A failed result is not a cache hit: the same config tries the cold group again.
+    again = service.run_task("timecourse", config, project=root, person="ekc").summary
+    assert (again.counts["cached"], again.counts["failed"]) == (1, 1)
+
+
 def test_nmr_fit_failures_are_counted_and_the_rest_still_fit(tmp_path, monkeypatch):
     real = nmr_step.run_nmr_fit
 

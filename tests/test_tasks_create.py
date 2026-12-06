@@ -165,7 +165,9 @@ def test_a_missing_sheet_fq_dir_names_the_sheet_and_the_absolute_path(project):
         "sequencing_runs": [RUN]}), dry_run=True)
     (missing,) = [item for item in outcome.plan["inputs"]["issues"] if item["code"] == "missing_file"]
     assert (missing["field"], missing["file"], missing["rows"]) == ("fq_dir", str(sheet.resolve()), [2])
-    assert str((project / "configs" / "fastq").resolve()) in missing["message"]
+    assert missing["message"] == "fq_dir '../fastq' resolves to %s, which does not exist." % (
+        (project / "configs" / "fastq").resolve())
+    assert missing["value"] == "../fastq"
     assert "resolves against the sheet" in missing["hint"]
     assert not inputs_store(project).exists()
 

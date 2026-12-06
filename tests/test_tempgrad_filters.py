@@ -26,7 +26,8 @@ def test_known_names_resolve_by_name_display_name_or_id(tmp_path, monkeypatch):
     assert fitted.status == "completed", fitted.summary.failures
 
     for filters in ({"construct": "4U_wt", "buffer": "pH6.5_A", "probe": "dms"},
-                    {"construct": ["WT"], "buffer": "Schwalbe_bistris", "probe": "prb_dms"}):
+                    {"construct": ["WT"], "buffer": "Schwalbe_bistris", "probe": "prb_dms"},
+                    {"construct": "wt", "buffer": "schwalbe_bistris", "probe": "DMS"}):  # case ignored
         (label,) = unit_labels(_dry(root, **filters))
         assert label.startswith("timecourse|4U_wt=con_") and label.endswith("|70,75C")
     # A known name that matches no group narrows the selection to nothing.
@@ -36,8 +37,15 @@ def test_known_names_resolve_by_name_display_name_or_id(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("kind", ["buffer", "construct", "probe"])
 def test_an_unknown_filter_name_is_rejected(project, kind):
-    with pytest.raises(SelectionError, match="No %s 'NOPE' in the inputs" % kind):
+    with pytest.raises(SelectionError, match="No %s 'NOPE' in the inputs" % kind) as excinfo:
         _dry(project, **{kind: "NOPE"})
+    assert excinfo.value.hint.startswith("Known %ss: " % kind)
+
+
+def test_a_misspelt_buffer_names_the_closest(project):
+    with pytest.raises(SelectionError, match="Did you mean 'Schwalbe_bistris'") as excinfo:
+        _dry(project, buffer="Schwalbe_bistro")
+    assert excinfo.value.hint == "Known buffers: Schwalbe_bistris."
 
 
 def test_one_unknown_name_in_a_list_is_rejected(project):

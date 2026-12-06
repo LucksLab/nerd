@@ -364,17 +364,23 @@ def _timecourse_points(ws: Workspace, refs, overrides, owner, settings):
                               override=overrides.get(group_id) or overrides.get(label), owner=owner,
                               hint="Run timecourse for it, or choose a result for it.")
         uses.append(R.Use("result", found.id, point_role(temperature)))
-        _read_kobs(found, group_id, temperature, settings, by_curve)
+        _read_kobs(found, group_id, temperature, settings, by_curve, label=label)
     return conditions, _sorted_curves(by_curve), uses
 
 
-def _read_kobs(found: Found, group_id: str, temperature: float, settings, by_curve) -> None:
+def _read_kobs(found: Found, group_id: str, temperature: float, settings, by_curve, *,
+               label: Optional[str] = None) -> None:
     fit_kind = settings["fit_kind"]
     where = "is_best = 1" if fit_kind == "best" else "fit_kind = ?"
     params: List[Any] = [found.id] + ([] if fit_kind == "best" else [fit_kind])
     rows = found.conn.execute(
         "SELECT fit_index, fit_kind, site, valtype FROM timecourse_fits WHERE result_id = ? "
         "AND site IS NOT NULL AND %s ORDER BY site, valtype" % where, params).fetchall()
+    if not rows and fit_kind != "best":
+        # Without this the temperature would silently drop out of every curve.
+        raise SelectionError(
+            "Timecourse result %s of reaction group %s has no %s fits." % (found.id, label or group_id, fit_kind),
+            hint="Choose a result with that round in uses, or leave fit_kind out to use each site's best fit.")
     site_filter = set(settings["sites"] or [])
     for fit_index, kind, site, valtype in rows:
         if valtype not in settings["valtypes"] or (site_filter and int(site) not in site_filter):

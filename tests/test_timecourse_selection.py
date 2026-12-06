@@ -1,7 +1,7 @@
 """Which reaction groups a timecourse run fits, and which rounds it keeps.
 
 The demo's groups 70_3 and 75_3 are counted; 70_3 already has a timecourse
-result. include_dropped_samples is removed (tests/test_tasks_store_ported.py::
+result, and the other time-axis groups have no counts. include_dropped_samples is removed (tests/test_tasks_store_ported.py::
 test_removed_and_renamed_keys_name_their_replacement); exclusion is
 covered in tests/test_steps_timecourse.py.
 """
@@ -38,6 +38,18 @@ def test_missing_only_leaves_out_named_groups_that_already_have_a_result(project
                                         "reason": "Reaction group 70_3 already has a timecourse result."}]
     # Without missing_only, a fitted group is selected again.
     assert unit_labels(_dry(project, reaction_groups=["70_3", "75_3"])) == ["70_3", "75_3"]
+
+
+def test_with_no_groups_named_uncounted_groups_are_skipped(project):
+    outcome = _dry(project, missing_only=True)
+    assert unit_labels(outcome) == ["75_3"]
+    reasons = {item["label"]: item["reason"] for item in outcome.plan["skipped"]}
+    assert reasons["70_3"] == "Reaction group 70_3 already has a timecourse result."
+    uncounted = [label for label, reason in reasons.items() if "has no completed mut_count result" in reason]
+    assert uncounted and "75_3" not in reasons
+    # A named group that is not ready is still an error.
+    with pytest.raises(SelectionError, match="has no completed mut_count result"):
+        _dry(project, reaction_groups=[uncounted[0]])
 
 
 def test_nothing_left_to_fit_is_an_empty_selection_that_says_why(project):
