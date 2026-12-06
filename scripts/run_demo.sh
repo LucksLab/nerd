@@ -50,13 +50,15 @@ print(total)
 PY
 }
 
-# Each step must finish and write qc.json (and report.html) in its run
-# directory. --json gives the artifact paths; the summary line is echoed.
-run() {
-  echo "==> nerd run $*"
+# Each import and step must finish and write qc.json (and report.html) in
+# its run directory. --json gives the artifact paths; the summary line is
+# echoed. `task create samples X` runs `nerd create samples X`, `task run
+# STEP ...` runs `nerd run STEP ...`.
+task() {
+  echo "==> nerd $*"
   local out="$work/last-run.json"
   # shellcheck disable=SC2086
-  $nerd_cmd --quiet run "$@" --json > "$out"
+  $nerd_cmd --quiet "$@" --json > "$out"
   python3 - "$out" <<'PY'
 import json, pathlib, sys
 summary = json.loads(pathlib.Path(sys.argv[1]).read_text())
@@ -78,17 +80,24 @@ print("    %s: %s (task %s); qc.json: %s" % (
 PY
 }
 
-run create 01_create_samples/configs/create_meta.yaml
-run create 01_create_samples/configs/create_probing_samples.yaml
-run create 01_create_samples/configs/create_nmr_deg_samples.yaml
-# nmr_create is an alias of create (the config holds an nmr_create: block).
-run nmr_create 01_create_samples/configs/create_nmr_add_samples.yaml
+task create samples 01_create_samples/configs/create_meta.yaml
+task create samples 01_create_samples/configs/create_probing_samples.yaml
+# The NMR configs hold an nmr_create: block.
+task create nmr 01_create_samples/configs/create_nmr_deg_samples.yaml
+task create nmr 01_create_samples/configs/create_nmr_add_samples.yaml
 # The joined lab now holds the constructs and buffers the project defined.
 test -n "$(ls "$work/lab/registry/constructs")"
-run nmr_kinetic_fit 02_nmr_kinetics/fit_deg.yaml
-run nmr_kinetic_fit 02_nmr_kinetics/fit_add.yaml
-run tempgrad 03_nmr_arrhenius/tempgrad_deg.yaml
-run tempgrad 03_nmr_arrhenius/tempgrad_atp_c8.yaml
+# `nerd run create` was replaced: it exits 2 and names `nerd create samples`.
+set +e
+$nerd_cmd --quiet run create 01_create_samples/configs/create_meta.yaml 2> "$work/renamed.txt"
+renamed=$?
+set -e
+test "$renamed" = 2
+grep -q "nerd create samples" "$work/renamed.txt"
+task run nmr_kinetic_fit 02_nmr_kinetics/fit_deg.yaml
+task run nmr_kinetic_fit 02_nmr_kinetics/fit_add.yaml
+task run tempgrad 03_nmr_arrhenius/tempgrad_deg.yaml
+task run tempgrad 03_nmr_arrhenius/tempgrad_atp_c8.yaml
 
 echo "==> STUB: mut_count uses scripts/demo_stubs/shapemapper (fixture profiles, not real counts)"
 test "$(command -v shapemapper)" = "$repo/scripts/demo_stubs/shapemapper"
@@ -99,13 +108,36 @@ head -n 8 "$work/dry-run.txt" | sed 's/^/    /'
 echo "    ..."
 grep -q -- "--target artifacts/" "$work/dry-run.txt"
 test "$before" = "$(store_rows)"
-run mut_count 04_run_mutcounts/mutcount_1.yaml
+echo "==> nerd run mut_count --missing --dry-run (no config: the flags and defaults are the config)"
+$nerd_cmd --quiet run mut_count --missing --dry-run > "$work/dry-run-flags.txt"
+head -n 7 "$work/dry-run-flags.txt" | sed 's/^/    /'
+echo "    ..."
+grep -q "mut_count.missing_only: *true *(flag)" "$work/dry-run-flags.txt"
+grep -q "run.label: *mut_count *(default)" "$work/dry-run-flags.txt"
+test "$before" = "$(store_rows)"
+task run mut_count 04_run_mutcounts/mutcount_1.yaml
 echo "==> STUB DATA: the timecourse and step-06 fits below are fitted to fixture profiles"
-run timecourse 05_probe_tc_kinetics/config.yaml
-run timecourse 05_probe_tc_kinetics/config_profiled.yaml
-echo "==> nerd run timecourse --dry-run (every group is now a cache hit)"
+task run timecourse 05_probe_tc_kinetics/config.yaml
+task run timecourse 05_probe_tc_kinetics/config_profiled.yaml
+echo "==> nerd run timecourse --dry-run (config.yaml sets force: true, so each group would run again)"
 $nerd_cmd --quiet run timecourse 05_probe_tc_kinetics/config.yaml --dry-run | sed 's/^/    /'
-run tempgrad 06_probe_tempgrad_fit/config.yaml
+task run tempgrad 06_probe_tempgrad_fit/config.yaml
+
+# A step with flags only: one round on 70_3 makes a second timecourse version.
+task run timecourse --groups 70_3 --set "rounds=[round1_free]" --set min_points=3
+echo "==> nerd results list --step timecourse --group 70_3 --all-versions"
+$nerd_cmd --quiet results list --step timecourse --group 70_3 --all-versions | sed 's/^/    /'
+latest="$($nerd_cmd --quiet results list --step timecourse --group 70_3 --json | python3 -c '
+import json, sys
+rows = json.load(sys.stdin)["results"]
+# config.yaml made v1 and config_profiled.yaml v2; the flags-only run made v3.
+assert [row["version"] for row in rows] == [3], rows
+print(rows[0]["result_id"])')"
+echo "==> nerd results pick $latest"
+$nerd_cmd --quiet results pick "$latest" | sed 's/^/    /'
+test "$($nerd_cmd --quiet results show "$latest" --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["pick"])')" = picked
+# A new reaction group of imported samples: the 120 s point of the 70 and 75 C time courses.
+task create group end120 --varies temperature --samples 017-fourU-WT-70c-a-5-p,030-fourU-WT-75c-a-6-p
 
 # Every run wrote to the demo project's store files and output directory.
 test -f .nerd/inputs.sqlite
