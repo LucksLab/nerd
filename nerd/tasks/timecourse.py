@@ -15,6 +15,12 @@ ports three 0.2 selection features:
   as ``nmr_k|dms``), which takes the most recent usable tempgrad result with
   that Arrhenius fit (from anyone, or from ``owner``). The seeding result is
   a use with role ``kdeg_seed``, so a refit of the seed is a new version.
+* ``kdeg_seed`` (B3b) seeds kdeg the same way from a result chosen among
+  the review's kdeg candidates: a timecourse result (its global kdeg), an
+  nmr_kinetic_fit degradation result (its k), or a tempgrad result with an
+  Arrhenius fit (as above). It is the same ``kdeg_seed`` use, so a refit
+  that keeps the seed keeps its settings. Only one of ``kdeg_seed`` and
+  ``initialize_kdeg_arrhenius`` may be given.
 * ``missing_only`` skips groups that already have a timecourse result
   (usable, or claimed by a running task).
 
@@ -69,6 +75,70 @@ class ArrheniusSeed:
             raise SelectionError("The Arrhenius fit %s (%s) gives no finite kdeg at %s C." % (
                 self.result_id, self.target_label, temperature_c), hint="Choose another fit, or set initial_kdeg.")
         return value
+
+
+@dataclass(frozen=True)
+class ConstantSeed:
+    """A kdeg taken as it is from a timecourse or nmr_kinetic_fit result (1/s)."""
+
+    result_id: str
+    target_label: str
+    kdeg: float
+
+    def log_kdeg(self, temperature_c: float, label: str) -> float:
+        return math.log(self.kdeg)
+
+
+#: Timecourse kdeg sources: what ``initial_kdeg_source`` says for each seed kind.
+SEED_SOURCES = {"tempgrad": "arrhenius", "timecourse": "timecourse", "nmr_kinetic_fit": "nmr"}
+
+
+def _nmr_kdeg(ws: Workspace, found) -> float:
+    reaction = ws.inputs.execute("SELECT reaction_type FROM nmr_reactions WHERE id = ?",
+                                 (found.result.subject_id,)).fetchone()
+    if reaction is None or str(reaction[0]) != "deg":
+        raise SelectionError("nmr_kinetic_fit result %s is not a degradation fit, so it cannot seed kdeg."
+                             % found.result.id, hint="Choose the result of a deg reaction.")
+    row = found.conn.execute(
+        "SELECT p.param_numeric FROM nmr_fits f JOIN nmr_params p ON p.result_id = f.result_id "
+        "AND p.fit_index = f.fit_index WHERE f.result_id = ? AND p.param_name = 'k_value' "
+        "AND p.param_numeric > 0 ORDER BY f.fit_index LIMIT 1", (found.result.id,)).fetchone()
+    if row is None:
+        raise SelectionError("nmr_kinetic_fit result %s has no k_value." % found.result.id,
+                             hint="Choose a fit that converged.")
+    return float(row[0])
+
+
+def resolve_kdeg_seed(ws: Workspace, value: str, owner: Optional[str] = None):
+    """The seed ``kdeg_seed`` names: a timecourse, nmr_kinetic_fit or tempgrad result (see the docstring)."""
+    text = str(value).strip()
+    result_id = text.partition(":")[0]
+    if not is_id(result_id, "result"):
+        raise ConfigError("kdeg_seed %r is not a result ID." % text,
+                          hint="Use the res_... ID of a timecourse, nmr_kinetic_fit or tempgrad result.")
+    found = ws.results.get(result_id)
+    if found is None:
+        raise SelectionError("kdeg_seed names %s, which is not a result of this experiment." % result_id,
+                             hint="Choose one of the kdeg candidates the review lists.")
+    step = found.result.step
+    if step == "tempgrad":
+        return resolve_seed(ws, text, owner)
+    if ":" in text:
+        raise ConfigError("kdeg_seed %r names a target label, which only a tempgrad result has." % text,
+                          hint="Give the result ID alone.")
+    if found.result.status not in schema.USABLE_STATUSES:
+        raise SelectionError("Result %s is %s, so it cannot seed kdeg." % (result_id, found.result.status),
+                             hint="Choose a completed result.")
+    if step == "timecourse":
+        kdeg = tc.group_kdeg(found.conn, result_id)
+        if kdeg is None:
+            raise SelectionError("Timecourse result %s has no completed global round, so it has no kdeg."
+                                 % result_id, hint="Choose a result whose global fit completed.")
+        return ConstantSeed(result_id, result_id, float(kdeg["kdeg"]))
+    if step == "nmr_kinetic_fit":
+        return ConstantSeed(result_id, result_id, _nmr_kdeg(ws, found))
+    raise SelectionError("kdeg_seed names a %s result (%s), which has no kdeg." % (step, result_id),
+                         hint="Choose a timecourse, nmr_kinetic_fit or tempgrad result.")
 
 
 def _fit_param(conn, result_id: str, fit_index: int, name: str) -> Optional[float]:
@@ -155,7 +225,8 @@ class TimecourseTask(StepTask):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.engine_failures = 0
-        self.seed: Optional[ArrheniusSeed] = None
+        self.seed: Optional[Any] = None
+        self.seed_source = "arrhenius"
 
     def engine_name(self) -> Optional[str]:
         return str(self.options.engine or tc.DEFAULT_ENGINE).strip().lower()
@@ -178,8 +249,15 @@ class TimecourseTask(StepTask):
         o = self.options
         engine_options = dict(o.engine_options or {})
         seed_value = engine_options.pop(SEED_OPTION, None)
+        if seed_value not in (None, "") and o.kdeg_seed:
+            raise ConfigError("timecourse has both kdeg_seed and engine_options.%s." % SEED_OPTION,
+                              hint="Keep one: they both seed kdeg.")
         if seed_value not in (None, ""):
             self.seed = resolve_seed(ws, str(seed_value), o.owner)
+        elif o.kdeg_seed:
+            self.seed = resolve_kdeg_seed(ws, o.kdeg_seed, o.owner)
+            found = ws.results.get(self.seed.result_id)
+            self.seed_source = SEED_SOURCES.get(found.result.step if found else "tempgrad", "arrhenius")
         named = bool(as_list(o.reaction_groups))
         groups = self._groups(ws)
         members_of = {str(g["id"]): group_samples(ws.inputs, str(g["id"])) for g in groups}
@@ -230,7 +308,7 @@ class TimecourseTask(StepTask):
                 log_kdeg = self.seed.log_kdeg(temperature, label)
                 group_options.update({"initial_log_kdeg": log_kdeg, "initial_kdeg": math.exp(log_kdeg)})
                 metadata.update({"initial_log_kdeg": log_kdeg, "initial_kdeg": math.exp(log_kdeg),
-                                 "initial_kdeg_source": "arrhenius:%s" % self.seed.target_label})
+                                 "initial_kdeg_source": "%s:%s" % (self.seed_source, self.seed.target_label)})
             try:
                 unit = tc.select_timecourse(
                     ws, reaction_groups=[group_id],
@@ -240,7 +318,7 @@ class TimecourseTask(StepTask):
                     min_points=o.min_points, sites=_sites(o.sites),
                     outliers=[raw for raw in outliers if outlier_sample[raw] in member_ids
                               and tc._parse_outlier(raw)[0] in (None, group_id, label)],
-                    global_metadata=metadata)[0]
+                    global_metadata=metadata, notes=o.notes)[0]
             except SelectionError as exc:
                 if named:
                     raise
@@ -298,4 +376,4 @@ def _sites(value: Any) -> Optional[List[int]]:
     return [int(item) for item in items]
 
 
-__all__ = ["TimecourseTask", "ArrheniusSeed", "resolve_seed", "SEED_ROLE"]
+__all__ = ["TimecourseTask", "ArrheniusSeed", "ConstantSeed", "resolve_seed", "resolve_kdeg_seed", "SEED_ROLE"]

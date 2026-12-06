@@ -20,6 +20,7 @@ within one result; across results the default is the most recent result.
 from __future__ import annotations
 
 import math
+import sqlite3
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -129,6 +130,7 @@ def select_timecourse(
     sites: Optional[Iterable[int]] = None,
     outliers: Iterable[str] = (),
     global_metadata: Optional[Mapping[str, Any]] = None,
+    notes: Optional[Mapping[str, Any]] = None,
 ) -> List[Unit]:
     """One unit per time-axis reaction group.
 
@@ -136,7 +138,8 @@ def select_timecourse(
     uses instead of the most recent one; ``owner`` limits the default to
     one person's results. ``exclude`` names samples to leave out. Every
     sample named in ``results``, ``exclude`` or ``outliers`` must be a
-    member of a chosen group.
+    member of a chosen group. ``notes`` go into the settings under
+    ``notes``, which the settings hash leaves out (D3).
     """
     engine = str(engine or DEFAULT_ENGINE).strip().lower()
     options = _engine_options(engine, engine_options)
@@ -198,6 +201,8 @@ def select_timecourse(
             "outliers": group_outliers,
             "global_metadata": dict(global_metadata or {}),
         }
+        if notes:
+            settings["notes"] = dict(notes)
         flagged = [(parsed[2], parsed[3], parsed[4], raw, outlier_sample[raw])
                    for parsed, raw in parsed_outliers if raw in group_outliers]
         unit = _group_unit(ws, group, kept, [row for row in members if str(row["id"]) in excluded],
@@ -441,7 +446,50 @@ def record_timecourse(
                   thresholds=thresholds, task_id=task_id, force=force)
 
 
+# ---------------------------------------------------------------------------
+# Read back
+# ---------------------------------------------------------------------------
+
+#: Group-level rounds that fit one kdeg, most preferred first (the engine
+#: feeds the profiled round's kdeg into round 3 when both ran).
+GLOBAL_ROUNDS: Tuple[str, ...] = ("round2_global_profiled", ROUND_GLOBAL)
+
+
+def group_kdeg(conn: sqlite3.Connection, result_id: str) -> Optional[Dict[str, Any]]:
+    """The global kdeg of a timecourse result, or None when no global round completed.
+
+    Reads ``timecourse_fits``/``timecourse_params`` on ``conn`` (a results
+    store, or a reader whose TEMP views carry those names). Returns the
+    preferred round's ``round``, ``log_kdeg``, ``log_kdeg_err`` (None when
+    the fit gave none), ``kdeg`` (1/s) and its ``qc:`` metrics without the
+    prefix (``n_sites``, ``n_sites_total``, ``chi2_red``, ``r2``, ...).
+    """
+    marks = ",".join("?" for _ in GLOBAL_ROUNDS)
+    rows = conn.execute(
+        "SELECT f.fit_kind, p.param_name, p.param_numeric, p.param_text FROM timecourse_fits f "
+        "JOIN timecourse_params p ON p.result_id = f.result_id AND p.fit_index = f.fit_index "
+        "WHERE f.result_id = ? AND f.site IS NULL AND f.fit_kind IN (" + marks + ")",
+        [result_id] + list(GLOBAL_ROUNDS)).fetchall()
+    rounds: Dict[str, Dict[str, Any]] = {}
+    for fit_kind, name, numeric, text in rows:
+        rounds.setdefault(str(fit_kind), {})[str(name)] = numeric if numeric is not None else text
+    for round_id in GLOBAL_ROUNDS:
+        fitted = rounds.get(round_id)
+        if not fitted or fitted.get("status") != "completed" or not _finite(fitted.get("log_kdeg")):
+            continue
+        log_kdeg = float(fitted["log_kdeg"])
+        err = fitted.get("log_kdeg_err")
+        out: Dict[str, Any] = {"round": round_id, "log_kdeg": log_kdeg,
+                               "log_kdeg_err": float(err) if _finite(err) else None,
+                               "kdeg": math.exp(log_kdeg)}
+        for name, value in fitted.items():
+            if name.startswith("qc:"):
+                out[name[3:]] = value
+        return out
+    return None
+
+
 __all__ = [
-    "STEP", "QC_WORKFLOW", "DEFAULT_ENGINE", "DEFAULT_ROUNDS", "TimecourseInput", "select_timecourse",
-    "run_timecourse", "fit_rows", "record_timecourse",
+    "STEP", "QC_WORKFLOW", "DEFAULT_ENGINE", "DEFAULT_ROUNDS", "GLOBAL_ROUNDS", "TimecourseInput",
+    "select_timecourse", "run_timecourse", "fit_rows", "record_timecourse", "group_kdeg",
 ]

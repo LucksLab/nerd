@@ -32,6 +32,8 @@ Start a config with `nerd config init timecourse`.
 | `exclude` | list[str] \| str |  |  | Samples (names or IDs) to leave out of their groups. |
 | `uses` | mapping |  |  | Sample -> the mut_count result ID it uses. |
 | `owner` | str |  |  | Use only this person's mut_count results. |
+| `kdeg_seed` | str |  |  | A result whose kdeg seeds each group's fit, recorded as a kdeg_seed use: a timecourse result (its global kdeg), an nmr_kinetic_fit degradation result (its k), or a tempgrad result with an Arrhenius fit (res_...[:target label], k at the group's temperature). |
+| `notes` | mapping |  |  | Words kept with the result's settings but not in its settings hash, so they never make a new version (a refit records why it dropped what it dropped here). |
 | `force` | bool | `false` |  | Make new result versions even when identical results exist (skip the cache). |
 | `qc` | mapping |  |  | QC thresholds: check name -> {warn, fail} (see docs/cli/qc.md). |
 

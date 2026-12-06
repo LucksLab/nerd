@@ -613,20 +613,59 @@ class BaselinePythonEngine(TimecourseEngine):
         if log_kdeg_err is not None:
             global_params["log_kdeg_err"] = log_kdeg_err
 
+        ndata_global = int(getattr(out, "ndata", len(y_true)))
+        nvarys_global = int(getattr(out, "nvarys", 0))
+        kept_series = [selected_series[idx] for idx in kept_indices]
         return RoundResult(
             round_id=ROUND_GLOBAL,
             status="completed",
             per_nt=tuple(),
             global_params=global_params,
-            qc_metrics=            {
+            qc_metrics={
                 "chisq": float(getattr(out, "chisqr", float("nan"))),
                 "r2": r2,
-                "ndata": int(getattr(out, "ndata", len(y_true))),
-                "nfree": int(getattr(out, "nvarys", 0)),
+                "ndata": ndata_global,
+                "nfree": nvarys_global,
                 "n_sites": int(nrows),
+                "n_sites_total": len(request.nucleotides),
+                "chi2_red": self._relative_reduced_chisq(
+                    ss_res, ndata_global - nvarys_global, kept_series, single_fit_cache),
             },
             notes=note_text,
         )
+
+    def _relative_reduced_chisq(
+        self,
+        sse: float,
+        dof: int,
+        series_list: Sequence[NucleotideSeries],
+        single_fit_cache: Mapping[Tuple[int, Optional[str]], _SingleFitRecord],
+    ) -> float:
+        """Reduced chi-squared of a shared-kdeg fit, scaled by the free round's noise.
+
+        The fits are unweighted, so SSE/dof alone is the residual variance in
+        fmod units (~1e-5), not a chi-squared near 1. Dividing by the pooled
+        residual variance of the free per-site fits of the same sites
+        (sum of their chisq over sum of their dof) gives ~1 when one kdeg fits
+        as well as a kdeg per site, and more when the sites disagree on kdeg.
+        NaN when either variance is undefined.
+        """
+        if dof <= 0 or not math.isfinite(sse):
+            return float("nan")
+        sse_free = 0.0
+        dof_free = 0
+        for series in series_list:
+            record = single_fit_cache.get(self._series_key(series))
+            if record is None:
+                continue
+            chisq = _ensure_float(record.diagnostics.get("chisq"))
+            nfree = int(_ensure_float(record.diagnostics.get("nfree"), default=0.0))
+            if math.isfinite(chisq) and nfree > 0:
+                sse_free += chisq
+                dof_free += nfree
+        if dof_free <= 0 or sse_free <= 0:
+            return float("nan")
+        return (sse / dof) / (sse_free / dof_free)
 
     # Hard safety clamp for the profiled-round log_kdeg search: exp(30) ~= 1.07e13
     # and exp(-30) ~= 9.4e-14 are both comfortably inside float64 range (max
@@ -865,6 +904,9 @@ class BaselinePythonEngine(TimecourseEngine):
             "residual_variance": residual_variance,
             "residual_sd": math.sqrt(residual_variance) if residual_variance >= 0 else float("nan"),
             "n_sites": len(selected_series),
+            "n_sites_total": len(request.nucleotides),
+            "chi2_red": self._relative_reduced_chisq(
+                sse_total, degrees_of_freedom, selected_series, single_fit_cache),
             "n_success": n_success,
             "bounds_lo": lo,
             "bounds_hi": hi,

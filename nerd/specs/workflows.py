@@ -302,6 +302,13 @@ class TimecourseOptions(WorkflowOptions):
     exclude: Optional[Names] = opt(None, "Samples (names or IDs) to leave out of their groups.")
     uses: Optional[Dict[str, str]] = opt(None, "Sample -> the mut_count result ID it uses.")
     owner: Optional[str] = opt(None, "Use only this person's mut_count results.")
+    kdeg_seed: Optional[str] = opt(
+        None, "A result whose kdeg seeds each group's fit, recorded as a kdeg_seed use: a timecourse result "
+              "(its global kdeg), an nmr_kinetic_fit degradation result (its k), or a tempgrad result with an "
+              "Arrhenius fit (res_...[:target label], k at the group's temperature).")
+    notes: Optional[Dict[str, Any]] = opt(
+        None, "Words kept with the result's settings but not in its settings hash, so they never make a new "
+              "version (a refit records why it dropped what it dropped here).")
 
     @field_validator("global_metadata")
     @classmethod
