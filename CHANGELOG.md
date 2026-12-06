@@ -2,27 +2,57 @@
 
 ## 0.3.0 (2026-12-05)
 
-This release is a hard break. nerd 0.3 keeps a project in new store files
-and does not read or migrate a 0.2 database: re-create the project with
-`nerd project new` and import its inputs again with `nerd create samples`.
+This release is a hard break. What 0.2 called a project is now an
+experiment. nerd 0.3 keeps an experiment in new store files and does not
+read or migrate a 0.2 database: create an experiment with
+`nerd experiment new` and import its inputs again with `nerd create samples`.
 Configs written for 0.2 need the changes below; nerd reports each one with
 an error that names the replacement.
 
 ### Breaking changes
 
+**A project is now an experiment**
+
+0.2's project, a folder with `.nerd/`, is called an experiment wherever you
+see it: commands, flags, files, IDs, JSON keys, messages and the docs. The
+old names are not aliases: `nerd project ...` and `--project` exit 2 naming
+the new name, `NERD_PROJECT` is an error naming `NERD_EXPERIMENT`, and a
+folder with `.nerd/project.toml` and no `.nerd/experiment.toml` is refused
+as a 0.2 project. The code still says project (`ProjectConfig`,
+`find_project`).
+
+| Was | Now |
+|---|---|
+| `nerd project new\|open\|list` | `nerd experiment new\|open\|list` (`nerd init` is unchanged) |
+| `--project PATH` | `--experiment PATH`, on every command and before the command |
+| `NERD_PROJECT` | `NERD_EXPERIMENT` |
+| `.nerd/project.toml`, `[project]` | `.nerd/experiment.toml`, `[experiment]` |
+| `project_uuid`, `prj_...` IDs | `experiment_id`, `exp_...` IDs (in `experiment.toml`, each store's `nerd_meta` and the reader's `nerd_files` table) |
+| `project:<path>` (stored input paths) | `experiment:<path>` |
+| `[[recent_projects]]` in the user config | `[[recent_experiments]]` |
+| the settings source and `--scope` value `project` | `experiment` (also `experiment default` in `--dry-run` sources) |
+| JSON `project_root`, `project_uuid`, `projects` | `experiment_root`, `experiment_id`, `experiments` |
+| JSON `project_id` (the name) | `name` (`nerd init`, `nerd experiment new`), `experiment` (`nerd config validate`) |
+| JSON `project` (`config show --resolved`, `defaults show`) | `experiment` |
+| web UI `project_dir`, `project_id`, `project_file` | `experiment_dir`, `experiment_name`, `experiment_file` |
+| registry status `project_only` | `experiment_only` |
+| `nerd doctor` check `project` | `experiment` |
+
 **Store layout, no migration**
 
-- A project's imports live in `.nerd/inputs.sqlite`, written only by the
-  project owner's `create` tasks. Each person's results live in
+- An experiment's imports live in `.nerd/inputs.sqlite`, written only by the
+  experiment owner's `create` tasks. Each person's results live in
   `.nerd/results/<netid>.sqlite`, created on that person's first write.
   Results are versioned per subject (sample, reaction group, NMR reaction,
   series); a rerun makes a new version instead of overwriting. All IDs are
   global strings (`tsk_`, `res_`, `smp_`, `grp_`, `nmr_`, `con_`, `buf_`,
-  `prb_`, `prj_`). See [docs/design/store-schema.md](docs/design/store-schema.md).
-- A 0.2 project (`.nerd/nerd.sqlite`, or a `[paths].database` in
-  `project.toml`) is refused with one line and a hint to re-create the
-  project and re-import. There is no migration.
-- `nerd project new` / `nerd init` create the empty inputs store instead of
+  `prb_`, `exp_`). See [docs/design/store-schema.md](docs/design/store-schema.md).
+- A 0.2 project is refused with one line and a hint to create an
+  experiment and re-import: a folder with `.nerd/project.toml` and no
+  `.nerd/experiment.toml`, or with a 0.2 database (`.nerd/nerd.sqlite`, or
+  the file a `[paths].database` names) and no inputs store. There is no
+  migration.
+- `nerd experiment new` / `nerd init` create the empty inputs store instead of
   the 0.2 database. `--db` is gone from every command; `[paths].database`
   is read only to find a 0.2 database to refuse.
 
@@ -84,7 +114,7 @@ on degradation fits matches nothing.
   `v_probe_site_rates` remain as views.
 - `nerd db migrate` is removed: it prints the 0.2 refusal. `nerd db path`
   and `nerd db reaction-groups` are removed. `nerd db info` describes the
-  project's store files; `nerd db check` (new) reports references that
+  experiment's store files; `nerd db check` (new) reports references that
   resolve in no file and exits 1 when one is an error.
 - `nerd doctor` checks the store files instead of the database.
 
@@ -113,10 +143,10 @@ on degradation fits matches nothing.
 
 **Web UI**
 
-- `webui edit` browses the project's inputs read-only. Editing inputs in
+- `webui edit` browses the experiment's inputs read-only. Editing inputs in
   place returns in a later release; fix the sheet or config and import it
   again.
-- `webui create` has an "Import into project" button that runs the create
+- `webui create` has an "Import into experiment" button that runs the create
   task on the configs Generate wrote and shows what it imported.
 - The web UI has no database override.
 
@@ -135,10 +165,10 @@ on degradation fits matches nothing.
   unweighted unless every point has an error. Refit NMR Arrhenius results
   made with 0.2.
 
-### Settings levels: lab, user, project
+### Settings levels: lab, user, experiment
 
 nerd now reads settings from three levels. See
-[Projects and configuration](docs/guides/projects-and-config.md#three-levels-of-settings),
+[Experiments and configuration](docs/guides/experiments-and-config.md#three-levels-of-settings),
 [setup](docs/cli/setup.md) and [lab](docs/cli/lab.md).
 
 - **Lab:** `<lab>/lab.toml` in a synced lab folder holds shared executor
@@ -147,19 +177,20 @@ nerd now reads settings from three levels. See
 - **User:** `$NERD_CONFIG`, else `$XDG_CONFIG_HOME/nerd/config.toml`, else
   `~/.config/nerd/config.toml`. It holds `[user]` name and NetID, the
   `[lab]` path, personal executor fields (`host`, `netid`, your own
-  `/scratch` folders, `account`, `resources`) and your recent projects.
-- **Project:** `.nerd/project.toml`, as before.
+  `/scratch` folders, `account`, `resources`) and your recent experiments.
+- **Experiment:** `.nerd/experiment.toml` (0.2's `.nerd/project.toml`).
 - Precedence, most specific first: flag, environment
-  (`NERD_SSH_HOST_<NAME>`), project, user, lab, packaged preset.
+  (`NERD_SSH_HOST_<NAME>`), experiment, user, lab, packaged preset.
   - For the executor fields that are yours (`host`, `netid`,
     `remote_base_dir`, `container_cache_dir`, `account`, `resources`), the
-    user config comes before the project: flag, environment, user, project,
-    lab, preset. Your alias, `/scratch` and allocation then apply in a
-    labmate's project, even one with literal values, without editing it.
+    user config comes before the experiment: flag, environment, user,
+    experiment, lab, preset. Your alias, `/scratch` and allocation then apply
+    in a labmate's experiment, even one with literal values, without editing
+    it.
   - Executors merge field by field, and `resources` and `env` key by key.
-  - A project's `[qc.<workflow>.<check>]` replaces the lab's entry for that
+  - An experiment's `[qc.<workflow>.<check>]` replaces the lab's entry for that
     check.
-  - `[defaults.<workflow>]` (lab, then project) is merged under each analysis
+  - `[defaults.<workflow>]` (lab, then experiment) is merged under each analysis
     YAML's block for that workflow. The YAML wins, and the defaults count in
     the cache hash.
 - `{user}` in an executor field becomes the NetID when the executor is used.
@@ -175,7 +206,7 @@ nerd now reads settings from three levels. See
 
 ### Added
 
-- **`nerd create`** imports inputs (the project owner only):
+- **`nerd create`** imports inputs (the experiment owner only):
   - `nerd create samples SHEET_OR_CONFIG` imports a create config or a
     sample sheet (`--label` names a sheet's run); a FASTQ folder exits 2
     with a hint to build a sheet with `nerd samples infer`;
@@ -184,7 +215,7 @@ nerd now reads settings from three levels. See
   - `nerd create group LABEL --varies V [--samples A,B] [--from-group G]`
     makes a reaction group of samples already imported, checked like a
     group in an import, recorded as a create task labelled `group_LABEL`.
-  Each takes `--dry-run`, `--json` and `--project`; a failure prints
+  Each takes `--dry-run`, `--json` and `--experiment`; a failure prints
   `Create failed:`.
 - A `reaction_groups` entry (in a create config or sheet) may list
   `samples:`, sample names or `smp_` IDs of the same import or already
@@ -195,12 +226,12 @@ nerd now reads settings from three levels. See
   and `--set KEY=VALUE` (a dotted key of the step's block, `run.KEY` for
   the run block; values read as YAML, with `70_3` kept a string) set keys
   of the step's block, with or without CONFIG. See
-  [Run a step with flags](docs/guides/projects-and-config.md#run-a-step-with-flags).
-  - The config is merged as lab defaults, project defaults, CONFIG, then
+  [Run a step with flags](docs/guides/experiments-and-config.md#run-a-step-with-flags).
+  - The config is merged as lab defaults, experiment defaults, CONFIG, then
     flags, and checked like a YAML file (strict keys, did-you-mean). A flag
     the step has no key for is an error.
   - `--dry-run` shows each value with its source (`lab default`,
-    `project default`, `project`, `file`, `flag`, `default`); the dry-run
+    `experiment default`, `experiment`, `file`, `flag`, `default`); the dry-run
     JSON adds `config` and `sources`.
   - With no CONFIG and nothing that selects (a flag, a `--set` or a
     default), the run stops (exit 1); for mut_count the hint lists the
@@ -213,7 +244,7 @@ nerd now reads settings from three levels. See
   directory, report), and `pick|reject|unpick RESULT_ID...` for your own
   results (all or none; another person's result fails naming them). JSON
   is schema 1.0.
-- `nerd.services`: one layer under the CLI for projects, inputs, runs,
+- `nerd.services`: one layer under the CLI for experiments, inputs, runs,
   results, tasks and status. Services take explicit arguments, never print
   or prompt, return JSON-serializable data, and raise nerd errors with
   hints; the commands (now one module per group in `nerd/commands/`) are
@@ -231,18 +262,18 @@ nerd now reads settings from three levels. See
     differences.
   - Each entry records `added_by`.
 - `nerd lab registry list [TYPE]` lists the registry.
-- `nerd project new` is `nerd init`. `nerd project open [PATH]` checks that a
-  project loads and lists it in recent projects; `nerd project list` shows
-  recent projects.
+- `nerd experiment new` is `nerd init`. `nerd experiment open [PATH]` checks
+  that an experiment loads and lists it in recent experiments;
+  `nerd experiment list` shows recent experiments.
 - `nerd config where KEY` prints a setting's value, its source and file, and
   what it overrode.
 - `nerd executor show NAME` prints every resolved field of an executor with
   its source.
 - `nerd doctor` has a settings section that checks the user config and the
   lab.
-- `project.toml` accepts `[project] owner` and `project_uuid`, and a
+- `experiment.toml` accepts `[experiment] owner` and `experiment_id`, and a
   `[defaults.<workflow>]` table.
-- `nerd.ids` has a `project` kind (`prj_` + UUIDv7).
+- `nerd.ids` has an `experiment` kind (`exp_` + UUIDv7).
 - Every settings command takes flags and `--json`, and works without a
   terminal.
 - **Setup questions.** In a terminal, `nerd setup` without `--name` or
@@ -264,18 +295,18 @@ nerd now reads settings from three levels. See
   Otherwise a missing answer exits 2 naming its flag. Every change to the
   shared `lab.toml` needs a yes in a terminal or `--yes`.
 - `nerd executor add NAME` adds an executor, or your own settings for one
-  the project or lab defines. Shared fields go to the project or the lab
+  the experiment or lab defines. Shared fields go to the experiment or the lab
   (`--scope`), personal ones to your user config. Without a terminal it
   writes only what the flags say:
   `nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input`.
 - `nerd executor list`, `nerd executor test NAME [--offline]` and
-  `nerd executor remove NAME [--scope project|lab|user]`.
+  `nerd executor remove NAME [--scope experiment|lab|user]`.
   - `test` checks SSH, Slurm, the remote folders, the container runtime and
     the ShapeMapper image, and creates nothing.
-  - `remove` puts the project's default executor back to `local` when it
+  - `remove` puts the experiment's default executor back to `local` when it
     goes.
 - `nerd defaults show [STEP]`, `nerd defaults set STEP KEY=VALUE...
-  [--unset KEY] [--scope project|lab]` and `nerd defaults edit STEP`.
+  [--unset KEY] [--scope experiment|lab]` and `nerd defaults edit STEP`.
   - `show` lists each option with its value, source and meaning.
   - `set` checks dotted keys against the step spec, with did-you-mean.
   - `edit` is a form built from the spec, in a terminal.
@@ -287,13 +318,13 @@ nerd now reads settings from three levels. See
 
 ### Changed
 
-- `nerd init` (`nerd project new`) writes `owner` and `project_uuid`.
+- `nerd init` (`nerd experiment new`) writes `owner` and `experiment_id`.
   - `owner` is your NetID, or your computer login before `nerd setup`.
-  - It adds the project to the recent projects in your user config.
-  - Projects without these keys load as before.
-- Loading a project also reads your user config and, if you joined one, the
-  lab. A user config or `lab.toml` that does not validate is now an error
-  when a project loads. A joined lab folder that is missing or unreadable
+  - It adds the experiment to the recent experiments in your user config.
+  - An `experiment.toml` without these keys loads.
+- Loading an experiment also reads your user config and, if you joined one,
+  the lab. A user config or `lab.toml` that does not validate is now an error
+  when an experiment loads. A joined lab folder that is missing or unreadable
   (not synced yet) is one warning naming the path, and nerd goes on without
   the lab's settings; `lab add` and `lab registry list` still fail.
 - The cache hash and task signature leave out the executor fields a person
@@ -312,10 +343,10 @@ nerd now reads settings from three levels. See
 - `nerd setup`: `--name` and `--netid` are no longer required. In a terminal
   it asks for them. Without a terminal it uses the saved values, and exits 2
   naming the flag when there are none.
-- `[defaults.<workflow>]` in `lab.toml` and `project.toml` is checked against
-  the engine's options even when it names no engine (the workflow's default
-  engine is assumed), so an unknown `params` key is now an error when the
-  project loads.
+- `[defaults.<workflow>]` in `lab.toml` and `experiment.toml` is checked
+  against the engine's options even when it names no engine (the workflow's
+  default engine is assumed), so an unknown `params` key is now an error when
+  the experiment loads.
 
 ## 0.2.0 (2026-11-15)
 
