@@ -10,8 +10,9 @@ answers fails with PromptCancelled instead of hanging.
 from __future__ import annotations
 
 from contextlib import contextmanager
+import shlex
 import subprocess
-from typing import Iterator, List, Optional, Tuple, Union
+from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
@@ -44,15 +45,18 @@ MODULES = ("/hpc/software/lmod/Core:\nsingularity/3.8.1\nsingularityce/4.3.1-gcc
 
 
 class FakeCluster:
-    """Answers the shell commands setup and `executor test` send; records them.
+    """Answers the shell commands setup, `executor test` and the sample draft's FASTQ listing send; records them.
 
     Use ``factory`` wherever a runner factory is expected, or patch
     ``nerd.settings.remote.default_runner_factory`` to return it.
     """
 
     def __init__(self, *, ssh_ok: Union[bool, List[bool]] = True, modules: str = MODULES, dirs_ok: bool = True,
-                 image: bool = False, slurm: bool = True, runtime: bool = True) -> None:
+                 image: bool = False, slurm: bool = True, runtime: bool = True,
+                 files: Optional[Dict[str, List[str]]] = None) -> None:
         self.ssh_ok = ssh_ok
+        #: Folder -> the names of the files in it, for `find DIR -maxdepth 1 -type f -print`.
+        self.files = dict(files or {})
         self.modules = modules
         self.dirs_ok = dirs_ok
         self.image = image
@@ -92,4 +96,12 @@ class FakeCluster:
             return done(0, "singularity-ce version 4.3.1\n") if self.runtime else done(1)
         if command.startswith("test -f") or command.startswith("test -r"):
             return done(0) if self.image else done(1)
+        if command.startswith("find "):
+            words = shlex.split(command)
+            folder = words[1]
+            if words[2:] != ["-maxdepth", "1", "-type", "f", "-print"]:
+                raise AssertionError("unexpected command: %s" % command)
+            if folder not in self.files:
+                return done(1, "", "find: '%s': No such file or directory" % folder)
+            return done(0, "".join("%s/%s\n" % (folder.rstrip("/"), name) for name in self.files[folder]))
         raise AssertionError("unexpected command: %s" % command)

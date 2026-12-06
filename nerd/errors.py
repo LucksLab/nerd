@@ -34,6 +34,20 @@ class NotOwnerError(NerdUserError):
     """
 
 
+class NotFoundError(NerdUserError):
+    """No such experiment, result, task, draft row or group.
+
+    The web API answers it with 404 (it is ``nerd.api.deps.NotFoundError``).
+    """
+
+
+class ConflictError(NerdUserError):
+    """A change based on a stale state, e.g. an old sample-draft revision.
+
+    The web API answers it with 409 (it is ``nerd.api.deps.ConflictError``).
+    """
+
+
 class ConfigError(NerdUserError):
     """An analysis config (YAML) that does not match its workflow spec."""
 

@@ -103,9 +103,18 @@ def _remote_run(profile: ExecutorProfile, command: Iterable[str], timeout: int =
         raise FastqSourceError("Timed out connecting to remote HPC alias %r." % profile.name) from exc
 
 
-def list_remote_directory(directory: str, profile: ExecutorProfile) -> List[str]:
-    """List regular files in a remote directory, returning their basenames."""
-    result = _remote_run(profile, ["find", directory, "-maxdepth", "1", "-type", "f", "-print"])
+def list_remote_directory(directory: str, profile: ExecutorProfile, runner: Any = None) -> List[str]:
+    """List regular files in a remote directory, returning their basenames.
+
+    ``runner`` is a :mod:`nerd.settings.remote` runner (``run(command,
+    timeout)``), as the sample draft passes; without one the listing runs
+    over this module's own ``ssh``.
+    """
+    command = ["find", directory, "-maxdepth", "1", "-type", "f", "-print"]
+    if runner is not None:
+        result = runner.run(shlex.join(command), timeout=30)
+    else:
+        result = _remote_run(profile, command)
     if result.returncode != 0:
         message = (result.stderr or result.stdout or "remote listing failed").strip()
         raise FastqSourceError(

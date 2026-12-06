@@ -1,8 +1,9 @@
 """FastAPI layer for the nerd create, edit, view and analyze workspaces.
 
 Deliberately thin: every endpoint translates HTTP to a call into
-nerd.sheetbuilder (the create workspace), nerd.read (the browse and analyze
-workspaces) or nerd.tasks (importing a generated sheet) and back.
+nerd.services.draft (the create workspace's sample draft, which the web API
+and the terminal wizard share) or nerd.read (the browse and analyze
+workspaces) and back.
 
 Every mutating endpoint returns the *whole* new state (rows, entity
 resolution, validation summary) so the frontend never has to stitch
@@ -26,6 +27,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from nerd.errors import ConflictError, NerdUserError, NotFoundError, NotOwnerError
+from nerd.services import draft as draft_service
 from nerd.sheetbuilder import export as export_mod
 from nerd.sheetbuilder import fillers
 from nerd.sheetbuilder.catalog import ENTITY_FIELDS, LOOKUP_FIELDS
@@ -33,16 +36,8 @@ from nerd.sheetbuilder.groups import (
     GROUP_KEY_COLUMNS, ReactionGroup, parse_ladder_text,
 )
 from nerd.sheetbuilder.model import ENTITY_COLUMNS, SAMPLE_COLUMNS, MANUAL
-from nerd.sheetbuilder.pattern import TokenSpec, compile_pattern, parse_name
-from nerd.sheetbuilder.pattern.compile import PatternError
-from nerd.sheetbuilder.pattern.tokens import DEFAULT_TOKENS_PATH
 from nerd.sheetbuilder.session import Session
-from nerd.sheetbuilder.validate import validate
-from nerd.fastq_sources import (
-    FastqSourceError, LOCAL, SRA, list_remote_directory, normalize_source,
-    profile_for_source, remote_profiles,
-)
-from nerd.inputs.issues import Issue, added_counts
+from nerd.fastq_sources import LOCAL, SRA, remote_profiles
 from nerd.read import open_project_reader
 from nerd.webui import analysis
 from nerd.webui.structure import StructurePredictionError, predict_mfe_structure
@@ -66,6 +61,33 @@ def _require_session() -> Session:
     if not session.connected:
         raise HTTPException(400, "Connect to an experiment folder first.")
     return session
+
+
+def _http(exc: NerdUserError) -> HTTPException:
+    """A service's user error as this page shows it: the message (and hint) in ``detail``."""
+    from nerd.store.errors import LeaseError
+
+    if isinstance(exc, NotOwnerError):
+        status = 403
+    elif isinstance(exc, NotFoundError):
+        status = 404
+    elif isinstance(exc, (ConflictError, LeaseError)):
+        status = 409
+    else:
+        status = 400
+    detail = str(exc)
+    if exc.hint:
+        detail += " " + exc.hint
+    return HTTPException(status, detail)
+
+
+@contextmanager
+def _service() -> Iterator[None]:
+    """Run a draft service call; its user errors become HTTP errors."""
+    try:
+        yield
+    except NerdUserError as exc:
+        raise _http(exc) from exc
 
 
 def set_server(server: Optional[Any]) -> None:
@@ -95,7 +117,13 @@ def _request_server_shutdown() -> None:
 def _state(save: bool = True) -> Dict[str, Any]:
     """The single payload every mutation returns."""
     if save and session.connected:
-        session.save_draft()
+        try:
+            session.save_draft()
+        except NerdUserError as exc:
+            # Not the owner, or the draft changed elsewhere (the terminal
+            # wizard, another window): drop this change and show the file's.
+            session.open(session.project_config)
+            raise _http(exc) from exc
 
     resolution: Dict[str, Dict[str, str]] = {}
     for column, entity_type in ENTITY_COLUMNS.items():
@@ -103,15 +131,7 @@ def _state(save: bool = True) -> Dict[str, Any]:
         if values:
             resolution[column] = session.catalog.resolve_many(entity_type, values)
 
-    report = validate(
-        session.sheet,
-        session.catalog,
-        project_dir=str(session.project_dir) if session.project_dir else None,
-        executors=session.project_config.executors if session.project_config else {},
-    ) if session.sheet.rows else {
-        "ok": False, "error_count": 0, "warning_count": 0, "by_code": {},
-        "resolution_queue": [], "issues": [], "truncated": False,
-    }
+    report = session.validation()
 
     return {
         "mode": _mode,
@@ -122,7 +142,9 @@ def _state(save: bool = True) -> Dict[str, Any]:
         "inputs_store": str(session.inputs_store) if session.inputs_store else None,
         "output_dir": str(session.output_dir) if session.output_dir else None,
         "label": session.label,
+        "revision": session.revision,
         "pattern": session.pattern,
+        "patterns": list(session.patterns),
         "fq_dir": session.fq_dir,
         "fq_source": session.fq_source,
         "fq_source_choices": [
@@ -267,13 +289,16 @@ def get_timecourse_data(
 
 @app.get("/api/tokens")
 def list_tokens() -> Dict[str, Any]:
+    """nerd's built-in tokens and yours (the user config's [tokens])."""
+    with _service():
+        tokens = draft_service.list_tokens()["tokens"]
     return {
-        name: {
-            "name": spec.name, "maps_to": spec.maps_to,
-            "normalize": spec.normalize, "description": spec.description,
-            "value_map": spec.value_map, "match": spec.match,
+        item["name"]: {
+            "name": item["name"], "maps_to": item["column"],
+            "normalize": item["normalize"], "description": item["description"],
+            "value_map": item["values"], "match": item["match"], "source": item["source"],
         }
-        for name, spec in session.registry.all().items()
+        for item in tokens
     }
 
 
@@ -288,18 +313,17 @@ class TokenUpsert(BaseModel):
 
 @app.post("/api/tokens")
 def upsert_token(req: TokenUpsert) -> Dict[str, Any]:
-    if req.maps_to and req.maps_to not in SAMPLE_COLUMNS:
-        raise HTTPException(400, "maps_to must be one of the sheet columns.")
-    session.registry.register(TokenSpec(**req.dict()))
-    session.registry.save(DEFAULT_TOKENS_PATH)
+    """Save one of your tokens (in your user config; nerd's own tokens are never rewritten)."""
+    with _service():
+        draft_service.save_token(req.name, column=req.maps_to, normalize=req.normalize,
+                                 values=req.value_map, match=req.match, description=req.description)
     return {"ok": True}
 
 
 @app.delete("/api/tokens/{name}")
 def delete_token(name: str) -> Dict[str, Any]:
-    if not session.registry.remove(name):
-        raise HTTPException(404, "No token named %r." % name)
-    session.registry.save(DEFAULT_TOKENS_PATH)
+    with _service():
+        draft_service.delete_token(name)
     return {"ok": True}
 
 
@@ -316,45 +340,13 @@ class FastqIngest(BaseModel):
 
 @app.post("/api/ingest/fastq")
 def ingest_fastq(req: FastqIngest) -> Dict[str, Any]:
+    """List the FASTQ folder (here, or on a cluster over SSH), or read a pasted listing."""
     _require_session()
-    try:
-        source = normalize_source(req.fq_source)
-    except FastqSourceError as exc:
-        raise HTTPException(400, str(exc))
-    if source == SRA:
-        raise HTTPException(400, "SRA pulling is reserved for a future release; choose local or a remote HPC alias.")
-    if req.scan_local or (req.scan_source and source == LOCAL):
-        try:
-            filenames = fillers.scan_directory(req.fq_dir)
-        except FileNotFoundError as exc:
-            raise HTTPException(400, str(exc))
-        if not filenames:
-            raise HTTPException(400, "No fastq files found in %s" % req.fq_dir)
-    elif not req.scan_source:
-        filenames = fillers.parse_listing(req.listing or "")
-        if not filenames:
-            raise HTTPException(
-                400,
-                "No fastq filenames found in that listing. Paste the output of "
-                "`ls` (or `ls -l`) from the folder holding the fastq files.",
-            )
-    else:
-        try:
-            executors = session.project_config.executors if session.project_config else {}
-            filenames = list_remote_directory(req.fq_dir, profile_for_source(source, executors))
-            filenames = [
-                name for name in filenames
-                if name.lower().endswith(fillers.FASTQ_SUFFIXES)
-            ]
-        except (FastqSourceError, FileNotFoundError) as exc:
-            raise HTTPException(400, str(exc))
-        if not filenames:
-            raise HTTPException(400, "No files found in %s via %s." % (req.fq_dir, source))
-    result = fillers.fastq_scan(
-        session.sheet, filenames, req.fq_dir, fq_source=source, replace=req.replace
-    )
-    session.fq_dir = req.fq_dir
-    session.fq_source = source
+    source = LOCAL if req.scan_local else req.fq_source
+    listing = None if (req.scan_local or req.scan_source) else (req.listing or "")
+    with _service():
+        listed = session.list_fastqs(source=source, dir=req.fq_dir, listing=listing, replace=req.replace)
+    result = dict(listed, total_files=listed["files"])
     return {"result": result, "state": _state()}
 
 
@@ -367,14 +359,9 @@ class NamesIngest(BaseModel):
 def ingest_names(req: NamesIngest) -> Dict[str, Any]:
     """Fallback path: plain sample names, no fastq files to pair."""
     _require_session()
-    names = [n.strip() for n in (req.names or "").splitlines() if n.strip()]
-    if not names:
-        raise HTTPException(400, "No sample names provided.")
-    if req.replace:
-        session.sheet.clear()
-    for name in names:
-        session.sheet.add_row({"sample_name": name}, origin=fillers.FASTQ)
-    return {"result": {"added": len(names)}, "state": _state()}
+    with _service():
+        listed = session.list_fastqs(names=req.names or "", replace=req.replace)
+    return {"result": {"added": listed["added"]}, "state": _state()}
 
 
 # ---------------------------------------------------------------- fills
@@ -387,16 +374,16 @@ class PatternPreview(BaseModel):
 @app.post("/api/pattern/preview")
 def preview_pattern(req: PatternPreview) -> Dict[str, Any]:
     _require_session()
-    try:
-        compiled = compile_pattern(req.pattern, session.registry)
-    except PatternError as exc:
-        raise HTTPException(400, str(exc))
-    rows = []
-    for row in session.sheet.rows[: max(1, req.limit)]:
-        name = str(row.get("sample_name") or "")
-        parsed = parse_name(name, compiled, session.registry)
-        rows.append({"sample_name": name, **parsed})
-    return {"rows": rows, "warnings": compiled.warnings, "regex": compiled.regex.pattern}
+    with _service():
+        preview = session.preview_patterns([req.pattern], limit=max(1, req.limit))
+    info = preview["patterns"][0]
+    if info["error"]:
+        raise HTTPException(400, info["error"])
+    rows = [{"sample_name": item["sample_name"], "matched": item["pattern"] is not None,
+             "values": item["values"], "raw": item["raw"], "trailing": item["trailing"]}
+            for item in preview["rows"]]
+    return {"rows": rows, "warnings": info["warnings"], "matched": preview["matched"],
+            "total": preview["total"]}
 
 
 class PatternApply(BaseModel):
@@ -408,14 +395,8 @@ class PatternApply(BaseModel):
 @app.post("/api/fill/pattern")
 def fill_pattern(req: PatternApply) -> Dict[str, Any]:
     _require_session()
-    try:
-        result = fillers.pattern_fill(
-            session.sheet, req.pattern, session.registry,
-            uids=req.uids, force=req.force,
-        )
-    except PatternError as exc:
-        raise HTTPException(400, str(exc))
-    session.pattern = req.pattern
+    with _service():
+        result = session.apply_patterns([req.pattern], force=req.force, rows=req.uids)
     return {"result": result, "state": _state()}
 
 
@@ -428,10 +409,8 @@ class BatchApply(BaseModel):
 @app.post("/api/fill/batch")
 def fill_batch(req: BatchApply) -> Dict[str, Any]:
     _require_session()
-    try:
-        result = fillers.batch_fill(session.sheet, req.column, req.value, uids=req.uids)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
+    with _service():
+        result = session.fill(req.column, req.value, rows=req.uids)
     return {"result": result, "state": _state()}
 
 
@@ -542,31 +521,8 @@ class EntityCreate(BaseModel):
 @app.post("/api/entities")
 def create_entity(req: EntityCreate) -> Dict[str, Any]:
     _require_session()
-    if req.entity_type not in ENTITY_FIELDS:
-        raise HTTPException(400, "Unknown entity type %r." % req.entity_type)
-
-    record = dict(req.record)
-    missing = [
-        field["name"] for field in ENTITY_FIELDS[req.entity_type]
-        if field.get("required") and not str(record.get(field["name"], "")).strip()
-    ]
-    if missing:
-        raise HTTPException(400, "Missing required field(s): %s" % ", ".join(missing))
-
-    collision = session.catalog.collision(req.entity_type, record)
-    if collision:
-        raise HTTPException(409, collision)
-
-    if req.entity_type == "construct":
-        try:
-            record["nt_rows"] = req.nt_rows or export_mod.default_nt_rows(
-                record.get("sequence", "")
-            )
-            export_mod.validate_primer_annotations(record["nt_rows"])
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-
-    session.catalog.stage(req.entity_type, record)
+    with _service():
+        session.stage(req.entity_type, req.record, nt_rows=req.nt_rows)
     return {"state": _state()}
 
 
@@ -653,72 +609,38 @@ class GenerateRequest(BaseModel):
 
 @app.post("/api/generate")
 def generate(req: GenerateRequest) -> Dict[str, Any]:
+    """Write the YAML and CSV files `nerd create samples` imports (refused while the sheet has errors)."""
     active = _require_session()
-    report = validate(
-        active.sheet, active.catalog, project_dir=str(active.project_dir),
-        executors=active.project_config.executors if active.project_config else {},
-    )
-    if not report["ok"] and not req.ignore_errors:
-        raise HTTPException(
-            400,
-            "%d problem(s) still need fixing before this sheet can be created."
-            % report["error_count"],
-        )
-    result = export_mod.export(
-        active.sheet, active.catalog, str(active.project_dir), active.label,
-        mode=req.mode, project_config=active.project_config,
-    )
-    active.last_export = result
-    return {"result": result, "validation": report, "state": _state()}
+    with _service():
+        written = active.write_config(csv=req.mode == export_mod.CSV_ONLY, ignore_errors=req.ignore_errors)
+    result = dict(active.last_export or {}, paths=written["paths"])
+    return {"result": result, "validation": active.validation(), "state": _state(save=False)}
 
 
-def _import_outcome(config: str) -> Dict[str, Any]:
-    """Run the create task on one generated config, as `nerd run create CONFIG` would."""
-    from nerd.tasks import service  # deferred: the task layer is only needed to import
-
-    entry: Dict[str, Any] = {"config": Path(config).name, "status": "failed", "task_id": None,
-                             "counts": {}, "issues": [], "error": None}
-    try:
-        outcome = service.run_task("create", config, project=session.project_dir)
-    except Exception as exc:  # a config or store error: show it, as the CLI would
-        entry["error"] = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
-        hint = getattr(exc, "hint", None)
-        if hint:
-            entry["error"] += " (%s)" % hint
-        return entry
-    entry.update(status=outcome.status, task_id=outcome.task_id)
-    summary = outcome.summary
-    metrics = (getattr(summary, "metrics", None) or {}) if summary is not None else {}
-    report = metrics.get("inputs") or {}
-    # counts are {kind: {status: n}}; the page shows what this import added
-    # (new rows, and registry entries copied or added to the lab).
-    entry["counts"] = added_counts(report.get("counts") or {})
-    entry["issues"] = [
-        {"severity": item.get("severity"), "line": Issue(**item).line(), "hint": item.get("hint")}
-        for item in report.get("issues") or []
-    ]
-    if outcome.status == "failed" and not entry["issues"]:
-        entry["error"] = getattr(summary, "message", None) or "The create task failed."
-    return entry
+def _import_outcome(result: Dict[str, Any]) -> Dict[str, Any]:
+    """The import's result (nerd.services.draft.import_samples) as the page lists it."""
+    issues = [{"severity": item.get("severity"), "line": item.get("line"), "hint": item.get("hint")}
+              for item in list(result["errors"]) + list(result["warnings"])]
+    error = None
+    if not result["ok"] and result["status"] == "invalid":
+        error = "Nothing was imported: fix these and import again."
+    return {"config": "the sample draft", "status": result["status"], "task_id": result["task_id"],
+            "counts": result["counts"], "issues": issues, "error": error}
 
 
 @app.post("/api/import")
 def import_generated() -> Dict[str, Any]:
-    """Import the configs the last Generate wrote, in order (constructs and runs, then samples)."""
+    """Import the sample draft, as `nerd create samples` would: all or nothing.
+
+    Constructs, buffers and sequencing runs staged here are imported with the
+    samples in one create task, so a problem anywhere imports nothing.
+    """
     _require_mode("create")
     active = _require_session()
-    configs = (active.last_export or {}).get("configs") or []
-    if not configs:
-        raise HTTPException(400, "Generate the sheet first; there is nothing to import yet.")
-    outcomes: List[Dict[str, Any]] = []
-    for config in configs:
-        outcome = _import_outcome(config)
-        outcomes.append(outcome)
-        if outcome["status"] not in {"completed", "completed_with_warnings", "cached"}:
-            break  # the samples config needs the meta config's constructs and runs
-    active.refresh_catalog()
-    ok = all(o["status"] in {"completed", "completed_with_warnings", "cached"} for o in outcomes)
-    return {"ok": ok and len(outcomes) == len(configs), "outcomes": outcomes, "state": _state()}
+    with _service():
+        result = active.import_samples()
+    outcome = _import_outcome(result)
+    return {"ok": result["ok"], "outcomes": [outcome], "state": _state(save=result["ok"])}
 
 
 @app.post("/api/shutdown")
@@ -742,14 +664,9 @@ def derive_groups(req: GroupDerive) -> Dict[str, Any]:
     """(Re)build the group list from the sheet's buffer/replicate/temperature/
     construct columns, then write labels and any ladder-derived times."""
     active = _require_session()
-    if req.label_template:
-        active.groups.label_template = req.label_template
-    if req.relabel_all:
-        for group in active.groups.groups:
-            group.label = ""
-    result = active.groups.derive(active.sheet)
-    applied = active.groups.apply(active.sheet)
-    return {"result": {**result, **applied}, "state": _state()}
+    with _service():
+        result = active.find_groups(label_template=req.label_template, relabel=req.relabel_all)
+    return {"result": result, "state": _state()}
 
 
 class GroupUpdate(BaseModel):

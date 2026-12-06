@@ -2769,7 +2769,7 @@ $("confirmGenerateBtn").addEventListener("click", async () => {
 });
 
 $("importBtn").addEventListener("click", async () => {
-  // Runs the create task on the configs just written (as `nerd run create`
+  // Imports the sample draft (as `nerd create samples`
   // would) and shows what it imported, or why it imported nothing.
   const button = $("importBtn");
   button.disabled = true;

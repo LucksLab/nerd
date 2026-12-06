@@ -471,14 +471,14 @@ def test_analyze_endpoints_read_through_the_project_reader(webui, tmp_path):
     assert unknown.value.status_code == 400 and "reload the page" in unknown.value.detail
 
 
-def test_import_needs_a_generated_sheet_first(webui, cli_runner, tmp_path):
+def test_an_empty_draft_has_nothing_to_import(webui, cli_runner, tmp_path):
     root = tmp_path / "project"
     _init_project(cli_runner, root)
     webui.set_mode("create")
     webui.connect(webui.ConnectRequest(experiment_dir=str(root)))
     with pytest.raises(HTTPException) as info:
         webui.import_generated()
-    assert info.value.status_code == 400 and "Generate the sheet first" in info.value.detail
+    assert info.value.status_code == 400 and "nothing to import" in info.value.detail
 
 
 def _fill_sheet(session, root):
@@ -513,48 +513,55 @@ def test_generate_then_import_runs_the_create_task(webui, cli_runner, tmp_path):
 
     generated = webui.generate(webui.GenerateRequest())
     assert generated["validation"]["ok"] and len(generated["result"]["configs"]) == 2
+    assert all(Path(path).is_file() for path in generated["result"]["paths"])
     imported = webui.import_generated()
 
+    # One create task imports the staged entities and the samples together.
     assert imported["ok"] is True
-    meta, samples = imported["outcomes"]
-    assert (meta["config"], meta["status"], samples["config"], samples["status"]) == (
-        "create_meta.yaml", "completed", "create_probing_samples.yaml", "completed")
-    assert meta["task_id"].startswith("tsk_") and samples["task_id"].startswith("tsk_")
-    assert meta["counts"]["sequencing_runs"] == 1
-    # The construct and buffer are kept in the project (no lab); the samples copy the built-in dms.
-    assert meta["counts"]["registry"] == 2 and samples["counts"]["registry"] == 1
-    assert (samples["counts"]["samples"], samples["counts"]["reaction_groups"]) == (3, 1)
-    assert any("No lab is joined" in issue["line"] for issue in meta["issues"])
-    assert all(issue["severity"] == "warning" for o in imported["outcomes"] for issue in o["issues"])
+    (outcome,) = imported["outcomes"]
+    assert outcome["status"] == "completed" and outcome["task_id"].startswith("tsk_")
+    assert outcome["counts"]["sequencing_runs"] == 1
+    # The construct and buffer are kept in the project (no lab), and the built-in dms is copied.
+    assert outcome["counts"]["registry"] == 3
+    assert (outcome["counts"]["samples"], outcome["counts"]["reaction_groups"]) == (3, 1)
+    assert any("No lab is joined" in issue["line"] for issue in outcome["issues"])
+    assert all(issue["severity"] == "warning" for issue in outcome["issues"])
     # The catalog now comes from the store: the staged entities resolve to stored rows.
     assert imported["state"]["db_entity_counts"] == {"construct": 1, "buffer": 1, "sequencing_run": 1}
     conn = open_project_reader(root)
     try:
         assert [r[0] for r in conn.execute("SELECT sample_name FROM samples ORDER BY sample_name")] == [
             "s0", "s30", "s60"]
-        assert conn.execute("SELECT COUNT(*) FROM core_tasks").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM core_tasks").fetchone()[0] == 1
     finally:
         conn.close()
 
 
-def test_a_failed_import_stops_before_the_samples(webui, cli_runner, tmp_path):
+def test_a_failed_import_imports_nothing(webui, cli_runner, tmp_path):
+    from nerd.read import open_project_reader
+
     root = tmp_path / "project"
     _init_project(cli_runner, root)
     webui.set_mode("create")
     webui.connect(webui.ConnectRequest(experiment_dir=str(root)))
     _fill_sheet(webui.session, root)
-    # nt_info bases that disagree with the sequence: the meta import refuses the construct.
+    # nt_info bases that disagree with the sequence: the construct is refused, so nothing is imported.
     webui.session.catalog.staged["construct"][0]["sequence"] = "aCGg"
-    webui.generate(webui.GenerateRequest(ignore_errors=True))
 
     imported = webui.import_generated()
 
     assert imported["ok"] is False
-    (meta,) = imported["outcomes"]  # the samples config needs the meta config's rows
-    assert meta["config"] == "create_meta.yaml" and meta["status"] == "failed"
-    errors = [issue["line"] for issue in meta["issues"] if issue["severity"] == "error"]
+    (outcome,) = imported["outcomes"]
+    assert outcome["status"] == "invalid" and outcome["task_id"] is None and outcome["counts"] == {}
+    errors = [issue["line"] for issue in outcome["issues"] if issue["severity"] == "error"]
     assert errors == ["constructs row 1: construct WT: nt_info base 4 is U but the sequence has G there."]
-    assert meta["counts"]["samples"] == 0
+    conn = open_project_reader(root)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM samples").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM sequencing_runs").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM core_tasks").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_webui_create_table_applies_pasted_cells_as_one_batch(cli_runner, tmp_path):

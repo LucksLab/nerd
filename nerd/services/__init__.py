@@ -16,6 +16,9 @@ Modules:
 * :mod:`~nerd.services.projects`: make, open and list projects; who you are;
 * :mod:`~nerd.services.inputs`: import samples, NMR reactions and reaction
   groups (the owner only); list samples, groups and reactions;
+* :mod:`~nerd.services.draft`: the sample draft the New samples wizard
+  builds (list FASTQs, read names, fill, groups, ladders, check, import),
+  and your name tokens and saved time ladders;
 * :mod:`~nerd.services.runs`: build a step's config from defaults, a file
   and overrides, then plan, run or submit it;
 * :mod:`~nerd.services.results`: list and show results; pick, reject or

@@ -12,15 +12,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, Optional
 
-from nerd.errors import NerdUserError
-
-
-class NotFoundError(NerdUserError):
-    """No such experiment, result, task or draft (HTTP 404)."""
-
-
-class ConflictError(NerdUserError):
-    """The request is based on a stale state, e.g. an old draft revision (HTTP 409)."""
+# Both live in nerd.errors so the services (which never import the API)
+# can raise them: NotFoundError is 404, ConflictError (a stale draft
+# revision, ...) is 409.
+from nerd.errors import ConflictError, NotFoundError  # noqa: F401
 
 
 def known_experiments() -> Dict[str, Path]:
