@@ -13,7 +13,8 @@ pytest.importorskip("fastapi")
 
 from fastapi import BackgroundTasks, HTTPException
 
-from nerd.cli import WEBUI_DEFAULT_PORTS, app
+from nerd.cli import app
+from nerd.commands.webui import WEBUI_DEFAULT_PORTS
 from nerd.configuration import resolve_config, validate_config
 from nerd.project import ProjectContext, load_project
 from nerd.sheetbuilder import fillers
@@ -37,7 +38,7 @@ def _init_project(cli_runner, root: Path, *, output: str = "outputs"):
 def _stub_uvicorn_server(monkeypatch):
     observed = {}
 
-    monkeypatch.setattr("nerd.cli._ensure_webui_port_available", lambda *args: None)
+    monkeypatch.setattr("nerd.commands.webui._ensure_webui_port_available", lambda *args: None)
 
     class FakeServer:
         def __init__(self, config):
@@ -357,7 +358,7 @@ def test_webui_refuses_an_occupied_port_before_starting(
             pass
 
     monkeypatch.setattr(
-        "nerd.cli.socket.socket", lambda *args, **kwargs: BusySocket()
+        "nerd.commands.webui.socket.socket", lambda *args, **kwargs: BusySocket()
     )
     port = 9124
     result = cli_runner.invoke(app, [

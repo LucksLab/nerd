@@ -4,7 +4,8 @@ import pytest
 from typer.main import get_command
 
 from nerd import specs
-from nerd.cli import _show_task_row, app
+from nerd.cli import app
+from nerd.commands.task import _show_task_row
 from tests.helpers_cli import TASK_ID, cli_project, task_row, words
 
 

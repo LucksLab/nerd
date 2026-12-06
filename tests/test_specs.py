@@ -8,7 +8,8 @@ import pytest
 import yaml
 
 import nerd
-from nerd.cli import WORKFLOW_SUMMARIES, app
+from nerd.cli import app
+from nerd.commands.describe import WORKFLOW_SUMMARIES
 from nerd.configuration import ConfigValidationError, validate_block
 from nerd.errors import ConfigError
 from nerd.specs import (

@@ -4,7 +4,8 @@ import pytest
 from typer.main import get_command
 
 from nerd import specs
-from nerd.cli import WORKFLOW_SUMMARIES, app
+from nerd.cli import app
+from nerd.commands.describe import WORKFLOW_SUMMARIES
 from nerd.tasks.service import TASKS
 from tests.helpers_cli import cli_project, import_meta, words
 
