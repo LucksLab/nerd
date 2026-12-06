@@ -708,7 +708,47 @@ A4c switches the CLI, the web UI and the demo to the stores, deletes the 0.2 cod
 The schema version stays 1: 0.3.0 is not released.
 
 1. **`mut_count_metrics(result_id, name, value, units)`** (S6, results role, a payload table). A mut_count result's read and alignment metrics, under names that do not depend on the counting tool (`nerd.store.dictionary.MUT_COUNT_METRICS`). `nerd.steps.mut_count.record_mut_count` fills it from the tool's log (`nerd.pipeline.plugins.mutcount.outputs.alignment_metrics`) and the imported modrate profile (`median_depth`, `median_mutation_rate`). A metric the tool does not report is absent, never zero; ShapeMapper 2's log has no `counted_reads`.
-2. **Tables added since a store was made are created on its next write.** `open_store` (writing) creates any table of the schema the file lacks (`schema.create_missing_tables`) before it reinstalls the dictionaries and role guards, so a results or inputs file made by an earlier 0.3 development build keeps working. A reader of such a file sees the new table's view fail until then; code that reads a new table checks that it exists.
+2. **Tables added since a store was made are created on its next write.** `open_store` (writing) creates any table of the schema the file lacks, with its indexes and append-only triggers (`schema.create_missing_tables`), before it reinstalls the dictionaries and role guards (an inputs store guards the results tables too), so a results or inputs file made by an earlier 0.3 development build keeps working. Until then a reader counts a table the file lacks as empty: `Layout.missing` lists the (schema, table) pairs, and the attached and merged readers leave those files out of that table's view (B3b), so someone else's older results file does not stop the experiment from opening.
+3. **`staged_exclusions` and `events`** (B3b, results role, not payload): the drops a person staged for a group's next fit, and the append-only review history. One contiguous block in `nerd/store/schema.py`, after `nmr_params`; see [B3b: the review loop](#b3b-the-review-loop).
+
+A change that alters a column of an existing table still needs a schema version.
+
+## B3b: the review loop
+
+B3b adds what the web UI's review loop needs (ui-handoff-v7 §3 S1–S5, S7, S8): two results tables, a settings rule, two timecourse QC metrics, packaged review thresholds, and the services and routes over them (`nerd/store/review.py`, `nerd/read/progress.py`, `nerd/services/review.py`, `nerd/services/progress.py`, `nerd/services/payloads.py`, `nerd/api/routes/review.py`).
+
+The schema version stays 1; the two tables are item 3 of [Schema changes in 4.5b](#schema-changes-in-45b), and a store made before them gets them as item 2 says.
+
+### Tables
+
+- **`staged_exclusions`** (`stg_` IDs) holds the drops a person staged for the next fit of a reaction group: `owner`, `group_id`, `kind` (`sample` or `point`), `sample_id`, `site` and `valtype` (set for a point, NULL for a sample; a CHECK enforces it), `reason` and `created_at`. A row is the owner's working state, not a result: it is in the owner's results file, has no foreign key into the inputs store (like every results-to-inputs reference), and is deleted when the refit that used it completes. Staging the same drop twice returns the existing row (`created: false`).
+- **`events`** (`evt_` IDs) is the review history: `owner`, `at`, `kind`, `subject_kind`, `subject_id`, `result_id` and `detail_json`. The kinds are `accept`, `unaccept`, `reject`, `stage_drop`, `unstage_drop`, `refit` and `save` (reserved for A6; nothing writes it yet). The table is append-only: the triggers `nerd_append_events_update` and `nerd_append_events_delete` abort an UPDATE or DELETE. A verdict's event is written in the same transaction as its pick; a refit's event is written with the deletion of the staged rows it used.
+
+Both tables are in the RESULTS group, so the reader unions them across results files (`temp.staged_exclusions`, `temp.events`) like every other results table.
+
+### Notes are not hashed
+
+`results.settings_hash` is the SHA-256 of `settings_json` without its `notes` key (`nerd.store.results.UNHASHED_SETTINGS`). `settings_json` still stores the notes. A timecourse block's `notes:` (a mapping) is copied there; a refit writes `{refit_of, drops, kdeg_seed}`. Two runs that differ only in their notes are a cache hit of each other.
+
+### Timecourse metrics and the kdeg seed
+
+- The global rounds (`round2_global` and `round2_global_profiled`) record `n_sites_total` (the sites the group selected) and `chi2_red` in the group-level fit's QC metrics, next to `n_sites` (the sites the global fit kept). `chi2_red` is the global fit's SSE per degree of freedom over the free round's pooled SSE per degree of freedom on the same kept sites. The fits are unweighted, so it is a relative reduced chi-squared: about 1 when one shared k_deg fits as well as one per site. `nerd.steps.timecourse.group_kdeg(conn, result_id)` reads a result's group-level k_deg with these metrics.
+- `timecourse.kdeg_seed` names a result whose k_deg seeds the global fit: a timecourse result (its group-level k_deg), an `nmr_kinetic_fit` result (its degradation k), or a tempgrad Arrhenius fit (`res_...` or `res_...:<target label>`, evaluated at the group's temperature, as `initialize_kdeg_arrhenius` does). It must be a usable result of the same experiment. The task records it as a use with role `kdeg_seed` and writes `initial_kdeg_source` as `<timecourse|nmr|arrhenius>:<label>`. Setting both `kdeg_seed` and `initialize_kdeg_arrhenius` is an error.
+
+### Verdicts and the current version
+
+- The *current version* of a lineage (owner, step, subject) is its highest usable version (`completed` or `completed_with_warnings`) whose pick is not `rejected`. A result is **accepted** when it is the current version and its pick is `picked`, or when it is a `mut_count` result that is current, `completed`, and has no QC check at warn or fail (`accepted_via: "qc"`). A current version that is neither is **fresh**. None of this is stored; `nerd.read.progress` computes it from `pick` and `status`.
+- Accept sets `pick = 'picked'`, unaccept clears it, and reject sets `rejected`, each with an event. Only the result's owner may give a verdict (403 otherwise, as `nerd results pick`). Accepting a version that is not current, or a result that is pending or running, is a conflict (409); accepting a failed result is an error. Rejecting the current version makes the version before it current again, so it can be accepted.
+- Progress states per subject and step are `none`, `ran`, `accepted`, `running`, `excluded` (the chosen timecourse of the group excludes the sample) and `na`; an aggregate adds `partial`. The tree (`/experiments/{e}/tree`) and `nerd status` both use `nerd.read.status.progress_for`, so they agree.
+
+### Refit and history
+
+- **Refit runs synchronously in the request.** `POST /experiments/{e}/groups/{g}/refit` builds a timecourse block from the base version (the given `result_id`, else your current version, else the newest usable one by anyone): its settings, its `counts` uses, its excluded samples plus the staged sample drops, its outliers plus each staged point as `SAMPLE_ID:SITE_BASE:VALTYPE`, and its seed (or the chosen `kdeg_seed`). It runs that block through `nerd.services.runs.run_step` in the request thread (a timecourse runs in-process even when detached, and the API has no background worker yet) with `run.label=refit-<group label>`. Only when the new result is usable are the staged rows deleted and the `refit` event written. `StepRequest.values` was added for this: a mapping merged into the step's block after `--set`.
+- **History.** `/experiments/{e}/history` lists every results file's events and one `run` entry per top-level task (`core_tasks` without a parent), newest first. The run entries are **derived at read time**, not written as events: the task row already records who ran what and when, and a second copy could disagree with it. A run entry has `derived: true` and its task ID as its ID. The cursor is `"<at>|<id>"`.
+
+### Review QC thresholds (D4)
+
+Five checks are review-only: `nerd.qc.REVIEW_CHECKS` (`timecourse.residual_outlier_sd`, `kdeg_ci95_rel`, `global_sites_fraction`, `global_chi2_red`, `kdeg_reference_fold`). No task observes them, so they never change a result's status; the review payloads judge them. They ship with packaged warn levels (`nerd.qc.DEFAULTS`: 3.0, 0.3, 0.5, 1.5, 2.0), which `nerd lab init` writes into the lab's `[qc]` with a comment per check. `Settings.qc_levels(workflow, check)` resolves them flag → experiment → lab → packaged default and returns the source, which the API shows. `residual_outlier_sd` is a placeholder until Edric supplies the lab's value.
 
 ## Open questions for later tasks
 

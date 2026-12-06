@@ -10,6 +10,7 @@ from nerd.errors import NotOwnerError
 from nerd.store import StoreError, open_store
 from nerd.store import results as R
 from nerd.store import review as V
+from nerd.store import schema
 
 PROJECT = "exp_" + uuid.uuid4().hex[:31] + "b"
 
@@ -82,3 +83,60 @@ def test_notes_do_not_change_the_settings_hash(conn):
     assert R.new_result(conn, step="timecourse", subject_kind="reaction_group", subject_id=group, owner="ekc",
                         settings={**settings, "notes": {"drops": []}}, uses=[])[0] == first[0]
     assert R.get_result(conn, first[0]).settings["notes"] == {"drops": [{"reason": "spike"}]}
+
+
+def _without_review_tables(path):
+    """Make ``path`` look like a store written before B3b: no staged_exclusions or events."""
+    raw = sqlite3.connect(str(path))
+    try:
+        triggers = [str(row[0]) for row in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('events', 'staged_exclusions')")]
+        for name in triggers:
+            raw.execute("DROP TRIGGER %s" % name)
+        raw.execute("DROP TABLE events")
+        raw.execute("DROP TABLE staged_exclusions")
+        raw.commit()
+    finally:
+        raw.close()
+
+
+@pytest.mark.parametrize("role", ["results", "inputs"])
+def test_a_store_written_before_the_tables_gets_them_on_its_next_write(tmp_path, role):
+    path = tmp_path / ("ekc.sqlite" if role == "results" else "inputs.sqlite")
+    open_store(path, role, create=True, owner="ekc", project_uuid=PROJECT).close()
+    _without_review_tables(path)
+    reader = open_store(path, role, read_only=True)
+    try:
+        assert set(schema.missing_tables(reader)) == {"events", "staged_exclusions"}
+    finally:
+        reader.close()
+    writer = open_store(path, role, owner="ekc", project_uuid=PROJECT)
+    try:
+        assert schema.missing_tables(writer) == ()
+        names = {row[0] for row in writer.execute("SELECT name FROM sqlite_master")}
+        assert {"idx_events_at", "nerd_append_events_update", "idx_staged_exclusions_group"} <= names
+    finally:
+        writer.close()
+
+
+def test_the_reader_reads_a_results_file_without_the_tables_as_empty(tmp_path):
+    from nerd.read import open_reader, store_file
+
+    inputs = tmp_path / ".nerd" / "inputs.sqlite"
+    mine = tmp_path / ".nerd" / "results" / "ekc.sqlite"
+    old = tmp_path / ".nerd" / "results" / "smf.sqlite"
+    open_store(inputs, "inputs", create=True, owner="ekc", project_uuid=PROJECT).close()
+    conn = open_store(mine, "results", create=True, owner="ekc", project_uuid=PROJECT)
+    V.add_event(conn, owner="ekc", kind="accept")
+    conn.commit()
+    conn.close()
+    open_store(old, "results", create=True, owner="smf", project_uuid=PROJECT).close()
+    _without_review_tables(old)
+    files = [store_file(inputs, "inputs"), store_file(mine, "results"), store_file(old, "results")]
+    for limit in (None, 0):  # attached, then merged
+        reader = open_reader(files, attach_limit=limit)
+        try:
+            assert [row["owner"] for row in reader.execute("SELECT owner FROM temp.events")] == ["ppl_ekc"]
+            assert reader.execute("SELECT count(*) FROM temp.staged_exclusions").fetchone()[0] == 0
+        finally:
+            reader.close()

@@ -684,18 +684,19 @@ def create_tables(conn) -> None:
         conn.execute(sql)
 
 
-def missing_tables(conn) -> Tuple[str, ...]:
-    """Tables of this schema the store lacks, in creation order.
+def missing_tables(conn, schema_name: str = "main") -> Tuple[str, ...]:
+    """Tables of this schema the store at ``schema_name`` lacks, in creation order.
 
     The schema stays version 1 until 0.3.0 is released, so a store made by an
     earlier development build can lack a table added since.
     """
-    present = {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    present = {str(row[0]) for row in conn.execute(
+        "SELECT name FROM \"%s\".sqlite_master WHERE type = 'table'" % schema_name.replace('"', '""'))}
     return tuple(name for name in TABLE_NAMES if name not in present)
 
 
 def create_missing_tables(conn) -> Tuple[str, ...]:
-    """Create the tables (and their indexes) the store lacks, inside the caller's transaction."""
+    """Create the tables (and their indexes and append-only triggers) the store lacks, in the caller's transaction."""
     missing = missing_tables(conn)
     created = set(missing)
     for name, _, sql in TABLES:
@@ -703,6 +704,8 @@ def create_missing_tables(conn) -> Tuple[str, ...]:
             conn.execute(sql)
     for _, sql in INDEXES:
         conn.execute(sql.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1))
+    for _, sql in TRIGGERS:
+        conn.execute(sql.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ", 1))
     return missing
 
 

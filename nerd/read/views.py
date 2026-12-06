@@ -71,10 +71,16 @@ class Layout:
     inputs: Tuple[str, ...]
     results: Tuple[Arm, ...]
     tasks: Tuple[str, ...]
+    #: (schema, table) pairs a file lacks because it was written before the table existed.
+    missing: Tuple[Tuple[str, str], ...] = ()
 
     @property
     def dictionary(self) -> str:
         return self.inputs[0]
+
+    def having(self, table: str, schemas: Sequence[str]) -> List[str]:
+        """The schemas of ``schemas`` whose file has ``table``."""
+        return [name for name in schemas if (name, table) not in self.missing]
 
 
 #: Statuses whose payload is used by default.
@@ -134,7 +140,15 @@ def table_info() -> Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]]:
 # Store tables across files
 # ---------------------------------------------------------------------------
 
+def _no_rows(table: str) -> str:
+    """An empty SELECT with ``table``'s columns: no file being read has the table yet."""
+    columns, _ = table_info()[table]
+    return "SELECT %s WHERE 0" % ", ".join("NULL AS %s" % q(c) for c in columns)
+
+
 def _first_wins(table: str, arms: Sequence[str]) -> str:
+    if not arms:
+        return _no_rows(table)
     columns, key = table_info()[table]
     cols = ", ".join("t.%s" % q(c) for c in columns)
     parts = []
@@ -152,6 +166,8 @@ def _first_wins(table: str, arms: Sequence[str]) -> str:
 
 
 def _every_row(table: str, arms: Sequence[str]) -> str:
+    if not arms:
+        return _no_rows(table)
     columns, _ = table_info()[table]
     cols = ", ".join("t.%s" % q(c) for c in columns)
     return "\nUNION ALL\n".join("SELECT %s FROM %s.%s t" % (cols, q(arm), q(table)) for arm in arms)
@@ -165,13 +181,13 @@ def store_table_views(layout: Layout) -> List[Tuple[str, str]]:
         if name == "nerd_meta":
             continue
         if group == schema.META:
-            sql = _every_row(name, [layout.dictionary])
+            sql = _every_row(name, layout.having(name, [layout.dictionary]))
         elif group in (schema.REGISTRY, schema.INPUTS):
-            sql = _first_wins(name, layout.inputs)
+            sql = _first_wins(name, layout.having(name, layout.inputs))
         elif group == schema.TASKS:
-            sql = _first_wins(name, layout.tasks)
+            sql = _first_wins(name, layout.having(name, layout.tasks))
         else:
-            sql = _every_row(name, result_schemas)
+            sql = _every_row(name, layout.having(name, result_schemas))
         views.append((name, sql))
     return views
 

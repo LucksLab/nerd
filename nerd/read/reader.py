@@ -137,7 +137,9 @@ def _attach_all(conn: ProjectReader, files: Sequence[StoreFile]) -> Tuple[Layout
         # Nobody has results yet: the inputs store's empty results tables stand in, so
         # every view still has one arm.
         results = (Arm(inputs[0], "results"),)
-    return Layout(inputs=inputs, results=results, tasks=tuple(names)), names
+    # A file written before a schema-1 table existed reads as having no rows in it.
+    missing = tuple((n, table) for n in names for table in schema.missing_tables(conn, n))
+    return Layout(inputs=inputs, results=results, tasks=tuple(names), missing=missing), names
 
 
 # ---------------------------------------------------------------------------
@@ -147,10 +149,15 @@ def _attach_all(conn: ProjectReader, files: Sequence[StoreFile]) -> Tuple[Layout
 _SHARED_GROUPS = (schema.REGISTRY, schema.INPUTS, schema.TASKS)
 
 
-def _copy_tables(store: StoreFile) -> List[Tuple[str, bool]]:
-    """(table, first_wins) to copy from a store: shared rows keep the first copy, results rows all."""
+def _copy_tables(store: StoreFile, missing: Sequence[str] = ()) -> List[Tuple[str, bool]]:
+    """(table, first_wins) to copy from a store: shared rows keep the first copy, results rows all.
+
+    ``missing`` are tables the file lacks (written before they existed); nothing is copied from them.
+    """
     tables = []
     for name, group, _ in schema.TABLES:
+        if name in missing:
+            continue
         if group in _SHARED_GROUPS and (store.role in INPUT_ROLES or group == schema.TASKS):
             tables.append((name, True))
         elif group == schema.RESULTS and store.role in RESULT_ROLES:
@@ -177,7 +184,7 @@ def _copy_attached(conn: sqlite3.Connection, store: StoreFile, target: str, inpu
     conn.execute("ATTACH DATABASE ? AS nerd_src", (_uri(store.path),))
     try:
         with _Transaction(conn):
-            for table, first_wins in _copy_tables(store):
+            for table, first_wins in _copy_tables(store, schema.missing_tables(conn, "nerd_src")):
                 into = inputs_target if first_wins else target
                 conn.execute("INSERT %s INTO %s.%s SELECT * FROM nerd_src.%s" % (
                     "OR IGNORE" if first_wins else "", q(into), q(table), q(table)))
@@ -198,7 +205,7 @@ def _copy_rows(conn: sqlite3.Connection, store: StoreFile, target: str, inputs_t
 
 def _copy_cursor_rows(conn: sqlite3.Connection, source: sqlite3.Connection, store: StoreFile, target: str,
                       inputs_target: str) -> None:
-    for table, first_wins in _copy_tables(store):
+    for table, first_wins in _copy_tables(store, schema.missing_tables(source)):
         into = inputs_target if first_wins else target
         cursor = source.execute("SELECT * FROM %s" % q(table))
         width = len(cursor.description)
