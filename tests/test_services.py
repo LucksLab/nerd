@@ -95,6 +95,10 @@ def test_prepare_refuses_configs_that_are_not_imports(tmp_path):
         inputs.prepare_nmr(meta, project=root)
     with pytest.raises(ConfigError, match="only given for a sample sheet"):
         inputs.prepare_samples(meta, label="x", project=root)
+    (root / "fastq").mkdir()
+    with pytest.raises(ConfigError, match="fastq is a folder") as folder:
+        inputs.prepare_samples(root / "fastq", project=root)
+    assert "nerd samples infer" in folder.value.hint
     assert inputs.create_samples(meta, project=root, dry_run=True).status == "dry_run"
 
 

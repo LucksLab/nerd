@@ -89,6 +89,8 @@ def prepare_samples(source: PathLike, *, label: Optional[str] = None,
     from nerd.samples import is_sheet_path, sheet_run_config
 
     path = Path(source).expanduser().resolve()
+    if path.is_dir():
+        raise ConfigError(folder_message(path), hint=folder_hint(path))
     if not is_sheet_path(path):
         if label is not None:
             raise ConfigError("A label is only given for a sample sheet; %s names its own run.label." % path.name,
@@ -99,6 +101,15 @@ def prepare_samples(source: PathLike, *, label: Optional[str] = None,
     # import, so the CLI, the web UI and `nerd samples check` agree on every column.
     request.task_kwargs = {"inputs": load_sheet_inputs(path), "origin": path}
     return request
+
+
+def folder_message(path: Path) -> str:
+    return "%s is a folder; `nerd create samples` takes a sample sheet or a create config." % path.name
+
+
+def folder_hint(path: Path) -> str:
+    return ("Build a sheet from its FASTQ names with `nerd samples infer %s -o samples.csv --pattern ...`, "
+            "check it with `nerd samples check samples.csv`, then run `nerd create samples samples.csv`." % path)
 
 
 def prepare_nmr(config: PathLike, *, project: ProjectLike = None) -> CreateRequest:

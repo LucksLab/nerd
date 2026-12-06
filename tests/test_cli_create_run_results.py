@@ -90,6 +90,12 @@ def test_create_nmr_and_samples_refuse_the_wrong_input(cli_runner, tmp_path):
     assert "hint: Run it with `nerd run timecourse step.yaml`." in samples.stderr
     label = _invoke(cli_runner, root, "create", "samples", str(meta), "--label", "x")
     assert label.exit_code == 2 and "--label is only used" in label.stderr
+    (root / "fastq").mkdir()
+    folder = _invoke(cli_runner, root, "create", "samples", str(root / "fastq"))
+    assert folder.exit_code == 2, folder.output
+    assert "Error: fastq is a folder; `nerd create samples` takes a sample sheet or a create config." \
+        in folder.stderr
+    assert "hint: Build a sheet from its FASTQ names with `nerd samples infer" in folder.stderr
 
 
 # ---------------------------------------------------------------------------

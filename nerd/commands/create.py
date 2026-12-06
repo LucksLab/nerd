@@ -98,7 +98,7 @@ def _import(ctx: typer.Context, prepare: Callable[[Optional[Path]], Any], *, pro
 def create_samples(
     ctx: typer.Context,
     source: Path = typer.Argument(
-        ..., metavar="SHEET_OR_CONFIG", exists=True, file_okay=True, dir_okay=False, readable=True,
+        ..., metavar="SHEET_OR_CONFIG", exists=True, file_okay=True, dir_okay=True, readable=True,
         resolve_path=True, show_default=False,
         help="A sample sheet (CSV/TSV) or a create config (YAML; it may also hold nmr_create:)."),
     label: Optional[str] = typer.Option(
@@ -111,6 +111,8 @@ def create_samples(
     from nerd.samples import is_sheet_path
     from nerd.services import inputs
 
+    if source.is_dir():
+        usage_error(inputs.folder_message(source), inputs.folder_hint(source))
     if label is not None and not is_sheet_path(source):
         usage_error("--label is only used when SHEET_OR_CONFIG is a sample sheet (CSV/TSV).",
                     "Set run.label in the YAML config instead.")
