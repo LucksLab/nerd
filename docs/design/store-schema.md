@@ -1,6 +1,6 @@
 # nerd stores: the 0.3 schema
 
-Status: written 2026-12-05 for wave 4.5a, task A1; updated by A3 (results), A2 (inputs) and A4a (reading), whose schema changes and decisions are listed at the end. The code is in `nerd/store/`; `nerd/steps/` writes results files, `nerd/inputs/` the inputs file, and `nerd/read/` reads them together. Nothing in the pipeline uses it yet; A2 (inputs), A3 (results) and A4 (reading across files) port the pipeline onto it, and A6 (save to lab) builds saved stores. This page is their reference: what each file holds, the rules for versions and picks, and where every 0.2 table and column goes.
+Status: written 2026-12-05 for wave 4.5a, task A1; updated by A3 (results), A2 (inputs), A4a (reading), A4b (tasks) and A4c (the switch-over), whose schema changes and decisions are listed at the end. The code is in `nerd/store/`; `nerd/steps/` writes results files, `nerd/inputs/` the inputs file, `nerd/read/` reads them together, and `nerd/tasks/` runs the workflows over them. Since A4c (nerd 0.3.0) the whole pipeline uses these stores and the 0.2 database code is gone; A6 (save to lab) builds saved stores. This page is the reference: what each file holds, the rules for versions and picks, and where every 0.2 table and column goes.
 
 ## Files and roles
 
@@ -19,7 +19,7 @@ A `results` file leaves the registry and input tables empty and points at inputs
 | Key | Value |
 |---|---|
 | `role` | `inputs`, `results` or `saved` |
-| `schema_version` | `1` (also in `PRAGMA user_version`) |
+| `schema_version` | `1` (also in `PRAGMA user_version`). nerd 0.3.0 ships schema 1 as the baseline: no store was deployed before it, so the A2-A4 changes are part of version 1, not migrations. |
 | `nerd_version` | the nerd release that last opened the file for writing |
 | `project_uuid` | the project the file belongs to (for `saved`: the project the result came from) |
 | `owner` | `people.id` of the file's writer (`ppl_<netid>`) |
@@ -683,6 +683,21 @@ A4b adds `nerd/tasks/`, the task layer over the stores. It also adds `nerd/sched
 9. **Where jobs run.** A synchronous mut_count runs its job in the run directory and needs a local executor. A detached mut_count submits one job, or, when its selection spans two or more reaction groups, one job per group under a batch task. Each sample is counted once, in the first group that names it. Every other task runs inside nerd, also when detached. Staging, `remote_hpc:<alias>` FASTQs read in place on the `ssh_slurm` profile `<alias>`, SRA refusal, container preparation and provenance, and the retry cleanup of `artifacts/` and `shapemapper_temp/` are 0.2's.
 10. **Create is owner-only.** Anyone else gets `Only the project owner (<netid>) can import inputs`. Its status is `completed` when it wrote rows, `cached` when nothing was new, and `failed` with the import's issues as failures. Warnings become summary warnings.
 
+## A4c: the switch-over
+
+A4c switches the CLI, the web UI and the demo to the stores, deletes the 0.2 code, and releases nerd 0.3.0. **No schema change:** the schema version stays 1, because no store was deployed before 0.3.0.
+
+### Decisions made in A4c
+
+1. **No migration.** A 0.2 project (`.nerd/nerd.sqlite`, or the database `[paths].database` names) is refused with one line and a hint to re-create the project and re-import (`refuse_legacy_project`). `nerd db migrate` prints the same refusal. `--db`, `nerd db path` and `nerd db reaction-groups` are gone. `nerd project new` and `nerd init` create the owner's empty inputs store; a results file is created on its owner's first write.
+2. **Workflow names.** The canonical workflows are `create`, `mut_count`, `timecourse`, `nmr_kinetic_fit` and `tempgrad`, declared with their option models in `nerd/specs/workflows.py` (A4b's `nerd/tasks/options.py` moved there), so validation, `describe`, templates, the JSON schemas and `docs/reference/` share one source again. `nmr_create` is an alias of `create` (`ALIASES`). `probe_timecourse`, `tempgrad_fit` and `drop` are errors naming what replaces them (`REMOVED_WORKFLOWS`): exit 2 as a `nerd run` argument, exit 1 as a YAML block. A4b's key mapping is kept, and `filters.rg_label` joins the removed tempgrad keys.
+3. **Who runs.** A person is their NetID from `nerd setup`, else the OS login (as `nerd init` already did for the owner). `nerd task` lists and manages the tasks in your own results file, and the owner's create tasks in the inputs store.
+4. **CLI output.** `nerd run --json`, `nerd task show|list --json` and `nerd status --json` are schema 2.0 (string task IDs, `store_path`, an owner per task). `cached` exits 0. A task ID argument must start with `tsk_` (exit 2 otherwise). `nerd export probe_timecourse` is refused with the new name. `nerd db info` describes each store file (role, owner, project, schema and nerd versions, size and row counts) without opening it for writing. `nerd db check` exits 1 when `check_references` finds an error.
+5. **Built-in probes.** `nerd.settings.registry.BUILTIN_PROBES` holds `prb_dms` (DMS, solvent etoh) and `prb_etoh` (EtOH). The import resolves them after the joined lab (`nerd.inputs.registry.with_builtins`), so a lab's entry with the same ID wins and a project with no lab can still import. They are not written into a lab on import; `nerd lab init` writes them into a new lab, with `added_by: nerd`. A config may still define them; matching definitions are not "kept in this project only".
+6. **`config validate` and the create dry run.** `validate_config` dry-runs the inputs import for a create config. References that only a real import can settle (`not_in_registry`, `unknown_sequencing_run`, `unknown_sample`) are warnings there, because the earlier configs of a set may not be imported yet.
+7. **Web UI.** A minimal port, since 0.4 redesigns it. The page keeps 0.2's integer IDs by handing it small integer handles for the string IDs (`nerd.webui.analysis.Handles`); a nucleotide is its site number. Every read opens a project reader for the request. `webui edit` browses read-only (input correction is an open question below), and every write outside create mode is refused. `POST /api/import` runs the create task on the configs the last Generate wrote, in order, stopping at the first that does not complete.
+8. **QC files.** `nerd.qc.write_run_files` no longer records artifacts; the task layer records `qc_json` and `report_html` in the store, and `load_qc_file(path, task_id)` reads a task's `qc.json`, ignoring one a later task overwrote.
+
 ## Open questions for later tasks
 
 - **Registry IDs are slugs of the name.** `nerd/ids.py` makes buffer, additive and probe IDs from the name (`buf_schwalbe-bistris`), not from a hash of the normalized fields as the A1 plan text says. Two buffers with one name but different pH or composition get the same ID. A2 refuses the second with a `registry_conflict` and asks for another name; A5's `nerd lab add` does the same.
@@ -692,9 +707,9 @@ A4b adds `nerd/tasks/`, the task layer over the stores. It also adds `nerd/sched
 - **Leases and detached tasks.** A detached worker and the CLI on one computer are different pids, so they conflict while both hold the lease. *A3:* the steps take the lease only around each write transaction. If writes still collide, the lease could become per-host.
 - **Which fit to apply to endpoint data** (open on the science side). A3 stores both views and fits only what a config names.
 - **Stale claims** (A4). A pending or running result left by a task that died is a cache hit for every later launch. The task system should mark such results failed, so they are retried in place. *Settled in A4b* (decision 4), except that a launch does not ask Slurm. A dead Slurm job's claims are released when its task is reconciled (`nerd task list` or `show`), or by `reap_stale_claims(ws, check_scheduler=True)`.
-- **A batch's report** (A4c). Each unit task of a fanned-out mut_count writes its own `qc.json` and `report.html`; the batch parent has none.
+- **A batch's report.** Each unit task of a fanned-out mut_count writes its own `qc.json` and `report.html`; the batch parent has none. A4c left this as it is: `nerd task show` on the parent lists each unit's checks.
 - **What a saved file copies** beyond the result and its inputs: tasks, container provenance and QC rows (A6).
-- **`nerd_version`** reads 0.2.0 until the release bump to 0.3.0 (CHANGELOG, at cutover).
+- **`nerd_version`** read 0.2.0 until the release bump. *Settled in A4c:* the release is 0.3.0.
 - **A result in a results file and a saved store** (A6). The default selection takes the working copy, but the `_all` views and `v_results` list both copies, each with its `source`. Whether they should show one copy is open.
 - **A result ID in two results files** can only come from a damaged project. The attached reader shows both copies, the merged reader refuses to open, and `check_references` reports `duplicate_result`.
 - **Stale tempgrad series** (A4a). The status matrix marks a timecourse whose counts are no longer the most recent. A tempgrad series whose points are no longer the most recent results is not marked yet.

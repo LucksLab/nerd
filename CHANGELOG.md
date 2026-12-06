@@ -1,6 +1,112 @@
 # Changelog
 
-## Unreleased (0.3.0)
+## 0.3.0 (2026-12-05)
+
+This release is a hard break. nerd 0.3 keeps a project in new store files
+and does not read or migrate a 0.2 database: re-create the project with
+`nerd project new` and import its inputs again with `nerd run create`.
+Configs written for 0.2 need the changes below; nerd reports each one with
+an error that names the replacement.
+
+### Breaking changes
+
+**Store layout, no migration**
+
+- A project's imports live in `.nerd/inputs.sqlite`, written only by the
+  project owner's `create` tasks. Each person's results live in
+  `.nerd/results/<netid>.sqlite`, created on that person's first write.
+  Results are versioned per subject (sample, reaction group, NMR reaction,
+  series); a rerun makes a new version instead of overwriting. All IDs are
+  global strings (`tsk_`, `res_`, `smp_`, `grp_`, `nmr_`, `con_`, `buf_`,
+  `prb_`, `prj_`). See [docs/design/store-schema.md](docs/design/store-schema.md).
+- A 0.2 project (`.nerd/nerd.sqlite`, or a `[paths].database` in
+  `project.toml`) is refused with one line and a hint to re-create the
+  project and re-import. There is no migration.
+- `nerd project new` / `nerd init` create the empty inputs store instead of
+  the 0.2 database. `--db` is gone from every command; `[paths].database`
+  is read only to find a 0.2 database to refuse.
+
+**Workflows**
+
+| 0.2 | 0.3 |
+|---|---|
+| `nerd run probe_timecourse`, `probe_timecourse:` block | `nerd run timecourse`, `timecourse:` block |
+| `nerd run tempgrad_fit`, `tempgrad_fit:` block | `nerd run tempgrad`, `tempgrad:` block |
+| `nerd run nmr_create` | an alias of `nerd run create`; a create config may hold an `nmr_create:` block |
+| `nerd run drop` | removed: there are no drop flags. Name the samples to leave out in `exclude:` in the mut_count, timecourse or tempgrad block |
+
+The 0.2 names are errors that name the replacement, as `nerd run`
+arguments (exit 2) and as YAML blocks (exit 1).
+
+**Config keys**
+
+| Workflow | Old key | Use instead |
+|---|---|---|
+| every workflow | `force_run`, `overwrite` | `force` (results are never overwritten; `force` makes new versions) |
+| `timecourse` | `include_dropped_samples` | name the samples to leave out in `exclude`; a sample not named is fitted |
+| `timecourse` | `fmod_run_id` | `uses` (sample: `res_...`) |
+| `timecourse`, `mut_count` | integer reaction group IDs | reaction group labels or `grp_` IDs |
+| `tempgrad` | `group_by` | removed: every set of conditions is its own series; `filters` choose which |
+| `tempgrad` | `series`, `fit_name`, `seed_from_fit`, `outliers`, `temperature_unit` | removed (temperatures are in °C) |
+| `tempgrad` | `filters.reaction_group`, `filters.rg_label` | `tempgrad.reaction_groups` |
+| `tempgrad` | `filters.base` | `filters.sites` |
+| `tempgrad` | `filters.melt_threshold_c`, `filters.temperature_threshold_c`, `engine_options.melt_threshold_c` | `filters.temperature_min` |
+| `tempgrad` | `filters.plugin`, `filters.model` | every nmr_kinetic_fit result of a reaction is a candidate; choose one in `uses` |
+
+A degradation reaction's substrate is `none`, so a `substrate: dms` filter
+on degradation fits matches nothing.
+
+**Tasks, status and exports**
+
+- Task IDs are `tsk_` strings: `nerd task show|wait|logs|collect|cancel|retry|watch`
+  take one, and an argument without the prefix is a usage error (exit 2).
+  Tasks are recorded in the store they write (the inputs store for create,
+  your results file otherwise); `nerd task list` shows your tasks.
+- The JSON written by `nerd run --json`, `nerd task show|list --json` and
+  `nerd status --json` is schema 2.0: string task IDs, `store_path`
+  instead of `database_path`, and an `owner` per task.
+- `nerd status` reads every results file: reaction groups by mut_count,
+  timecourse and tempgrad, and NMR reactions by nmr_kinetic_fit and
+  tempgrad, with owners and versions.
+- `nerd export probe_timecourse` is `nerd export timecourse`; `nerd export
+  tempgrad` and `nerd export nmr_kinetic_fit` are new. Each takes names,
+  `--all` or `--task-id`, plus `--owner`. The 0.2 columns keep their names
+  and order; every export adds `owner`, `version` and `result_id` at the
+  end, and the timecourse export adds `rg_label` before them.
+- `nerd query` reads the inputs store and every results file. Start from
+  the views: `v_samples`, `v_reaction_groups`, `v_mut_count`,
+  `v_timecourse_rates`, `v_nmr_rates`, `v_tempgrad_fits`, `v_results`
+  (`nerd db schema`). The 0.2 names `v_probe_modrates` and
+  `v_probe_site_rates` remain as views.
+- `nerd db migrate` is removed: it prints the 0.2 refusal. `nerd db path`
+  and `nerd db reaction-groups` are removed. `nerd db info` describes the
+  project's store files; `nerd db check` (new) reports references that
+  resolve in no file and exits 1 when one is an error.
+- `nerd doctor` checks the store files instead of the database.
+
+**Web UI**
+
+- `webui edit` browses the project's inputs read-only. Editing inputs in
+  place returns in a later release; fix the sheet or config and import it
+  again.
+- `webui create` has an "Import into project" button that runs the create
+  task on the configs Generate wrote and shows what it imported.
+- The web UI has no database override.
+
+**Built-in probes**
+
+- `dms` and the `etoh` control ship with nerd, so a new user can import
+  without joining a lab. They are used when no lab is joined, and when the
+  joined lab lacks them; a lab's own entry with the same ID wins.
+  `nerd lab init` writes them into a new lab's registry.
+
+### Fixed
+
+- **NMR Arrhenius weighting.** 0.2 passed 1/σ to the Arrhenius engine
+  where it expects σ of ln k, so points with small errors got the least
+  weight. 0.3 passes σ of ln k (`k_error / k` for NMR rates), and runs
+  unweighted unless every point has an error. Refit NMR Arrhenius results
+  made with 0.2.
 
 ### Settings levels: lab, user, project
 
