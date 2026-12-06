@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-from nerd.db.api import generate_nt_rows_default
+from nerd.inputs.nucleotides import default_nucleotides
 from nerd.project import ProjectConfig
 
 from .catalog import EntityCatalog
@@ -51,7 +51,8 @@ def write_nt_info(path: Path, nt_rows: List[Dict[str, Any]]) -> None:
 
 def default_nt_rows(sequence: str) -> List[Dict[str, Any]]:
     """Build 1-based rows, using sequence case to identify construct regions."""
-    return generate_nt_rows_default(sequence)
+    return [{"site": site, "base": base, "base_region": region}
+            for site, base, region in default_nucleotides(sequence)]
 
 
 def copy_nt_row_annotations(
@@ -105,9 +106,15 @@ def export(
     project_dir: str,
     label: str,
     mode: str = HYBRID,
-    db_path: Optional[str] = None,
     project_config: Optional[ProjectConfig] = None,
 ) -> Dict[str, Any]:
+    """Write the create configs and sheets for ``sheet``; return what was written and how to import it.
+
+    The configs are what `nerd run create` reads (and what the web UI's
+    "Import into project" runs): the staged constructs, buffers and
+    sequencing runs in ``configs/create_meta.yaml`` and the samples in
+    ``configs/to_import/probing_samples.csv``.
+    """
     project = project_config.root if project_config is not None else Path(project_dir)
     configs = project / "configs"
     to_import = configs / "to_import"
@@ -202,23 +209,21 @@ def export(
         args = ["nerd"]
         if project_config is not None:
             args.extend(["--project", str(project_config.root)])
-        uses_database_override = db_path is not None and (
-            project_config is None
-            or Path(db_path).expanduser().resolve() != project_config.database
-        )
-        if uses_database_override:
-            args.extend(["--db", str(db_path)])
         args.extend(["run", "create", str(config_path)])
         return shlex.join(args)
 
     commands: List[str] = []
+    configs_written: List[str] = []
     if meta_written:
         commands.append(command_for(configs / "create_meta.yaml"))
+        configs_written.append(str(configs / "create_meta.yaml"))
     commands.append(command_for(samples_config))
+    configs_written.append(str(samples_config))
 
     return {
         "written": written,
         "commands": commands,
+        "configs": configs_written,
         "mode": mode,
         "sample_count": len(rows),
         "entity_counts": {

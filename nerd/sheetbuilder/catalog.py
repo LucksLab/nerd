@@ -1,11 +1,12 @@
 """One in-memory view of every entity a sheet can reference.
 
 The sheet references constructs, buffers and sequencing runs by name. Those
-names have to resolve either to a row already in the nerd DB or to
-something the user staged in this session. Resolving that per cell over
-HTTP does not scale -- a real sheet is >1000 rows across three entity
-columns -- so the catalog loads the DB once, merges staged entities into
-the same lookup, and answers in memory.
+names have to resolve either to a row already in the project's inputs store
+(or the lab registry, which an import copies from) or to something the user
+staged in this session. Resolving that per cell over HTTP does not scale --
+a real sheet is >1000 rows across three entity columns -- so the catalog
+loads the store once, merges staged entities into the same lookup, and
+answers in memory.
 
 Identity follows nerd's own uniqueness rules: a construct is identified by
 (family, name, version, sequence, disp_name) and a buffer by
@@ -54,7 +55,8 @@ ENTITY_FIELDS: Dict[str, List[Dict[str, Any]]] = {
 
 # Which field of each entity the sheet column holds.
 LOOKUP_FIELDS: Dict[str, Tuple[str, ...]] = {
-    "construct": ("disp_name",),
+    # The inputs import resolves a construct by its disp_name or its name.
+    "construct": ("disp_name", "name"),
     "buffer": ("disp_name", "name"),
     "sequencing_run": ("run_name",),
 }
@@ -68,7 +70,7 @@ def identity(record: Dict[str, Any], entity_type: str) -> Tuple[str, ...]:
 class Resolution:
     status: str            # "db" | "staged" | "missing"
     record: Optional[Dict[str, Any]] = None
-    entity_id: Optional[int] = None
+    entity_id: Optional[str] = None
 
 
 @dataclass
@@ -86,14 +88,15 @@ class EntityCatalog:
 
     @classmethod
     def from_connection(cls, conn) -> "EntityCatalog":
+        """The entities in an inputs store (``.nerd/inputs.sqlite``)."""
         catalog = cls()
         if conn is None:
             return catalog
         catalog.db["construct"] = _fetch(
-            conn, "SELECT id, family, name, version, sequence, disp_name FROM meta_constructs"
+            conn, "SELECT id, family, name, version, sequence, disp_name FROM constructs"
         )
         catalog.db["buffer"] = _fetch(
-            conn, "SELECT id, name, pH, composition, disp_name FROM meta_buffers"
+            conn, "SELECT id, name, pH, composition, disp_name FROM buffers"
         )
         catalog.db["sequencing_run"] = _fetch(
             conn, "SELECT id, run_name, date, sequencer, run_manager FROM sequencing_runs"
@@ -148,7 +151,7 @@ class EntityCatalog:
             return None
         if identity(existing.record, entity_type) == identity(candidate, entity_type):
             return None
-        where = "the target database" if existing.status == "db" else "this session"
+        where = "the project or lab registry" if existing.status == "db" else "this session"
         differing = [
             f for f in ENTITY_KEYS[entity_type]
             if str(existing.record.get(f, "")).strip() != str(candidate.get(f, "")).strip()
@@ -193,5 +196,5 @@ class EntityCatalog:
 def _fetch(conn, sql: str) -> List[Dict[str, Any]]:
     try:
         return [dict(row) for row in conn.execute(sql).fetchall()]
-    except Exception:  # table may not exist on a brand-new DB
+    except Exception:  # a store from another role has no such table
         return []

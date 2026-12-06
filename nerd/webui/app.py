@@ -1,24 +1,25 @@
-"""FastAPI layer for the nerd create, edit, and view workspaces.
+"""FastAPI layer for the nerd create, edit, view and analyze workspaces.
 
 Deliberately thin: every endpoint translates HTTP to a call into
-nerd.sheetbuilder and back. All the logic -- provenance, pattern
-compilation, entity resolution, validation, export -- lives in that
-package, which has no web dependency and is unit-testable on its own.
+nerd.sheetbuilder (the create workspace), nerd.read (the browse and analyze
+workspaces) or nerd.tasks (importing a generated sheet) and back.
 
 Every mutating endpoint returns the *whole* new state (rows, entity
 resolution, validation summary) so the frontend never has to stitch
 together partial updates or re-query to find out what changed.
 
-Launch inside a Phase 4 project with ``nerd webui create``, ``edit``, ``view``,
-or ``analyze``; each command also accepts ``--project`` and ``--db`` overrides.
+Only the create workspace writes, and only through the create task: the
+edit workspace browses the project's inputs read-only, because correcting
+inputs in place is not designed for the 0.3 stores yet.
+
+Launch inside a project with ``nerd webui create``, ``edit``, ``view`` or
+``analyze``; each command also accepts ``--project``.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import json
+from contextlib import contextmanager
 from pathlib import Path
-import sqlite3
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -41,10 +42,9 @@ from nerd.fastq_sources import (
     FastqSourceError, LOCAL, SRA, list_remote_directory, normalize_source,
     profile_for_source, remote_profiles,
 )
-from nerd.webui.analysis import (
-    analysis_catalog, kinetic_rates, modification_rates, timecourse_data,
-    timecourse_options,
-)
+from nerd.inputs.issues import Issue
+from nerd.read import open_project_reader
+from nerd.webui import analysis
 from nerd.webui.structure import StructurePredictionError, predict_mfe_structure
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -53,6 +53,8 @@ app = FastAPI(title="nerd web UI")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 session = Session()
+#: String IDs handed to the page as small integers (see nerd.webui.analysis).
+handles = analysis.Handles()
 _server: Optional[Any] = None
 WEBUI_MODES = {"create", "edit", "view", "analyze"}
 _mode = "create"
@@ -117,7 +119,7 @@ def _state(save: bool = True) -> Dict[str, Any]:
         "project_dir": str(session.project_dir) if session.project_dir else None,
         "project_id": session.project_config.name if session.project_config else None,
         "project_file": str(session.project_config.source_path) if session.project_config else None,
-        "db_path": str(session.db_path) if session.db_path else None,
+        "inputs_store": str(session.inputs_store) if session.inputs_store else None,
         "output_dir": str(session.output_dir) if session.output_dir else None,
         "label": session.label,
         "pattern": session.pattern,
@@ -144,30 +146,15 @@ def _state(save: bool = True) -> Dict[str, Any]:
 
 @app.middleware("http")
 async def enforce_workspace_mode(request: Request, call_next):
-    """Keep view/analyze read-only and creation writes out of maintenance mode."""
+    """Only the create workspace writes; edit, view and analyze are read-only."""
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         always_allowed = {"/api/session/connect", "/api/shutdown"}
-        edit_allowed = {
-            "/api/database/constructs/base-regions",
-            "/api/database/probe-samples",
-            "/api/database/probe-samples/bulk",
-        }
         path = request.url.path
-        if path not in always_allowed:
-            if _mode in {"view", "analyze"}:
-                return JSONResponse(
-                    {"detail": "Web UI %s mode is read-only." % _mode}, status_code=403,
-                )
-            if _mode == "edit" and path not in edit_allowed:
-                return JSONResponse(
-                    {"detail": "This creation operation is unavailable in Web UI edit mode."},
-                    status_code=403,
-                )
-            if _mode == "create" and path in edit_allowed:
-                return JSONResponse(
-                    {"detail": "Database maintenance requires Web UI edit mode."},
-                    status_code=403,
-                )
+        if path not in always_allowed and _mode != "create":
+            detail = "Web UI %s mode is read-only." % _mode
+            if _mode == "edit":
+                detail += " Editing inputs returns in a later release; fix the sheet and import it again."
+            return JSONResponse({"detail": detail}, status_code=403)
     response = await call_next(request)
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         # The WebUI is a local development-style app. Never let a browser keep
@@ -187,16 +174,13 @@ def index() -> FileResponse:
 
 class ConnectRequest(BaseModel):
     project_dir: str
-    db_path: Optional[str] = None
     label: str = "sample_import"
 
 
 @app.post("/api/session/connect")
 def connect(req: ConnectRequest) -> Dict[str, Any]:
     try:
-        info = session.connect(
-            req.project_dir, req.db_path, req.label, read_only=_mode in {"view", "analyze"}
-        )
+        info = session.connect(req.project_dir, req.label, read_only=_mode != "create")
     except Exception as exc:
         raise HTTPException(400, "Could not open project: %s" % exc)
     return {**info, "state": _state(save=False)}
@@ -209,24 +193,32 @@ def get_state() -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- analysis
 
-def _analysis_connection() -> Any:
+@contextmanager
+def _reader() -> Iterator[Any]:
+    """A project reader for one request: it sees results written since the last one."""
     active = _require_session()
-    if active.conn is None:
-        raise HTTPException(400, "No database connection is available.")
-    return active.conn
+    try:
+        conn = open_project_reader(active.project_dir)
+    except Exception as exc:
+        raise HTTPException(400, "Could not read the project: %s" % exc) from exc
+    try:
+        yield conn
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    finally:
+        conn.close()
 
 
 @app.get("/api/analyze/catalog")
 def get_analysis_catalog() -> Dict[str, Any]:
-    return analysis_catalog(_analysis_connection())
+    with _reader() as conn:
+        return analysis.analysis_catalog(conn, handles)
 
 
 @app.get("/api/analyze/structures/{construct_id}/mfe")
 def get_mfe_structure(construct_id: int) -> Dict[str, Any]:
-    row = _analysis_connection().execute(
-        "SELECT disp_name, sequence FROM meta_constructs WHERE id = ?",
-        (construct_id,),
-    ).fetchone()
+    with _reader() as conn:
+        row = analysis.construct_of(conn, handles.ident("construct", construct_id))
     if row is None:
         raise HTTPException(404, "Construct not found.")
     try:
@@ -241,10 +233,8 @@ def get_modification_rates(
     run_id: List[int] = Query(...),
     valtype: str = Query(...),
 ) -> Dict[str, Any]:
-    try:
-        return modification_rates(_analysis_connection(), run_id, valtype)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    with _reader() as conn:
+        return analysis.modification_rates(conn, handles, run_id, valtype)
 
 
 @app.get("/api/analyze/kinetic-rates")
@@ -252,15 +242,14 @@ def get_kinetic_rates(
     rg_id: List[int] = Query(...),
     valtype: str = Query(...),
 ) -> Dict[str, Any]:
-    try:
-        return kinetic_rates(_analysis_connection(), rg_id, valtype)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    with _reader() as conn:
+        return analysis.kinetic_rates(conn, handles, rg_id, valtype)
 
 
 @app.get("/api/analyze/timecourse-options")
 def get_timecourse_options(rg_id: int = Query(...)) -> Dict[str, Any]:
-    return timecourse_options(_analysis_connection(), rg_id)
+    with _reader() as conn:
+        return analysis.timecourse_options(conn, handles, rg_id)
 
 
 @app.get("/api/analyze/timecourse")
@@ -270,12 +259,8 @@ def get_timecourse_data(
     valtype: str = Query(...),
     include_fits: bool = Query(True),
 ) -> Dict[str, Any]:
-    try:
-        return timecourse_data(
-            _analysis_connection(), rg_id, nt_id, valtype, include_fits=include_fits,
-        )
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    with _reader() as conn:
+        return analysis.timecourse_data(conn, handles, rg_id, nt_id, valtype, include_fits=include_fits)
 
 
 # ---------------------------------------------------------------- tokens
@@ -543,300 +528,9 @@ def list_entities() -> Dict[str, Any]:
 
 @app.get("/api/database/entities")
 def database_entities() -> Dict[str, Any]:
-    """Return the small metadata catalog used by the view/edit workspaces."""
-    active = _require_session()
-    if active.conn is None:
-        raise HTTPException(400, "No database connection is available.")
-    active.refresh_catalog()
-
-    result = {
-        entity_type: [dict(record) for record in records]
-        for entity_type, records in active.catalog.db.items()
-    }
-    reference_queries = {
-        "construct": (
-            "SELECT COUNT(*) FROM probe_reactions WHERE construct_id = ?",
-            "SELECT COUNT(*) FROM probe_tempgrad_groups WHERE construct_id = ?",
-        ),
-        "buffer": (
-            "SELECT COUNT(*) FROM probe_reactions WHERE buffer_id = ?",
-            "SELECT COUNT(*) FROM probe_tempgrad_groups WHERE buffer_id = ?",
-        ),
-        "sequencing_run": (
-            "SELECT COUNT(*) FROM sequencing_samples WHERE seqrun_id = ?",
-        ),
-    }
-    for entity_type, records in result.items():
-        for record in records:
-            record["reference_count"] = sum(
-                int(active.conn.execute(query, (record["id"],)).fetchone()[0])
-                for query in reference_queries.get(entity_type, ())
-            )
-    result["probe_sample"] = _database_probe_samples(active.conn)
-    reaction_groups = [
-        dict(row) for row in active.conn.execute(
-            "SELECT rg_id, rg_label FROM probe_reaction_groups "
-            "ORDER BY LOWER(COALESCE(rg_label, '')), rg_id"
-        ).fetchall()
-    ]
-    return {
-        "mode": _mode,
-        "entities": result,
-        "reaction_groups": reaction_groups,
-    }
-
-
-def _database_probe_samples(
-    conn: Any, reaction_id: Optional[int] = None,
-) -> List[Dict[str, Any]]:
-    """Return the creation-sheet fields joined onto each probe reaction."""
-    where = "WHERE pr.id = ?" if reaction_id is not None else ""
-    rows = conn.execute(
-        """
-        SELECT
-            pr.id AS reaction_id,
-            ss.id AS sample_id,
-            ss.sample_name,
-            ss.seqrun_id,
-            sr.run_name AS sequencing_run_name,
-            ss.fq_source,
-            ss.fq_dir,
-            ss.r1_file,
-            ss.r2_file,
-            ss.to_drop,
-            pr.rg_id,
-            rg.rg_label AS reaction_group,
-            pr.temperature,
-            pr.replicate,
-            pr.reaction_time,
-            pr.probe,
-            pr.probe_concentration,
-            pr.rt_protocol AS RT,
-            pr.treated,
-            pr.buffer_id,
-            b.disp_name AS buffer,
-            pr.construct_id,
-            c.disp_name AS construct,
-            pr.done_by,
-            (SELECT COUNT(*) FROM probe_fmod_runs fr WHERE fr.s_id = ss.id)
-                AS reference_count
-        FROM probe_reactions pr
-        JOIN sequencing_samples ss ON ss.id = pr.s_id
-        JOIN sequencing_runs sr ON sr.id = ss.seqrun_id
-        JOIN probe_reaction_groups rg ON rg.rg_id = pr.rg_id
-        JOIN meta_buffers b ON b.id = pr.buffer_id
-        JOIN meta_constructs c ON c.id = pr.construct_id
-        %s
-        ORDER BY LOWER(ss.sample_name), pr.id
-        """ % where,
-        (reaction_id,) if reaction_id is not None else (),
-    ).fetchall()
-    return [dict(row) for row in rows]
-
-
-class ProbeSampleUpdate(BaseModel):
-    reaction_id: int
-    sample_id: int
-    sample_name: str
-    seqrun_id: int
-    fq_source: str
-    fq_dir: str
-    r1_file: str
-    r2_file: str
-    to_drop: int = 0
-    rg_id: int
-    temperature: float
-    replicate: int
-    reaction_time: float
-    probe: str
-    probe_concentration: float
-    RT: str
-    treated: int
-    buffer_id: int
-    construct_id: int
-    done_by: str
-
-
-@app.patch("/api/database/probe-samples")
-def update_probe_sample(req: ProbeSampleUpdate) -> Dict[str, Any]:
-    """Correct one joined sequencing-sample/probe-reaction record in place."""
-    _require_mode("edit")
-    active = _require_session()
-    if active.conn is None:
-        raise HTTPException(400, "No database connection is available.")
-
-    try:
-        with active.conn:
-            saved, changes = _apply_probe_sample_update(active.conn, req)
-    except sqlite3.IntegrityError as exc:
-        raise HTTPException(
-            409, "That edit conflicts with an existing database record: %s" % exc
-        ) from exc
-
-    audit_logged = _log_probe_sample_changes([
-        {
-            "reaction_id": req.reaction_id,
-            "sample_id": req.sample_id,
-            "changes": changes,
-        }
-    ])
-    return {
-        "ok": True,
-        "changed": len(changes),
-        "audit_logged": audit_logged,
-        "record": saved,
-    }
-
-
-class ProbeSampleBulkUpdate(BaseModel):
-    records: List[ProbeSampleUpdate]
-
-
-@app.patch("/api/database/probe-samples/bulk")
-def update_probe_samples_bulk(req: ProbeSampleBulkUpdate) -> Dict[str, Any]:
-    """Apply spreadsheet edits atomically across multiple probe samples."""
-    _require_mode("edit")
-    active = _require_session()
-    if active.conn is None:
-        raise HTTPException(400, "No database connection is available.")
-    if not req.records:
-        raise HTTPException(400, "No changed probe samples were submitted.")
-    reaction_ids = [record.reaction_id for record in req.records]
-    if len(reaction_ids) != len(set(reaction_ids)):
-        raise HTTPException(400, "Each probe reaction may be submitted only once.")
-
-    saved_records: List[Dict[str, Any]] = []
-    audit_changes: List[Dict[str, Any]] = []
-    try:
-        with active.conn:
-            for record in req.records:
-                saved, changes = _apply_probe_sample_update(active.conn, record)
-                saved_records.append(saved)
-                audit_changes.append({
-                    "reaction_id": record.reaction_id,
-                    "sample_id": record.sample_id,
-                    "changes": changes,
-                })
-    except sqlite3.IntegrityError as exc:
-        raise HTTPException(
-            409, "Those edits conflict with an existing database record: %s" % exc
-        ) from exc
-
-    changed_fields = sum(len(item["changes"]) for item in audit_changes)
-    return {
-        "ok": True,
-        "changed_records": sum(bool(item["changes"]) for item in audit_changes),
-        "changed_fields": changed_fields,
-        "audit_logged": _log_probe_sample_changes(audit_changes),
-        "records": saved_records,
-    }
-
-
-def _apply_probe_sample_update(
-    conn: Any, req: ProbeSampleUpdate,
-) -> Tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]:
-    """Validate and execute one update inside the caller's transaction."""
-
-    current = conn.execute(
-        "SELECT pr.*, ss.sample_name, ss.seqrun_id, ss.fq_source, ss.fq_dir, "
-        "ss.r1_file, ss.r2_file, ss.to_drop "
-        "FROM probe_reactions pr JOIN sequencing_samples ss ON ss.id = pr.s_id "
-        "WHERE pr.id = ? AND ss.id = ?",
-        (req.reaction_id, req.sample_id),
-    ).fetchone()
-    if current is None:
-        raise HTTPException(404, "No matching probe sample was found.")
-
-    text_fields = {
-        "sample_name": req.sample_name,
-        "fq_source": req.fq_source,
-        "fq_dir": req.fq_dir,
-        "r1_file": req.r1_file,
-        "r2_file": req.r2_file,
-        "probe": req.probe,
-        "RT": req.RT,
-        "done_by": req.done_by,
-    }
-    missing = [name for name, value in text_fields.items() if not str(value).strip()]
-    if missing:
-        raise HTTPException(400, "Missing required field(s): %s" % ", ".join(missing))
-    try:
-        fq_source = normalize_source(req.fq_source)
-    except FastqSourceError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    if req.treated not in {0, 1, 2}:
-        raise HTTPException(400, "treated must be 0 (untreated), 1 (treated), or 2 (mixed).")
-    if req.to_drop not in {0, 1}:
-        raise HTTPException(400, "to_drop must be 0 or 1.")
-
-    foreign_keys = {
-        "sequencing run": ("sequencing_runs", "id", req.seqrun_id),
-        "reaction group": ("probe_reaction_groups", "rg_id", req.rg_id),
-        "buffer": ("meta_buffers", "id", req.buffer_id),
-        "construct": ("meta_constructs", "id", req.construct_id),
-    }
-    for label, (table, column, value) in foreign_keys.items():
-        if conn.execute(
-            "SELECT 1 FROM %s WHERE %s = ?" % (table, column), (value,)
-        ).fetchone() is None:
-            raise HTTPException(400, "The selected %s no longer exists." % label)
-
-    before = next(
-        row for row in _database_probe_samples(conn, req.reaction_id)
-        if int(row["reaction_id"]) == req.reaction_id
-    )
-    conn.execute(
-        "UPDATE sequencing_samples SET seqrun_id = ?, sample_name = ?, "
-        "fq_source = ?, fq_dir = ?, r1_file = ?, r2_file = ?, to_drop = ? "
-        "WHERE id = ?",
-        (
-            req.seqrun_id, req.sample_name.strip(), fq_source, req.fq_dir.strip(),
-            req.r1_file.strip(), req.r2_file.strip(), req.to_drop, req.sample_id,
-        ),
-    )
-    conn.execute(
-        "UPDATE probe_reactions SET rg_id = ?, construct_id = ?, buffer_id = ?, "
-        "temperature = ?, replicate = ?, reaction_time = ?, "
-        "probe_concentration = ?, probe = ?, rt_protocol = ?, done_by = ?, "
-        "treated = ? WHERE id = ?",
-        (
-            req.rg_id, req.construct_id, req.buffer_id, req.temperature,
-            req.replicate, req.reaction_time, req.probe_concentration,
-            req.probe.strip(), req.RT.strip(), req.done_by.strip(),
-            req.treated, req.reaction_id,
-        ),
-    )
-
-    saved = next(
-        row for row in _database_probe_samples(conn, req.reaction_id)
-        if int(row["reaction_id"]) == req.reaction_id
-    )
-    changes = {
-        key: {"old": before.get(key), "new": saved.get(key)}
-        for key in saved
-        if key in before and before.get(key) != saved.get(key)
-    }
-    return saved, changes
-
-
-def _log_probe_sample_changes(entries: List[Dict[str, Any]]) -> bool:
-    changed = [entry for entry in entries if entry["changes"]]
-    if not changed:
-        return True
-    try:
-        _write_maintenance_log({
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "mode": "edit",
-            "entity_type": "probe_sample",
-            "operation": (
-                "update_probe_sample" if len(changed) == 1
-                else "bulk_update_probe_samples"
-            ),
-            "records": changed,
-        })
-    except OSError:
-        return False
-    return True
+    """The project's inputs, for the read-only view and edit workspaces."""
+    with _reader() as conn:
+        return {"mode": _mode, **analysis.browse_entities(conn)}
 
 
 class EntityCreate(BaseModel):
@@ -889,9 +583,16 @@ def delete_entity(req: EntityDelete) -> Dict[str, Any]:
     return {"state": _state()}
 
 
+def _stored_nt_rows(construct_id: Any) -> List[Dict[str, Any]]:
+    with _reader() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT site, base, base_region FROM nucleotides WHERE construct_id = ? ORDER BY site",
+            (str(construct_id),))]
+
+
 @app.get("/api/constructs/nt_rows")
 def nt_rows(
-    construct_id: Optional[int] = None,
+    construct_id: Optional[str] = None,
     disp_name: Optional[str] = None,
     sequence: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -903,14 +604,9 @@ def nt_rows(
             raise HTTPException(400, str(exc)) from exc
         return {"nt_rows": rows, "source": "case-detected"}
     if construct_id is not None:
-        active = _require_session()
-        rows = active.conn.execute(
-            "SELECT site, base, base_region FROM meta_nucleotides "
-            "WHERE construct_id = ? ORDER BY site",
-            (construct_id,),
-        ).fetchall() if active.conn is not None else []
+        rows = _stored_nt_rows(construct_id)
         if rows:
-            template_rows = [dict(row) for row in rows]
+            template_rows = rows
             if sequence:
                 try:
                     template_rows = export_mod.copy_nt_row_annotations(sequence, template_rows)
@@ -935,14 +631,10 @@ def nt_rows(
         return {"nt_rows": template_rows, "source": "staged"}
 
     resolved = session.catalog.resolve("construct", disp_name)
-    if resolved.status == "db" and session.conn is not None:
-        rows = session.conn.execute(
-            "SELECT site, base, base_region FROM meta_nucleotides "
-            "WHERE construct_id = ? ORDER BY site",
-            (resolved.entity_id,),
-        ).fetchall()
+    if resolved.status == "db" and resolved.entity_id:
+        rows = _stored_nt_rows(resolved.entity_id)
         if rows:
-            template_rows = [dict(r) for r in rows]
+            template_rows = rows
             if sequence:
                 try:
                     template_rows = export_mod.copy_nt_row_annotations(sequence, template_rows)
@@ -950,111 +642,6 @@ def nt_rows(
                     raise HTTPException(400, str(exc)) from exc
             return {"nt_rows": template_rows, "source": "database"}
     raise HTTPException(404, "No numbering found for %r." % disp_name)
-
-
-class BaseRegionRow(BaseModel):
-    site: int
-    base_region: str
-
-
-class BaseRegionUpdate(BaseModel):
-    construct_id: int
-    rows: List[BaseRegionRow]
-
-
-def _write_maintenance_log(entry: Dict[str, Any]) -> None:
-    if session.project_dir is None:
-        return
-    path = session.project_dir / ".nerd" / "maintenance.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, sort_keys=True) + "\n")
-
-
-@app.patch("/api/database/constructs/base-regions")
-def update_construct_base_regions(req: BaseRegionUpdate) -> Dict[str, Any]:
-    """Correct a construct's region labels without changing nucleotide IDs."""
-    _require_mode("edit")
-    active = _require_session()
-    if active.conn is None:
-        raise HTTPException(400, "No database connection is available.")
-
-    construct = active.conn.execute(
-        "SELECT id, disp_name FROM meta_constructs WHERE id = ?", (req.construct_id,)
-    ).fetchone()
-    if construct is None:
-        raise HTTPException(404, "No construct with id %s." % req.construct_id)
-
-    current_rows = active.conn.execute(
-        "SELECT id, site, base, base_region FROM meta_nucleotides "
-        "WHERE construct_id = ? ORDER BY site",
-        (req.construct_id,),
-    ).fetchall()
-    if not current_rows:
-        raise HTTPException(400, "This construct has no nucleotide rows to edit.")
-
-    provided = {row.site: row.base_region.strip() for row in req.rows}
-    if len(provided) != len(req.rows):
-        raise HTTPException(400, "Each nucleotide site must appear exactly once.")
-    current_by_site = {int(row["site"]): row for row in current_rows}
-    if set(provided) != set(current_by_site):
-        raise HTTPException(400, "The submitted sites must exactly match the construct's nucleotide sites.")
-
-    proposed_rows = [
-        {
-            "site": site,
-            "base": current_by_site[site]["base"],
-            "base_region": provided[site],
-        }
-        for site in sorted(provided)
-    ]
-    try:
-        export_mod.validate_primer_annotations(proposed_rows)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-
-    changes = [
-        {
-            "nucleotide_id": int(current_by_site[site]["id"]),
-            "site": site,
-            "old": str(current_by_site[site]["base_region"]),
-            "new": provided[site],
-        }
-        for site in sorted(provided)
-        if str(current_by_site[site]["base_region"]) != provided[site]
-    ]
-    audit_logged = True
-    if changes:
-        with active.conn:
-            active.conn.executemany(
-                "UPDATE meta_nucleotides SET base_region = ? "
-                "WHERE construct_id = ? AND site = ?",
-                [(change["new"], req.construct_id, change["site"]) for change in changes],
-            )
-        try:
-            _write_maintenance_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "mode": "edit",
-                "entity_type": "construct",
-                "entity_id": req.construct_id,
-                "disp_name": construct["disp_name"],
-                "operation": "update_base_regions",
-                "changes": changes,
-            })
-        except OSError:
-            audit_logged = False
-
-    saved = active.conn.execute(
-        "SELECT site, base, base_region FROM meta_nucleotides "
-        "WHERE construct_id = ? ORDER BY site",
-        (req.construct_id,),
-    ).fetchall()
-    return {
-        "ok": True,
-        "changed": len(changes),
-        "audit_logged": audit_logged,
-        "nt_rows": [dict(row) for row in saved],
-    }
 
 
 # ---------------------------------------------------------------- generate
@@ -1079,10 +666,58 @@ def generate(req: GenerateRequest) -> Dict[str, Any]:
         )
     result = export_mod.export(
         active.sheet, active.catalog, str(active.project_dir), active.label,
-        mode=req.mode, db_path=str(active.db_path) if active.db_path else None,
-        project_config=active.project_config,
+        mode=req.mode, project_config=active.project_config,
     )
+    active.last_export = result
     return {"result": result, "validation": report, "state": _state()}
+
+
+def _import_outcome(config: str) -> Dict[str, Any]:
+    """Run the create task on one generated config, as `nerd run create CONFIG` would."""
+    from nerd.tasks import service  # deferred: the task layer is only needed to import
+
+    entry: Dict[str, Any] = {"config": Path(config).name, "status": "failed", "task_id": None,
+                             "counts": {}, "issues": [], "error": None}
+    try:
+        outcome = service.run_task("create", config, project=session.project_dir)
+    except Exception as exc:  # a config or store error: show it, as the CLI would
+        entry["error"] = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        hint = getattr(exc, "hint", None)
+        if hint:
+            entry["error"] += " (%s)" % hint
+        return entry
+    entry.update(status=outcome.status, task_id=outcome.task_id)
+    summary = outcome.summary
+    metrics = (getattr(summary, "metrics", None) or {}) if summary is not None else {}
+    report = metrics.get("inputs") or {}
+    # counts are {kind: {status: n}}; the page shows what this import added.
+    entry["counts"] = {kind: by_status.get("new", 0) for kind, by_status in (report.get("counts") or {}).items()}
+    entry["issues"] = [
+        {"severity": item.get("severity"), "line": Issue(**item).line(), "hint": item.get("hint")}
+        for item in report.get("issues") or []
+    ]
+    if outcome.status == "failed" and not entry["issues"]:
+        entry["error"] = getattr(summary, "message", None) or "The create task failed."
+    return entry
+
+
+@app.post("/api/import")
+def import_generated() -> Dict[str, Any]:
+    """Import the configs the last Generate wrote, in order (constructs and runs, then samples)."""
+    _require_mode("create")
+    active = _require_session()
+    configs = (active.last_export or {}).get("configs") or []
+    if not configs:
+        raise HTTPException(400, "Generate the sheet first; there is nothing to import yet.")
+    outcomes: List[Dict[str, Any]] = []
+    for config in configs:
+        outcome = _import_outcome(config)
+        outcomes.append(outcome)
+        if outcome["status"] not in {"completed", "completed_with_warnings", "cached"}:
+            break  # the samples config needs the meta config's constructs and runs
+    active.refresh_catalog()
+    ok = all(o["status"] in {"completed", "completed_with_warnings", "cached"} for o in outcomes)
+    return {"ok": ok and len(outcomes) == len(configs), "outcomes": outcomes, "state": _state()}
 
 
 @app.post("/api/shutdown")

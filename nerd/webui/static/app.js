@@ -103,14 +103,20 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
+// Editing inputs in place is not designed for the 0.3 stores yet: `webui edit`
+// browses them read-only, like `webui view`, until a later release.
+function editingEnabled() {
+  return false;
+}
+
 function configureMode(mode = "create") {
   const isCreate = mode === "create";
   const isDatabase = mode === "edit" || mode === "view";
   const isAnalyze = mode === "analyze";
   const labels = {
     create: ["sample creation", "create"],
-    edit: ["database maintenance", "edit"],
-    view: ["database browser", "view only"],
+    edit: ["input browser", "read only"],
+    view: ["project browser", "view only"],
     analyze: ["interactive analysis", "read only"],
   };
   const [subtitle, badge] = labels[mode] || labels.create;
@@ -123,7 +129,8 @@ function configureMode(mode = "create") {
   }
   $("modeLabel").textContent = subtitle;
   $("modeBadge").textContent = badge;
-  $("modeBadge").className = `pill ${["view", "analyze"].includes(mode) ? "pill-idle" : "pill-ok"}`;
+  $("modeBadge").className = `pill ${["view", "analyze", "edit"].includes(mode) ? "pill-idle" : "pill-ok"}`;
+  $("readOnlyNotice").classList.toggle("hidden", mode !== "edit");
   document.title = `nerd · ${subtitle}`;
   $("stepBar").classList.toggle("hidden", !isCreate);
   $("createWorkspace").classList.toggle("hidden", !isCreate);
@@ -156,7 +163,7 @@ function databaseRecordId(type, record) {
 }
 
 function probeSpreadsheetMode() {
-  return databaseType === "probe_sample" && S?.mode === "edit";
+  return databaseType === "probe_sample" && editingEnabled();
 }
 
 function databaseChoiceValues(type, nameField) {
@@ -319,7 +326,7 @@ async function showDatabaseRecord(type, record) {
   title.append(heading, refs);
   detail.appendChild(title);
 
-  if (type === "probe_sample" && S.mode === "edit") {
+  if (type === "probe_sample" && editingEnabled()) {
     renderProbeSampleEditor(record);
     return;
   }
@@ -484,7 +491,7 @@ function renderDatabaseNtRows(record, rows) {
       tr.appendChild(td);
     });
     const regionCell = document.createElement("td");
-    if (S.mode === "edit") {
+    if (editingEnabled()) {
       const select = document.createElement("select");
       select.className = "region-select";
       ["0", "1", "2"].forEach((region) => select.add(new Option(region, region)));
@@ -502,7 +509,7 @@ function renderDatabaseNtRows(record, rows) {
   wrap.appendChild(grid);
   detail.appendChild(wrap);
 
-  if (S.mode === "edit") {
+  if (editingEnabled()) {
     const actions = document.createElement("div");
     actions.className = "panel-actions";
     const save = document.createElement("button");
@@ -1840,17 +1847,16 @@ $("connectBtn").addEventListener("click", async () => {
   try {
     const data = await post("/api/session/connect", {
       project_dir,
-      db_path: $("dbPath").value.trim() || null,
       label: $("labelInput").value.trim() || "sample_import",
     });
-    $("connectStatus").textContent = data.is_new_db ? "new database" : "connected";
+    $("connectStatus").textContent = data.is_new_store ? "new project" : "connected";
     $("connectStatus").className = "pill pill-ok";
     selectedRowUids = new Set();
     dirtyProbeSampleIds = new Set();
     render(data.state);
     const counts = data.db_entity_counts || {};
     toast(
-      `Connected. ${counts.construct || 0} constructs, ${counts.buffer || 0} buffers already in this database.`,
+      `Connected. ${counts.construct || 0} constructs, ${counts.buffer || 0} buffers already in this project and lab.`,
       "ok"
     );
     if (data.restored_draft) toast("Picked up where you left off.", "info");
@@ -2723,6 +2729,8 @@ function showGenerateCompletionActions(completed) {
   $("generateModeControls").classList.toggle("hidden", completed);
   $("reviewBackBtn").classList.toggle("hidden", completed);
   $("confirmGenerateBtn").classList.toggle("hidden", completed);
+  $("importBtn").classList.toggle("hidden", !completed);
+  $("importBtn").disabled = false;
   $("continueCreatingBtn").classList.toggle("hidden", !completed);
   $("shutdownBtn").classList.toggle("hidden", !completed);
 }
@@ -2738,7 +2746,7 @@ $("generateBtn").addEventListener("click", () => {
     </div>
     <div class="review-block">
       <h4>Into</h4>
-      <code>${S.db_path}</code>
+      <code>${S.inputs_store}</code>
     </div>
     ${v.warning_count ? `<div class="review-block"><h4>Worth knowing</h4>${
       v.issues.filter((i) => i.severity === "warning").map((i) => i.message).join("<br>")
@@ -2758,6 +2766,29 @@ $("confirmGenerateBtn").addEventListener("click", async () => {
     showGenerateCompletionActions(true);
     toast(`Config files written for ${r.sample_count} samples.`, "ok");
   } catch (e) { toast(e.message, "err"); }
+});
+
+$("importBtn").addEventListener("click", async () => {
+  // Runs the create task on the configs just written (as `nerd run create`
+  // would) and shows what it imported, or why it imported nothing.
+  const button = $("importBtn");
+  button.disabled = true;
+  try {
+    const data = await post("/api/import");
+    const outcomes = data.outcomes.map((o) => {
+      const counts = Object.entries(o.counts || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`);
+      const issues = (o.issues || []).map((i) => `<li>${i.severity}: ${i.line}${i.hint && i.severity === "error" ? ` <em>(${i.hint})</em>` : ""}</li>`).join("");
+      return `<div class="review-block"><h4>${o.config}: ${o.status}${o.task_id ? ` (task ${o.task_id})` : ""}</h4>
+        ${counts.length ? "New: " + counts.join(", ") : "Nothing new."}${o.error ? `<br>${o.error}` : ""}
+        ${issues ? `<ul>${issues}</ul>` : ""}</div>`;
+    }).join("");
+    $("reviewBody").innerHTML = outcomes;
+    render(data.state);
+    toast(data.ok ? "Imported into the project." : "Nothing was imported; see the issues.", data.ok ? "ok" : "err");
+  } catch (e) {
+    button.disabled = false;
+    toast(e.message, "err");
+  }
 });
 
 $("continueCreatingBtn").addEventListener("click", () => {
@@ -2998,7 +3029,6 @@ $("gridApplyBtn").addEventListener("click", async () => {
     }
     if (state.connected) {
       $("projectDir").value = state.project_dir || "";
-      $("dbPath").value = state.db_path || "";
       $("labelInput").value = state.label || "";
       $("connectStatus").textContent = "connected";
       $("connectStatus").className = "pill pill-ok";

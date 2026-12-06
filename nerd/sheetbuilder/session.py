@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from nerd.project import ProjectConfig, ProjectContext, load_project, project_file_for
+from nerd.project import ProjectConfig, load_project, project_file_for
 
 from .catalog import EntityCatalog
 from .groups import GroupSet
@@ -27,9 +27,9 @@ class Session:
     def __init__(self) -> None:
         self.project_dir: Optional[Path] = None
         self.project_config: Optional[ProjectConfig] = None
-        self.db_path: Optional[Path] = None
+        #: The project's inputs store (.nerd/inputs.sqlite); read-only here.
+        self.inputs_store: Optional[Path] = None
         self.output_dir: Optional[Path] = None
-        self.conn = None
         self.label: str = "sample_import"
         self.sheet: Sheet = Sheet()
         self.catalog: EntityCatalog = EntityCatalog()
@@ -38,6 +38,8 @@ class Session:
         self.pattern: str = ""
         self.fq_dir: str = ""
         self.fq_source: str = "local"
+        #: What the last Generate wrote (export()'s result); the web UI imports its configs.
+        self.last_export: Optional[Dict[str, Any]] = None
 
     # ---- lifecycle ----
 
@@ -48,70 +50,49 @@ class Session:
     def connect(
         self,
         project_dir: str,
-        db_path: Optional[str],
         label: str,
         *,
         read_only: bool = False,
     ) -> Dict[str, Any]:
-        from nerd.db import api as db_api
+        """Open a 0.3 project: its inputs store and lab registry become the catalog.
+
+        Nothing here writes a store; the create workspace imports through
+        the create task (`nerd run create`'s code). ``read_only`` is kept
+        for the callers' sake: every mode reads the stores the same way.
+        """
+        from nerd.samples.check import project_catalog
+        from nerd.store.connect import refuse_legacy_project
 
         requested = Path(project_dir).expanduser()
         marker = project_file_for(requested, require=False)
-        project_config = load_project(marker) if marker.is_file() else None
-        if project_config is not None:
-            project = project_config.root
-        else:
-            if requested.name in {"project.toml", ".nerd"}:
-                raise ValueError("No Phase 4 project file found at %s." % marker)
-            project = requested.resolve()
-            if read_only and not project.is_dir():
-                raise ValueError("Project folder does not exist: %s." % project)
-            project.mkdir(parents=True, exist_ok=True)
-
-        # UI-entered relative DB paths are project-root-relative. The CLI
-        # resolves its own --db value before it reaches this method.
-        explicit_db = None
-        if db_path:
-            explicit_db = Path(db_path).expanduser()
-            if not explicit_db.is_absolute():
-                explicit_db = project / explicit_db
-        context = ProjectContext(db=explicit_db, project=project)
-        database = context.resolve_database(cwd=project)
-        is_new = not database.is_file()
-        if read_only and is_new:
-            raise ValueError("Database does not exist: %s." % database)
-
-        conn = db_api.connect(database, read_only=read_only)
-        if not read_only:
-            db_api.init_schema(conn)
-
-        previous_conn = self.conn
+        if not marker.is_file():
+            raise ValueError("No nerd project at %s; create one with `nerd project new`." % requested)
+        project_config = load_project(marker)
+        project = project_config.root
+        refuse_legacy_project(project, project_config.database)
 
         self.project_dir = project
         self.project_config = project_config
-        self.db_path = database
-        self.output_dir = project_config.output_dir if project_config else project
-        self.conn = conn
+        self.inputs_store = project_config.inputs_store
+        self.output_dir = project_config.output_dir
         self.label = label or "sample_import"
-        self.catalog = EntityCatalog.from_connection(conn)
+        self.catalog = project_catalog(project_config)
         self.sheet = Sheet()
         self.groups = GroupSet()
         self.pattern = ""
         self.fq_dir = ""
         self.fq_source = "local"
-
-        if previous_conn is not None:
-            previous_conn.close()
+        self.last_export = None
 
         restored = self.load_draft()
 
         return {
             "project_dir": str(project),
-            "project_id": project_config.name if project_config else None,
-            "project_file": str(project_config.source_path) if project_config else None,
-            "db_path": str(database),
+            "project_id": project_config.name,
+            "project_file": str(project_config.source_path),
+            "inputs_store": str(self.inputs_store),
             "output_dir": str(self.output_dir),
-            "is_new_db": is_new,
+            "is_new_store": not self.inputs_store.is_file(),
             "restored_draft": restored,
             "db_entity_counts": {
                 key: len(value) for key, value in self.catalog.db.items()
@@ -119,9 +100,11 @@ class Session:
         }
 
     def refresh_catalog(self) -> None:
-        """Re-read DB entities, keeping staged ones."""
+        """Re-read the inputs store and lab entities, keeping staged ones."""
+        from nerd.samples.check import project_catalog
+
         staged = self.catalog.staged
-        self.catalog = EntityCatalog.from_connection(self.conn)
+        self.catalog = project_catalog(self.project_config)
         self.catalog.staged = staged
 
     # ---- persistence ----

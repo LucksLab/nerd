@@ -11,8 +11,7 @@
 <header class="topbar">
   <div class="brand"><span class="brand-mark">nerd</span><span id="modeLabel" class="brand-sub">web UI</span><span id="modeBadge" class="pill pill-idle"></span></div>
   <div class="connect-bar">
-    <input id="projectDir" class="input" placeholder="Phase 4 project root" size="30">
-    <input id="dbPath" class="input" placeholder="DB override (optional)" size="20">
+    <input id="projectDir" class="input" placeholder="Project root" size="30">
     <input id="labelInput" class="input" placeholder="label" value="sample_import" size="12">
     <button id="connectBtn" class="btn btn-primary">Connect</button>
     <span id="connectStatus" class="pill pill-idle">not connected</span>
@@ -29,6 +28,7 @@
   <button class="step" data-panel="stagedPanel"><span class="step-num">·</span> New entries <span id="stagedCount" class="mini-badge"></span></button>
 </div>
 
+<div id="readOnlyNotice" class="step-bar hidden"><span>Read-only: this workspace browses the project's inputs. Editing inputs returns in a later release; until then, fix the sheet or config and import it again with <code>nerd run create</code>.</span></div>
 <div id="databaseBar" class="step-bar hidden">
   <button class="step" data-db-type="probe_sample">Probe samples</button>
   <button class="step active" data-db-type="construct">Constructs</button>
@@ -372,6 +372,7 @@
     <span class="spacer"></span>
     <button type="button" id="reviewBackBtn" class="btn btn-ghost" data-close>Back</button>
     <button type="button" id="confirmGenerateBtn" class="btn btn-primary">Write config files</button>
+    <button type="button" id="importBtn" class="btn btn-primary hidden">Import into project</button>
     <button type="button" id="continueCreatingBtn" class="btn btn-secondary hidden">Keep creating samples</button>
     <button type="button" id="shutdownBtn" class="btn btn-primary hidden">Close and return to CLI</button>
   </div>
