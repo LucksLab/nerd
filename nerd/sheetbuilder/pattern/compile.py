@@ -67,6 +67,16 @@ def _matcher_for(spec: Optional[TokenSpec], token_name: str, next_literal: str) 
     return ".*" if is_wildcard else ".+"
 
 
+#: What a number token matches when another token sits right before it.
+NUMBER_MATCH = r"\d+(?:\.\d+)?"
+
+
+def _is_number(spec: Optional[TokenSpec], token_name: str) -> bool:
+    """A token that reads a number and pins no matcher of its own ([temp], [tp_num], ...)."""
+    return (token_name not in WILDCARD_ALIASES and spec is not None and not spec.match
+            and spec.normalize in ("int", "float"))
+
+
 def compile_pattern(pattern: str, registry: TokenRegistry) -> CompiledPattern:
     if not pattern or not pattern.strip():
         raise PatternError("Pattern is empty.")
@@ -110,15 +120,24 @@ def compile_pattern(pattern: str, registry: TokenRegistry) -> CompiledPattern:
         next_literal = (
             literals[index + 1] if index + 1 < len(literals) else trailing_literal
         )
-        if not next_literal and index + 1 < len(token_names):
-            warnings.append(
-                "[%s] is immediately followed by another token with no "
-                "delimiter between them; the split may be ambiguous."
-                % token_name
-            )
-
         spec = registry.get(token_name)
         matcher = _matcher_for(spec, token_name, next_literal)
+        # Two tokens with no delimiter between them split where a number
+        # starts, when the second reads a number: [construct_name][temp]c
+        # reads "WT10c" as WT and 10. The first token then matches as little
+        # as it can, and the number token only digits.
+        if not next_literal and index + 1 < len(token_names):
+            following = token_names[index + 1]
+            if _is_number(registry.get(following), following) and not (spec is not None and spec.match):
+                matcher = ".+?"
+            else:
+                warnings.append(
+                    "[%s] is immediately followed by another token with no "
+                    "delimiter between them; the split may be ambiguous."
+                    % token_name
+                )
+        if index > 0 and not literals[index] and _is_number(spec, token_name):
+            matcher = NUMBER_MATCH
 
         # Unique, regex-safe group name (token names may repeat or contain *).
         base = re.sub(r"\W", "_", token_name) or "wild"

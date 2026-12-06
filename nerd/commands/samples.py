@@ -8,6 +8,7 @@ from typing import List, Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from nerd.commands.common import JSON_OPTION, command_context, set_json_logging
@@ -46,7 +47,8 @@ def samples_infer(
         None, "--ladder",
         help="Reaction times in seconds by timepoint index, e.g. 0,30,60,120 "
              "([tp_num] 1 -> 0 s). Units such as 30s, 5min and 1h also work."),
-    tokens: Optional[Path] = typer.Option(None, "--tokens", help="Token vocabulary YAML (default: built-in)."),
+    tokens: Optional[Path] = typer.Option(
+        None, "--tokens", help="Token vocabulary YAML (default: the built-in tokens and your own)."),
     force: bool = typer.Option(False, "--force", help="Replace OUTPUT if it exists."),
     project: Optional[Path] = typer.Option(None, "--experiment",
                                            help="Experiment directory (for remote_hpc aliases)."),
@@ -160,7 +162,8 @@ def samples_check(
 
 @samples_app.command("tokens")
 def samples_tokens(
-    tokens: Optional[Path] = typer.Option(None, "--tokens", help="Token vocabulary YAML (default: built-in)."),
+    tokens: Optional[Path] = typer.Option(
+        None, "--tokens", help="Token vocabulary YAML (default: the built-in tokens and your own)."),
     json_output: bool = JSON_OPTION,
 ):
     """List the [tokens] a naming pattern can use."""
@@ -172,7 +175,7 @@ def samples_tokens(
         return
     table = Table("token", "column", "meaning")
     for entry in entries:
-        table.add_row(entry["token"], entry["column"] or "-", entry["description"])
+        table.add_row(escape(entry["token"]), entry["column"] or "-", escape(entry["description"]))
     Console().print(table)
     typer.echo("Text between tokens must match literally; a token takes everything up to "
                "the next literal. [*] ignores a segment.")

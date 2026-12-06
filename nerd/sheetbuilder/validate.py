@@ -60,6 +60,7 @@ def validate(
     sheet_path: Optional[str] = None,
     reference_severity: Optional[str] = ERROR,
     optional_severity: str = ERROR,
+    issue_limit: Optional[int] = 300,
 ) -> Dict[str, Any]:
     """Check a sheet the way create.py would, collecting every issue.
 
@@ -75,11 +76,14 @@ def validate(
     ``optional_severity`` is the severity of a malformed ``additives`` or
     ``varies`` cell: an error for the inputs import, which reads them, and
     a warning for ``nerd create samples``, which ignores them.
+
+    ``issue_limit`` caps the issues listed (the counts stay exact); None
+    lists them all, as the sample draft's checklist needs.
     """
     issues: List[Issue] = []
 
     if not sheet.rows:
-        return _summarize([Issue(WARNING, "empty_sheet", "The sheet has no rows yet.")])
+        return _summarize([Issue(WARNING, "empty_sheet", "The sheet has no rows yet.")], issue_limit)
 
     # --- required columns ---
     for row in sheet.rows:
@@ -207,7 +211,7 @@ def validate(
                 % sra_placeholders,
             ))
 
-    return _summarize(issues)
+    return _summarize(issues, issue_limit)
 
 
 def _optional_column_issues(sheet: Sheet, severity: str) -> List[Issue]:
@@ -246,7 +250,7 @@ def _optional_column_issues(sheet: Sheet, severity: str) -> List[Issue]:
     return issues
 
 
-def _summarize(issues: List[Issue]) -> Dict[str, Any]:
+def _summarize(issues: List[Issue], limit: Optional[int] = 300) -> Dict[str, Any]:
     errors = [i for i in issues if i.severity == ERROR]
     warnings = [i for i in issues if i.severity == WARNING]
 
@@ -278,6 +282,6 @@ def _summarize(issues: List[Issue]) -> Dict[str, Any]:
         "resolution_queue": queue,
         # Cap the transported list: the counts above stay exact, but a
         # 1000-row sheet with an empty column should not ship 1000 issues.
-        "issues": [i.to_dict() for i in (errors + warnings)[:300]],
-        "truncated": len(errors) + len(warnings) > 300,
+        "issues": [i.to_dict() for i in (errors + warnings)[:limit]],
+        "truncated": limit is not None and len(errors) + len(warnings) > limit,
     }

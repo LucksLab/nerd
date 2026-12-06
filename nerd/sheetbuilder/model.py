@@ -91,6 +91,9 @@ class Row:
     context: Dict[str, Any] = field(default_factory=dict)
     # Set by pattern_fill when the pattern failed to match this row's name.
     unmatched: bool = False
+    # The pattern that read this row's name (its text), when one did:
+    # apply_patterns tries several in order and records the first that matched.
+    pattern: Optional[str] = None
 
     def get(self, column: str) -> Any:
         return self.values.get(column, "")
@@ -117,6 +120,7 @@ class Row:
             "origins": {c: self.origins.get(c, EMPTY) for c in columns},
             "context": dict(self.context),
             "unmatched": self.unmatched,
+            "pattern": self.pattern,
         }
 
     @classmethod
@@ -132,6 +136,7 @@ class Row:
             origins=origins,
             context=dict(data.get("context") or {}),
             unmatched=bool(data.get("unmatched", False)),
+            pattern=data.get("pattern") or None,
         )
 
 

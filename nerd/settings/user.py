@@ -24,6 +24,20 @@ Example::
     experiment_id = "exp_..."
     opened_at = "2026-12-05T15:04:05Z"
 
+    [tokens.tube]
+    description = "Tube label, read for context."
+
+    [[ladders]]
+    name = "DMS 37C"
+    points_s = [30.0, 60.0, 120.0, 300.0]
+    saved_at = "2026-12-06T10:00:00Z"
+
+``[tokens.NAME]`` are your own sample-name tokens (beside nerd's built-in
+ones; the same keys as a ``--tokens`` YAML: ``maps_to``, ``normalize``,
+``value_map``, ``scale``, ``match``, ``description``). ``[[ladders]]`` are
+time ladders you saved while you had no lab; with a lab they go to the lab
+registry (see :mod:`nerd.services.draft`).
+
 A missing file is an empty config: nerd works without one, and nothing that
 only reads settings ever creates it.
 """
@@ -48,7 +62,11 @@ ENV_VAR = "NERD_CONFIG"
 RECENT_LIMIT = 20
 
 _NETID = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
-_TOP_LEVEL = ("user", "lab", "executors", "recent_experiments")
+_TOP_LEVEL = ("user", "lab", "executors", "recent_experiments", "tokens", "ladders")
+#: The keys of a ``[tokens.NAME]`` table (a TokenSpec's fields).
+TOKEN_FIELDS = ("match", "maps_to", "normalize", "value_map", "scale", "description")
+#: The keys of a ``[[ladders]]`` entry.
+LADDER_FIELDS = ("name", "points_s", "saved_at")
 _ELSEWHERE = {
     "qc": "belongs in lab.toml or .nerd/experiment.toml, not the user config.",
     "defaults": "belongs in lab.toml or .nerd/experiment.toml, not the user config.",
@@ -124,6 +142,10 @@ class UserConfig:
     lab_path: Optional[Path] = None
     executors: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     recent_projects: List[RecentProject] = field(default_factory=list)
+    #: Your own sample-name tokens: name -> TokenSpec fields.
+    tokens: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    #: Time ladders saved without a lab: {name, points_s, saved_at}.
+    ladders: List[Dict[str, Any]] = field(default_factory=list)
 
     def executor_netid(self, executor: str) -> Optional[str]:
         value = (self.executors.get(executor) or {}).get("netid")
@@ -145,6 +167,10 @@ class UserConfig:
         data = self.layer()
         if self.recent_projects:
             data["recent_experiments"] = [item.to_dict() for item in self.recent_projects]
+        if self.tokens:
+            data["tokens"] = {name: dict(spec) for name, spec in self.tokens.items()}
+        if self.ladders:
+            data["ladders"] = [dict(item) for item in self.ladders]
         return data
 
 
@@ -197,6 +223,32 @@ def load_user_config(path: Optional[Path] = None, *,
             name=entry.get("name"), project_uuid=entry.get("experiment_id"),
             opened_at=entry.get("opened_at"),
         ))
+
+    tokens = require_table(raw.get("tokens"), "%s [tokens]" % source, hint=hint)
+    for name, table in tokens.items():
+        where = "%s [tokens.%s]" % (source, name)
+        table = require_table(table, where, hint=hint)
+        check_keys(table, TOKEN_FIELDS, where, hint=hint)
+        if "value_map" in table:
+            require_table(table["value_map"], "%s.value_map" % where, hint=hint)
+        config.tokens[str(name)] = dict(table)
+
+    ladders = raw.get("ladders") or []
+    if not isinstance(ladders, list):
+        raise SettingsError("%s ladders must be an array of tables." % source, hint=hint)
+    for index, entry in enumerate(ladders):
+        where = "%s ladders[%d]" % (source, index)
+        entry = require_table(entry, where, hint=hint)
+        check_keys(entry, LADDER_FIELDS, where, hint=hint)
+        points = entry.get("points_s")
+        if not isinstance(points, list) or not all(
+                isinstance(p, (int, float)) and not isinstance(p, bool) for p in points):
+            raise SettingsError("%s.points_s must be a list of seconds." % where, hint=hint)
+        ladder = {"name": require_string(entry.get("name"), "%s.name" % where, hint=hint),
+                  "points_s": [float(p) for p in points]}
+        if entry.get("saved_at"):
+            ladder["saved_at"] = entry["saved_at"]
+        config.ladders.append(ladder)
     return config
 
 

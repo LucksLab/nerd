@@ -5,7 +5,7 @@ The same steps the web UI's create flow takes, without its session:
 1. list the FASTQs (``scan_directory`` locally, ``list_remote_directory``
    for ``remote_hpc:<alias>``) and pair them into rows (``fastq_scan``);
 2. parse each sample name with the first pattern that matches it
-   (``pattern_fill``);
+   (``apply_patterns``);
 3. set constant columns (``batch_fill``, from ``--set col=val``);
 4. derive reaction groups and, with a ladder, reaction times from the
    timepoint index (``GroupSet.derive``/``apply``);
@@ -26,7 +26,7 @@ from nerd.sheetbuilder import fillers
 from nerd.sheetbuilder.export import _write_csv
 from nerd.sheetbuilder.groups import GroupSet, parse_ladder_text
 from nerd.sheetbuilder.model import ALL_COLUMNS, Sheet, columns_for
-from nerd.sheetbuilder.pattern import TokenRegistry, compile_pattern, parse_name
+from nerd.sheetbuilder.pattern import TokenRegistry, compile_pattern
 from nerd.sheetbuilder.pattern.compile import PatternError
 
 from .check import sheet_column
@@ -39,7 +39,7 @@ class InferError(ValueError):
 
 
 def list_tokens(tokens_path: Optional[Union[str, Path]] = None) -> List[Dict[str, Any]]:
-    registry = TokenRegistry.load(Path(tokens_path) if tokens_path else None)
+    registry = TokenRegistry.load(Path(tokens_path)) if tokens_path else TokenRegistry.for_user()
     out = []
     for name, spec in registry.all().items():
         out.append({
@@ -104,7 +104,7 @@ def infer_sheet(
     if fq_source == SRA:
         raise InferError("The sra source is reserved; use local or remote_hpc:<alias>.")
 
-    registry = TokenRegistry.load(Path(tokens_path) if tokens_path else None)
+    registry = TokenRegistry.load(Path(tokens_path)) if tokens_path else TokenRegistry.for_user()
     compiled = []
     for pattern in patterns:
         try:
@@ -132,33 +132,14 @@ def infer_sheet(
     sheet = Sheet()
     scan = fillers.fastq_scan(sheet, filenames, fq_dir_value, fq_source=fq_source)
 
-    # First pattern that matches a name wins: parse once to assign each row
-    # to a pattern, then let pattern_fill write that pattern's rows.
-    assigned: Dict[int, int] = {}
-    trailing: Dict[str, int] = {}
-    for row in sheet.rows:
-        name = str(row.get("sample_name") or "")
-        for index, pattern in enumerate(compiled):
-            parsed = parse_name(name, pattern, registry)
-            if parsed["matched"]:
-                assigned[row.uid] = index
-                if parsed["trailing"]:
-                    trailing[parsed["trailing"]] = trailing.get(parsed["trailing"], 0) + 1
-                break
-    per_pattern: List[Dict[str, Any]] = []
-    columns_written: set = set()
-    warnings: List[str] = []
-    for index, pattern in enumerate(compiled):
-        uids = [uid for uid, chosen in assigned.items() if chosen == index]
-        entry = {"pattern": pattern.raw, "matched": len(uids)}
-        if uids:
-            result = fillers.pattern_fill(sheet, pattern.raw, registry, uids=uids)
-            columns_written.update(result["columns_written"])
-        warnings.extend("%s: %s" % (pattern.raw, w) for w in pattern.warnings)
-        per_pattern.append(entry)
-    unmatched = [row for row in sheet.rows if row.uid not in assigned]
-    for row in unmatched:
-        row.unmatched = True
+    # The first pattern that matches a name wins (the web UI's draft reads
+    # names the same way, through fillers.apply_patterns).
+    read = fillers.apply_patterns(sheet, compiled, registry)
+    per_pattern = [{"pattern": entry["pattern"], "matched": entry["matched"]} for entry in read["patterns"]]
+    columns_written = set(read["columns_written"])
+    warnings = read["warnings"]
+    trailing = read["trailing"]
+    unmatched = [row for row in sheet.rows if row.unmatched]
 
     for column, value in sets:
         fillers.batch_fill(sheet, column, value)
@@ -183,11 +164,11 @@ def infer_sheet(
         "fq_dir": fq_dir_value,
         "files": scan["total_files"],
         "rows": len(sheet.rows),
-        "matched": len(assigned),
+        "matched": read["matched"],
         "unmatched": len(unmatched),
         "unmatched_names": [str(r.get("sample_name")) for r in unmatched[:_LISTED]],
         "unpaired_files": scan["unpaired"],
-        "trailing": dict(sorted(trailing.items(), key=lambda kv: -kv[1])),
+        "trailing": trailing,
         "patterns": per_pattern,
         "pattern_warnings": warnings,
         "columns_written": sorted(columns_written | {c for c, _ in sets}),

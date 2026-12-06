@@ -7,6 +7,7 @@ edits).
 
   fastq_scan   -> sample_name, fq_dir, r1_file, r2_file   (origin: fastq)
   pattern_fill -> whatever the pattern's tokens map to     (origin: pattern)
+  apply_patterns -> the same, with several patterns tried in order
   batch_fill   -> one column across selected rows          (origin: batch)
   autofill_down -> continue selected cell patterns downward (origin: manual)
 """
@@ -220,6 +221,85 @@ def pattern_fill(
         "columns_written": sorted(columns_written),
         "protected_cells": skipped_cells,
         "warnings": compiled.warnings,
+    }
+
+
+def apply_patterns(
+    sheet: Sheet,
+    patterns: Sequence[CompiledPattern],
+    registry: TokenRegistry,
+    uids: Optional[Iterable[int]] = None,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Read each row's sample_name with the first of ``patterns`` that matches it.
+
+    Each row records the pattern that read it (``row.pattern``, its text);
+    a row no pattern reads is marked ``unmatched``. Before a row is read
+    again, the cells an earlier pattern wrote (origin ``pattern``) and its
+    pattern context are cleared, so values from a pattern that no longer
+    reads the row do not linger. Cells filled in bulk, from a group or by
+    hand are left alone unless ``force`` is set, as in :func:`pattern_fill`.
+    """
+    targets = set(uids) if uids is not None else None
+    per_pattern = [{"pattern": compiled.raw, "matched": 0, "warnings": list(compiled.warnings)}
+                   for compiled in patterns]
+    unmatched: List[int] = []
+    trailing: Dict[str, int] = {}
+    columns_written: set = set()
+    protected = 0
+
+    for row in sheet.rows:
+        if targets is not None and row.uid not in targets:
+            continue
+        name = str(row.get("sample_name") or "")
+        chosen: Optional[int] = None
+        parsed: Dict[str, Any] = {}
+        for index, compiled in enumerate(patterns):
+            if not name:
+                break
+            parsed = parse_name(name, compiled, registry)
+            if parsed["matched"]:
+                chosen = index
+                break
+        for column in list(row.values):
+            if row.origin(column) == PATTERN:
+                row.values[column] = ""
+                row.origins[column] = ""
+        row.context = {}
+        if chosen is None:
+            row.unmatched = True
+            row.pattern = None
+            unmatched.append(row.uid)
+            continue
+        row.unmatched = False
+        row.pattern = patterns[chosen].raw
+        per_pattern[chosen]["matched"] += 1
+        if parsed["trailing"]:
+            trailing[parsed["trailing"]] = trailing.get(parsed["trailing"], 0) + 1
+        # Tokens with no target column (notably [tp_num]) are kept as row
+        # context for the reaction-group layer to use.
+        for token_name, raw_value in parsed["raw"].items():
+            spec = registry.get(token_name)
+            if spec is not None and not spec.maps_to:
+                row.context[token_name] = spec.apply(raw_value)
+        for column, value in parsed["values"].items():
+            if column not in SAMPLE_COLUMNS:
+                continue
+            if row.set(column, value, PATTERN, force=force):
+                columns_written.add(column)
+            else:
+                protected += 1
+
+    return {
+        "patterns": per_pattern,
+        "matched": sum(entry["matched"] for entry in per_pattern),
+        "unmatched": len(unmatched),
+        "unmatched_uids": unmatched,
+        "trailing": dict(sorted(trailing.items(), key=lambda kv: -kv[1])),
+        "columns_written": sorted(columns_written),
+        "protected_cells": protected,
+        "warnings": ["%s: %s" % (compiled.raw, warning) for compiled in patterns
+                     for warning in compiled.warnings],
     }
 
 

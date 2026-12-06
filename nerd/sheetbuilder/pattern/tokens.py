@@ -109,6 +109,19 @@ class TokenRegistry:
             tokens[str(name)] = TokenSpec(name=str(name), **cfg)
         return cls(tokens)
 
+    @classmethod
+    def for_user(cls, environ: Optional[Dict[str, str]] = None) -> "TokenRegistry":
+        """nerd's built-in tokens, then your own from the user config's ``[tokens.NAME]``.
+
+        One of yours with a built-in token's name replaces it for you.
+        """
+        from nerd.settings.user import load_user_config
+
+        registry = cls.load()
+        for name, fields in load_user_config(environ=environ).tokens.items():
+            registry.register(spec_from_fields(name, fields))
+        return registry
+
     def save(self, path: Path) -> None:
         """Write the registry to ``path``.
 
@@ -127,3 +140,23 @@ class TokenRegistry:
             }
         }
         path.write_text(yaml.safe_dump(payload, sort_keys=False))
+
+
+#: The fields a token is written with (in a tokens YAML or the user config).
+SPEC_FIELDS = ("match", "maps_to", "normalize", "value_map", "scale", "description")
+
+
+def spec_from_fields(name: str, fields: Dict[str, Any]) -> TokenSpec:
+    """A TokenSpec from its stored fields (unknown fields are ignored)."""
+    values = {key: fields[key] for key in SPEC_FIELDS if fields.get(key) is not None}
+    if "value_map" in values:
+        values["value_map"] = {str(k).lower(): str(v) for k, v in dict(values["value_map"]).items()}
+    if "scale" in values:
+        values["scale"] = float(values["scale"])
+    return TokenSpec(name=str(name), **values)
+
+
+def spec_fields(spec: TokenSpec) -> Dict[str, Any]:
+    """The fields worth storing for ``spec`` (empty ones left out)."""
+    return {key: value for key, value in asdict(spec).items()
+            if key != "name" and value not in (None, {}, "")}
