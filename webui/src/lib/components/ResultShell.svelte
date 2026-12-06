@@ -39,7 +39,7 @@
       }).catch(() => {});
     }
   });
-  const i = $derived(sibs.indexOf(node));
+  const i = $derived(sibs.findIndex((s) => s.id === node.id));
   $effect(() => {
     keys.prev = i > 0 ? () => go(nodeUrl(sibs[i - 1])) : null;
     keys.next = i >= 0 && i < sibs.length - 1 ? () => go(nodeUrl(sibs[i + 1])) : null;

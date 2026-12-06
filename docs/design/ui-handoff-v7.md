@@ -107,14 +107,14 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 ### Who and where
 | Method and path | Returns |
 |---|---|
-| `GET /me` | `{person: {id, netid, name}, lab: {name, path} \| null}` |
-| `GET /projects` | Home's list, as in `projects.json` |
+| `GET /me` | `{person: {id, netid, name}, lab: {name, path} \| null, now, people: [{id, netid, name}]}`. `now` is the server clock (ISO), so "3 min ago" agrees with the server; `people` is the lab registry's people, for names and initials. |
+| `GET /projects` | Home's list, as in `projects.json`, plus `kind` (`probing` / `nmr`) and `loaded` (false when the folder isn't readable here) |
 | `GET /projects/{p}` | header: name, title, kind (`probing` / `nmr`), owner, `role` (`owner` / `collaborator`), counts |
 
 ### The tree and progress (S7)
 | Method and path | Returns |
 |---|---|
-| `GET /projects/{p}/tree` | groups, each with its reactions and their sequencing samples, or the NMR reactions. Each node carries `progress: {step: {state, n_accepted, n_ran, n_total, running, note}}`. |
+| `GET /projects/{p}/tree` | groups, each with its reactions and their sequencing samples, or the NMR reactions. Each node carries `progress: {step: {state, n_accepted, n_ran, n_total, running, note}}`. A sample carries `dropped: {reason, staged} \| null` (dropped from fits: staged, or already in the group's latest fit); a group carries `last_failure: {task_id, owner, message, at} \| null` (its newest failed attempt, which left no result). |
 
 ### Inputs
 | Method and path | Returns |
@@ -124,23 +124,24 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 ### Results
 | Method and path | Returns |
 |---|---|
-| `GET /projects/{p}/results?step=&subject=&owner=&latest=` | a list as in `results.json`, without `payload`, plus `accepted`, `is_latest` and `fresh` (a newer version is waiting for a verdict) |
+| `GET /projects/{p}/results?step=&subject=&owner=&latest=` | a list as in `results.json`, without `payload`, plus `accepted`, `is_latest` and `fresh` (this is the latest version and has no verdict yet). A `mut_count` item also carries its `metrics`, for the run table. |
 | `GET /results/{id}` | the full result and `payload`, by step (below) |
 | `GET /results/{id}/log` | the raw run log, as text (S6) |
 | `POST /results/{id}/accept`, `/unaccept`, `/reject` | the updated result (S1). Refused for someone else's result. |
 
 `payload` for each step:
 - **mut_count:** `reactivity` per valtype and site (fmod, depth); `metrics` (S6); `qc`.
-- **timecourse:** the rounds, and for each round the per-site params (kobs, kobs_err, model, r2); `best_round`; `kdeg` (S5): `{value_per_s, se_per_s, half_life_s, ci95, n_sites, n_sites_total, chi2_red, nmr_ratio, flags[]}`.
-- **tempgrad** and **nmr_kinetic_fit:** as in the fixtures.
+- **timecourse:** the rounds, and for each round the per-site params (kobs, kobs_err, model, r2, and the fitted `amp` and `baseline`, so the UI can draw the model curve baseline + amp·(1 − e^(−kt)) without fitting); `best_round`; `kdeg` (S5): `{value_per_s, se_per_s, half_life_s, ci95, n_sites, n_sites_total, chi2_red, nmr_ratio, nmr_per_s, flags[]}`. `nmr_per_s` is the NMR reference rate at this temperature.
+- **tempgrad:** as in the fixtures.
+- **nmr_kinetic_fit:** as in the fixtures, plus `trace: {t_s[], fraction[]}`, the measured points the fit was made from.
 
 ### Review loop (S3, S4, S5)
 | Method and path | Returns |
 |---|---|
-| `GET /results/{id}/residuals` | `{times[], sites[], cells: [[resid_sd \| null]], samples[], suggested: [{sample_id, site, valtype}]}` |
-| `GET /results/{id}/kdeg-context` | `{groups: [{group_id, temperature_c, kdeg_per_s, se}], nmr: [{temperature_c, k_per_s, se}], nmr_fit: {ea_kcal_per_mol, ln_a}, free_round_kdeg: [..]}` |
+| `GET /results/{id}/residuals` | `{result_id, times[], sites[], cells: [[resid_sd \| null]], samples[], left_out[], excluded_points[], threshold_sd, suggested: [{sample_id, site, valtype}]}`. `left_out`: samples this version leaves out (their row is null). `excluded_points`: `"site\|sample_id"` single points left out. A suggestion with `site: null` is a whole time point. |
+| `GET /results/{id}/kdeg-context` | `{groups: [{group_id, label, result_id, temperature_c, kdeg_per_s, se}], nmr: [{temperature_c, k_per_s, se}], nmr_fit: {ea_kcal_per_mol, ln_a, reference}, free_round_kdeg: [..], thresholds: {ci_rel, coverage, chi2_red, nmr_ratio: [low, high]}}`. `reference` names the NMR result the line comes from; `thresholds` are the D4 warn levels the stat strip colours by. |
 | `GET /projects/{p}/staged?group=` | staged exclusions, mine |
-| `POST /projects/{p}/staged` | `{group_id?, kind, sample_id, site?, valtype?, reason}`. Without `group_id`, it stages the sample in every group that holds it. |
+| `POST /projects/{p}/staged` | `{group_id?, kind, sample_id, site?, valtype?, reason, from_step}`. Without `group_id`, it stages the sample in every group that holds it. `from_step` (`mut_count` / `timecourse`) says where the drop was made; a staged item returns it too. |
 | `DELETE /staged/{id}` | — |
 | `POST /projects/{p}/groups/{g}/refit` | runs timecourse with the staged exclusions, then returns `{task_id}`. When the task finishes, the result has a `changes` block: what was dropped, median R² before and after, and the number of sites whose k_obs moved more than 1.5×. |
 
@@ -148,26 +149,26 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 | Method and path | Returns |
 |---|---|
 | `GET /specs/{step}` | the step's JSON Schema, as `nerd describe --json` gives it, with defaults and their sources, for the generated form |
-| `POST /projects/{p}/run` | `{step, subjects[], set{}, uses{}, exclude[], outliers[], executor, force, dry_run}`. With `dry_run`, it returns the selection and the commands. Without it, it returns `{task_id}`. It mirrors `nerd run STEP`. |
-| `GET /projects/{p}/tasks`, `GET /tasks/{id}`, `GET /tasks/{id}/logs` | tasks, as in `tasks.json` |
-| `GET /projects/{p}/events` (Server-Sent Events) | task state changes, new results and new events, so the right panel and the sidebar update live |
+| `POST /projects/{p}/run` | `{step, subjects[], set{}, uses{}, exclude[], outliers[], executor, force, dry_run}`. With `dry_run`, it returns `{selection, commands, makes}`. Without it, it returns `{task_id}`. It mirrors `nerd run STEP`. |
+| `GET /projects/{p}/tasks`, `GET /tasks/{id}`, `GET /tasks/{id}/logs` | tasks, as in `tasks.json`, plus `project`, `subjects[]` (the subject ids it runs on, so the sidebar can mark them running), `progress` (0–1) and `results[]` (ids made, once done) |
+| `GET /projects/{p}/events` (Server-Sent Events) | task state changes, new results and new events, so the right panel and the sidebar update live. Each message is one of `{type: "task", task}`, `{type: "result", result}` (a summary), `{type: "event", event}` (a history event), `{type: "staged"}`, `{type: "tree"}` (progress changed: re-read the tree). |
 | `POST /executors/{name}/check` | `{ok, host, user, message, checked_at}` (S9) |
 
 ### History (S8)
 | Method and path | Returns |
 |---|---|
-| `GET /projects/{p}/history?before=&limit=` | events from every person, newest first |
+| `GET /projects/{p}/history?before=&limit=` | events from every person, newest first: `{id, project, owner, at, kind, subject_kind, subject_id, result_id, detail}`, `kind` one of `run`, `accept`, `unaccept`, `stage_drop`, `unstage_drop`, `refit`, `save`, `create` |
 
 ### Create (S10; project owner only, read-only for others)
 | Method and path | Returns |
 |---|---|
-| `GET` and `PUT /projects/{p}/draft` | the draft, with `revision`. `PUT` is refused when its revision is stale. |
+| `GET` and `PUT /projects/{p}/draft` | the draft, with `revision`. `PUT` is refused when its revision is stale. Every draft mutation below returns the whole new draft, as `PUT` does, so the sheet never stitches partial updates. |
 | `POST /projects/{p}/draft/list` | `{source: local\|quest, dir}` or `{listing}` or `{names}`. Pairs R1 and R2, and returns the rows plus `{files, pairs, unpaired}`. |
 | `POST /projects/{p}/draft/patterns/preview` | `{patterns[]}`. Returns how each row parses, which pattern read it, and the unmatched rows. |
 | `POST /projects/{p}/draft/patterns/suggest` | a pattern for a given unmatched name |
 | `GET /tokens`; `POST` and `DELETE /tokens/{name}` | name tokens |
 | `POST /projects/{p}/draft/fill` | `{column, value, rows?: [..]}` |
-| `POST /projects/{p}/draft/groups/find`; `POST .../groups/{label}/ladder` | groups and their ladders |
+| `POST /projects/{p}/draft/groups/find`; `POST .../groups/{label}/ladder` | groups and their ladders. `{ladder: index \| null}`; the label `*` sets every time group to its suggested ladder ("Use by temperature for all"). |
 | `GET` and `POST /ladders` | saved time ladders |
 | `POST /projects/{p}/draft/check` | the checklist: `[{step, ok, message}]` |
 | `POST /projects/{p}/draft/import` | the counts, or the errors. All or nothing. |
@@ -177,6 +178,23 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 | Method and path | Returns |
 |---|---|
 | `GET /projects/{p}/accepted?step=` | accepted results, everyone's. Until A6 exists, Interpret reads these (D1). |
+| `GET /lab/accepted` | results accepted in experiments not open here, for Interpret's sidebar and the Lab page: `{id, project, step, owner, version, subject_label, construct, buffer, additive, probe, temperatures, accepted_at}` |
+| `GET /lab/registry` | the lab registry: constructs, buffers, additives, probes, people |
+| `GET /settings` | `{sections: [{section, rows: [{key, value, source, overrides}]}]}`, `source` one of `you`, `project`, `lab`, `built-in` |
+
+### Changes made while building the frontend
+The frontend (branch `claude/beautiful-noether-1438f3`) needed these, and the tables above now say them:
+- `GET /me` gains `now` and `people`; `GET /projects` items gain `kind` and `loaded`.
+- Tree: samples gain `dropped`, groups gain `last_failure`.
+- Results: `fresh` means "latest and no verdict yet"; `mut_count` list items carry `metrics`.
+- Payloads: timecourse sites gain `amp` and `baseline`; `kdeg` gains `nmr_per_s` and `flags`; `nmr_kinetic_fit` gains `trace`.
+- Residuals gain `result_id`, `left_out`, `excluded_points`, `threshold_sd`; `site: null` means a whole time point.
+- kdeg-context: `groups` entries gain `label` and `result_id`; `nmr_fit` gains `reference`; new `thresholds`.
+- Staging takes and returns `from_step`.
+- Tasks gain `project`, `subjects`, `progress` and `results`.
+- The event stream's messages are typed (`task`, `result`, `event`, `staged`, `tree`).
+- Draft mutations return the whole draft; `setLadder` accepts the label `*`.
+- New: `GET /lab/accepted`, `GET /lab/registry`, `GET /settings`.
 
 ## 5. Decisions
 

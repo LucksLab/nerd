@@ -27,6 +27,7 @@ export const lab = $state({
 
 let inflight: Promise<void> | null = null;
 export function loadLab(force = false) {
+  if (!session.api) return Promise.resolve(); // not booted yet; the caller's effect runs again once the project loads
   if (inflight && !force) return inflight;
   inflight = (async () => {
     const a = api();

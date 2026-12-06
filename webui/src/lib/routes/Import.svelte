@@ -32,7 +32,6 @@
   let tokens = $state<Token[]>([]);
   let ladders = $state<Ladder[]>([]);
   let checks = $state<CheckItem[]>([]);
-  let busy = $state(false);
   let err = $state("");
   let sel = $state<number[]>([]);
   let quest = $state<{ state: "idle" | "checking" | "ok" | "fail"; check?: ExecutorCheck }>({ state: "idle" });
@@ -59,20 +58,30 @@
   }
   $effect(() => { const id = p; if (id) untrack(() => load(id)); });
 
-  /** Send one draft mutation, then take the server's draft and re-check. */
-  async function mutate(fn: () => Promise<Draft>, ok?: (d: Draft) => void) {
-    if (ro || busy) return;
-    busy = true;
-    err = "";
-    try {
-      const d = await fn();
-      draft = d;
-      patterns = [...d.patterns];
-      checks = await api().checkDraft(p);
-      ok?.(d);
-    } catch (e) { err = (e as Error).message; toast({ icon: "✕", title: "Not saved", body: err }); }
-    finally { busy = false; }
+  /**
+   * Send one draft mutation, then take the server's draft and re-check.
+   * Mutations queue, one at a time, so a click made while another is saving
+   * is applied after it rather than dropped.
+   */
+  let pending = $state(0);
+  let chain: Promise<void> = Promise.resolve();
+  function mutate(fn: () => Promise<Draft>, ok?: (d: Draft) => void): Promise<void> {
+    if (ro) return Promise.resolve();
+    pending++;
+    chain = chain.then(async () => {
+      err = "";
+      try {
+        const d = await fn();
+        draft = d;
+        patterns = [...d.patterns];
+        checks = await api().checkDraft(p);
+        ok?.(d);
+      } catch (e) { err = (e as Error).message; toast({ icon: "✕", title: "Not saved", body: err }); }
+      finally { pending--; }
+    });
+    return chain;
   }
+  const busy = $derived(pending > 0);
 
   const issues = (k: string) => checks.filter((c) => c.step === k && !c.ok);
   const done = $derived<Record<StepKey, boolean>>({
@@ -183,8 +192,8 @@
   function fill(column: SheetColumn, value: string, rows?: number[]) {
     mutate(() => api().fill(p, { column, value, rows }));
   }
-  async function fillAll() {
-    for (const f of empties) await mutate(() => api().fill(p, { column: f.column, value: f.suggested }));
+  function fillAll() {
+    for (const f of empties) mutate(() => api().fill(p, { column: f.column, value: f.suggested }));
   }
   const badRows = $derived(draft ? draft.rows.flatMap((r, i) => (r.cells.construct.source === "bad" ? [i] : [])) : []);
   const badConstruct = $derived(badRows.length && draft ? draft.rows[badRows[0]].cells.construct.value : "");
@@ -199,14 +208,15 @@
   let created = $state<{ samples: number; reaction_groups: number } | null>(null);
   async function doImport() {
     if (ro || blocking.length) return;
-    busy = true;
+    await chain;
+    pending++;
     try {
       const r = await api().importDraft(p);
       if (!r.ok) { toast({ icon: "✕", title: "Not imported", body: (r.errors ?? []).join(" · ") }); checks = await api().checkDraft(p); return; }
       created = r.counts ?? null;
       draft = await api().draft(p);
     } catch (e) { toast({ icon: "✕", title: "Not imported", body: (e as Error).message }); }
-    finally { busy = false; }
+    finally { pending--; }
   }
   async function doWrite() {
     try {

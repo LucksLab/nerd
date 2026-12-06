@@ -21,6 +21,8 @@ __pycache__/
 *.egg-info/
 .eggs/
 dist/
+# the built web UI ships in the wheel (npm run build in webui/)
+!nerd/webui/dist/
 build/
 wheelhouse/
 
@@ -89,3 +91,8 @@ site/
 /demo_folder/*/mut_count/
 /demo_folder/*/probe_timecourse/
 /demo_folder/*/drop/
+
+# web UI sources: dependencies and test output
+webui/node_modules/
+webui/test-results/
+webui/playwright-report/

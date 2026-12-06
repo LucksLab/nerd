@@ -2030,5 +2030,35 @@ webui_view = _webui_command("view", "Browse the project's inputs and results in 
 webui_analyze = _webui_command("analyze", "Interactively compare probing modification rates and time courses.")
 
 
+@app.command("ui")
+def ui_command(
+    host: str = typer.Option("127.0.0.1", "--host"),
+    port: int = typer.Option(8424, "--port"),
+    open_browser: bool = typer.Option(True, "--open-browser/--no-open-browser"),
+) -> None:
+    """Open the nerd web UI (4.6): process and interpret every experiment in one app."""
+    try:
+        import uvicorn
+    except ImportError:
+        typer.echo("The webui extra isn't installed. Run: pip install -e \".[webui]\"", err=True)
+        raise typer.Exit(code=1)
+    from nerd.webui import spa
+
+    try:
+        _ensure_webui_port_available(host, port, "nerd ui")
+        server_app = spa.make_app()
+    except (ContextResolutionError, FileNotFoundError) as exc:
+        typer.echo("nerd ui startup failed: %s" % exc, err=True)
+        raise typer.Exit(code=1)
+    url = "http://%s:%s/" % (host, port)
+    typer.echo("Serving the nerd web UI at %s" % url)
+    typer.echo("note: the HTTP API isn't mounted yet, so the page shows example data.")
+    if open_browser:
+        import threading
+        import webbrowser
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    uvicorn.Server(uvicorn.Config(server_app, host=host, port=port, log_level="info")).run()
+
+
 if __name__ == "__main__":
     app()

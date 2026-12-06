@@ -55,7 +55,6 @@
   const groupCards = $derived(proj.ix ? proj.ix.groups.flatMap((n) => savedOf(n).slice(0, 1).map((r) => ({ n, r }))) : []);
   const nmrCards = $derived(proj.ix ? proj.ix.nmrs.flatMap((n) => savedOf(n).slice(0, 1).map((r) => ({ n, r }))) : []);
   const nCounted = $derived(proj.ix ? proj.ix.reactions.filter((n) => savedOf(n).length).length : 0);
-  const ticked = $derived(ui.icmp.filter((id) => accepted.some((r) => r.id === id)));
   const cardLabel = (n: Node, r: ResultSummary) => (r.step === "tempgrad" ? (r.settings.mode === "arrhenius" ? "Arrhenius" : "Two-state melt") : n.level === "nmr" ? n.short : n.name);
 
   // ---------------------------------------------------------------- series
@@ -180,12 +179,6 @@
   {:else}
     <div class="muted" style="margin-bottom:6px">Accepted results in {p}. They're final: to change one, process it again and accept the new version.</div>
     <div class="faint" style="margin-bottom:16px;font-size:12px">Tick any two to compare them: two groups, two people's fits, or two fit modes of one series.</div>
-    {#if ticked.length >= 2}
-      <div class="notice" style="margin-bottom:12px">
-        {ticked.length} ticked. <a class="btn sm primary" href={hrefOf(`/p/${p}/interpret`, { cmp: ticked.slice(0, 2).map(sid6).join(",") })}>Compare {ticked.length > 2 ? "the first two" : "them"} →</a>
-        <button class="btn ghost sm" onclick={() => (ui.icmp = [])}>Clear</button>
-      </div>
-    {/if}
     {#if seriesCards.length}
       <h3 class="sh">Series fits</h3>
       <div class="igrid">{#each seriesCards as { n, r } (r.id)}{@render card(n, r, `${n.name} · temperature series`)}{/each}</div>
