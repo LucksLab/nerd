@@ -141,7 +141,7 @@ executor/host identity. The serialized job specification carries the same
 metadata for attempt inspection.
 
 Remote workers write only logs, output files, and Phase 1 job markers. They do
-not open a project store file. `nerd task collect` transfers configured
+not open an experiment store file. `nerd task collect` transfers configured
 outputs and records the results on the controller.
 
 ## Private-image operational checklist

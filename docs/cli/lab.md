@@ -45,16 +45,16 @@ user config knows your name and NetID, it also adds you to
 `registry/people/ppl_<netid>.yaml` (once). Joining another lab replaces the
 previous one. `nerd setup --lab PATH` does the same.
 
-Every project you open then uses the lab's executors, defaults and QC
+Every experiment you open then uses the lab's executors, defaults and QC
 thresholds, below its own settings, and `nerd create` adds the
 definitions it imports to the lab registry.
 
 A lab is optional. Without one, `nerd create` keeps the definitions it
-imports in the project and warns that no lab is joined, and the built-in
+imports in the experiment and warns that no lab is joined, and the built-in
 probes cover `dms` and `etoh`.
 
 If the lab folder later goes missing or cannot be read (for example,
-Dropbox has not synced it yet on a new computer), projects still load and
+Dropbox has not synced it yet on a new computer), experiments still load and
 workflows still run: nerd prints one warning naming the path and leaves out
 the lab's settings. A `lab.toml` that is there but invalid is an error. The
 commands that act on the lab (`lab add`, `lab registry list`) fail until it
@@ -86,7 +86,7 @@ plugin = "shapemapper"
 [defaults.mut_count.params]
 dms_mode = true
 
-# QC thresholds. A project's own [qc.<workflow>.<check>] replaces the lab's
+# QC thresholds. An experiment's own [qc.<workflow>.<check>] replaces the lab's
 # entry for that check.
 [qc.mut_count.read_depth_median]
 warn = 1000

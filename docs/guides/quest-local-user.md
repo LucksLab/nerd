@@ -19,7 +19,7 @@ runs as a scheduled Quest job. Do not run ShapeMapper directly on a login node.
 
 ```text
 Quest login node
-    -> NERD and the project's store files (.nerd/)
+    -> NERD and the experiment's store files (.nerd/)
     -> Quest job queue
     -> Quest compute node
     -> Singularity and ShapeMapper
@@ -157,23 +157,23 @@ cd /scratch/abc123/nerd-work/my-experiment
 Replace `abc123` with your NetID.
 
 Tell NERD who you are (once per computer), then make the experiment directory
-a NERD project. Replace the name and NetID with yours:
+a NERD experiment. Replace the name and NetID with yours:
 
 ```bash
 nerd setup --name "Ada Lovelace" --netid abc123
-nerd project new . --name my-experiment --existing
+nerd experiment new . --name my-experiment --existing
 ```
 
-`--existing` allows the project in a directory that already has files (the
+`--existing` allows the experiment in a directory that already has files (the
 `configs/` folder). This creates:
 
 ```text
-/scratch/abc123/nerd-work/my-experiment/.nerd/project.toml
+/scratch/abc123/nerd-work/my-experiment/.nerd/experiment.toml
 /scratch/abc123/nerd-work/my-experiment/.nerd/inputs.sqlite
 /scratch/abc123/nerd-work/my-experiment/outputs/
 ```
 
-You own the project, so you are the one who imports its samples. A lab folder
+You own the experiment, so you are the one who imports its samples. A lab folder
 is optional: the probes `dms` and `etoh` are built in. If the lab has a shared
 folder, join it with `nerd lab join PATH` (see [lab](../cli/lab.md)).
 
@@ -199,7 +199,7 @@ The command finishes with a completion summary naming the task ID, what was
 imported, and where the log and store live. See
 [Reading NERD output](#reading-nerd-output) if the summary is unfamiliar.
 
-The samples go into the project's inputs store, `.nerd/inputs.sqlite`. Your
+The samples go into the experiment's inputs store, `.nerd/inputs.sqlite`. Your
 analysis results and task history go into your own results file,
 `.nerd/results/abc123.sqlite`, which your first analysis run creates.
 
@@ -358,7 +358,7 @@ nerd task logs <task-id> --tail 200
 ```
 
 Run these from the experiment directory (or anywhere inside it), so NERD finds
-the project. `<task-id>` is the full `tsk_...` ID.
+the experiment. `<task-id>` is the full `tsk_...` ID.
 
 Common states are:
 
@@ -459,7 +459,7 @@ Reading the summary:
   workflows `attempted`, `succeeded`, `failed`, `skipped` and `cached` appear.
 - `elapsed` is the wall-clock time for the run.
 - `log` is the run log for this invocation, written under `run_logs` inside the
-  project's output directory.
+  experiment's output directory.
 - `store` is the store file the task recorded in: the inputs store for
   `create`, your results file for the analysis workflows.
 - `artifacts` lists the run directory first, then `qc.json` and `report.html`,
@@ -512,26 +512,26 @@ record on disk. Note that `--log-file` replaces the automatic
 `run_logs/<timestamp>__cfg-<hash>.log` file rather than adding to it, and the
 summary's `log:` line names whichever file was used.
 
-### Choosing the project
+### Choosing the experiment
 
-Every command needs to know which project to use. NERD resolves it in this
+Every command needs to know which experiment to use. NERD resolves it in this
 order:
 
-1. `--project DIR`.
-2. The project that contains the configuration file, for `nerd run`.
-3. The nearest `.nerd/project.toml` in the current directory or any parent
+1. `--experiment DIR`.
+2. The experiment that contains the configuration file, for `nerd run`.
+3. The nearest `.nerd/experiment.toml` in the current directory or any parent
    directory.
-4. The `NERD_PROJECT` environment variable.
+4. The `NERD_EXPERIMENT` environment variable.
 
-So commands run anywhere inside the experiment directory find the project.
-From elsewhere, pass `--project`, or set it once per session:
+So commands run anywhere inside the experiment directory find the experiment.
+From elsewhere, pass `--experiment`, or set it once per session:
 
 ```bash
-nerd task list --project /scratch/abc123/nerd-work/my-experiment
-export NERD_PROJECT=/scratch/abc123/nerd-work/my-experiment
+nerd task list --experiment /scratch/abc123/nerd-work/my-experiment
+export NERD_EXPERIMENT=/scratch/abc123/nerd-work/my-experiment
 ```
 
-To see the project's store files and what they contain:
+To see the experiment's store files and what they contain:
 
 ```bash
 nerd db info
@@ -577,13 +577,13 @@ parsing its text output.
 
 ### Older command names
 
-Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG` now runs the project checks of [doctor](../cli/doctor.md)); use these:
+Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG` now runs the experiment checks of [doctor](../cli/doctor.md)); use these:
 
 | Old | Use instead |
 | --- | --- |
 | `nerd submit WORKFLOW CONFIG` | `nerd run WORKFLOW CONFIG --detach` |
 | `nerd ls` | `nerd task list` |
-| `nerd status <task-id>` (removed; `nerd status` now shows the project QC matrix) | `nerd task show <task-id>` |
+| `nerd status <task-id>` (removed; `nerd status` now shows the experiment QC matrix) | `nerd task show <task-id>` |
 | `nerd logs <task-id>` | `nerd task logs <task-id>` |
 | `nerd cancel` / `collect` / `retry` | `nerd task cancel` / `collect` / `retry` |
 | `nerd doctor CONFIG` | `nerd plugin doctor shapemapper CONFIG` |

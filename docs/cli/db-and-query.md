@@ -1,20 +1,20 @@
 # Stores, status and queries
 
-A nerd project keeps its records in SQLite files under `.nerd/`. `nerd status`,
+A nerd experiment keeps its records in SQLite files under `.nerd/`. `nerd status`,
 `nerd query`, `nerd export` and `nerd db` read all of them together and never
-change them. Select the project with `--project DIR`, as elsewhere in the CLI;
-by default it is the project around the working directory.
+change them. Select the experiment with `--experiment DIR`, as elsewhere in the CLI;
+by default it is the experiment around the working directory.
 
 ## The store files
 
 | File | Who writes it | What it holds |
 | --- | --- | --- |
-| `.nerd/inputs.sqlite` | the project owner, with `nerd create` | constructs, buffers, probes, additives, sequencing runs, samples, reaction groups, NMR reactions, and the owner's create tasks |
+| `.nerd/inputs.sqlite` | the experiment owner, with `nerd create` | constructs, buffers, probes, additives, sequencing runs, samples, reaction groups, NMR reactions, and the owner's create tasks |
 | `.nerd/results/<netid>.sqlite` | that person, with any other workflow | every mut_count, timecourse, nmr_kinetic_fit and tempgrad result they made, and their task records |
 
-`nerd project new` creates the inputs store, owned by the project owner. A
+`nerd experiment new` creates the inputs store, owned by the experiment owner. A
 person's results file is created by their first run, so several people can
-analyze one project (a shared Dropbox folder, say) without writing to the same
+analyze one experiment (a shared Dropbox folder, say) without writing to the same
 file. A results file is read only when it is named after its owner; other
 `*.sqlite` files in `.nerd/results/`, such as a Dropbox "conflicted copy", are
 skipped, and `nerd db check` lists them.
@@ -30,7 +30,7 @@ uses, for each subject, **the most recent usable result** (`completed` or
 
 **0.2 databases.** nerd 0.3 does not read a 0.2 database (`.nerd/nerd.sqlite`)
 and has no migration. Every command refuses a 0.2 project with one line and a
-hint: create a new project with `nerd project new` and re-import its samples
+hint: create a new experiment with `nerd experiment new` and re-import its samples
 with `nerd create samples`.
 
 ## Commands

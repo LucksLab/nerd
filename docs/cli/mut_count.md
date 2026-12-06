@@ -12,11 +12,11 @@ nerd run mut_count --groups 70_3,75_3 --set params.n_proc=8
 ```
 
 Flags set keys of the `mut_count:` block on top of the config (see
-[Run a step with flags](../guides/projects-and-config.md#run-a-step-with-flags)).
+[Run a step with flags](../guides/experiments-and-config.md#run-a-step-with-flags)).
 `nerd run mut_count` with neither a config nor a selection stops and lists
 the counted and uncounted reaction groups.
 
-The project is the one that contains the config (or `--project DIR`).
+The experiment is the one that contains the config (or `--experiment DIR`).
 
 `--dry-run` validates the config, resolves the selection and prints the
 reaction groups, the samples and the exact ShapeMapper command for each
@@ -48,7 +48,7 @@ Run this configuration with `nerd run mut_count config.yaml`, or skip the
 file: `nerd run mut_count --missing` (with ShapeMapper's options from
 `nerd defaults show mut_count`). With no
 explicit sample or group selection, `missing_only` considers every sample in
-the project. A sample already has a result when anyone has a usable mut_count
+the experiment. A sample already has a result when anyone has a usable mut_count
 result for it, or a running task is making one; with `owner: NETID`, only
 that person's results count. Results from any plugin count. If `samples` or
 `reaction_groups` is also supplied, `missing_only` filters that selection.
@@ -72,7 +72,7 @@ mut_count:
     dms_mode: true
 ```
 
-Samples must already be in the project's inputs store (imported with
+Samples must already be in the experiment's inputs store (imported with
 `create`). `samples` lists sample names or `smp_` IDs; `reaction_groups`
 selects every sample of those groups (several groups fan out into one job
 each with `--detach`). Quote labels such as `"37_1"`: YAML reads `37_1` as

@@ -8,7 +8,7 @@ Check out <https://luckslab.github.io/nerd/> for detailed CLI documentation and 
 
 ## Why NERD?
 
-- **Integrated data backbone** – every construct, buffer, condition, and fit is tracked in the project's SQLite stores: an inputs store the project owner imports into, and one results file per person, so labmates can analyze the same project side by side.
+- **Integrated data backbone** – every construct, buffer, condition, and fit is tracked in the experiment's SQLite stores: an inputs store the experiment owner imports into, and one results file per person, so labmates can analyze the same experiment side by side.
 - **Pluggable fit engines** – swap between Python, R, or bespoke models without changing orchestration.
 - **Scientist-friendly inputs** – CSV importers mirror bench sheets, while YAML configs capture analysis choices (outliers, filters, engine options) so decisions stay versioned and reproducible.
 
@@ -37,7 +37,7 @@ NERD ships with a lightweight dependency set (Typer, SQLite, NumPy, Pandas, lmfi
 
 ## Core Nerd CLI Functions
 
-1. **Sample creation & organization** – `nerd create samples` imports constructs, buffers, reaction conditions and FASTQ paths (from a create config or a sample sheet), and `nerd create nmr` NMR reactions (an `nmr_create:` block), into the project's inputs store; `nerd create group` makes a reaction group of imported samples. Declare `derived_samples` in the same config to spin up subsampled or filtered sequencing inputs on the fly.
+1. **Sample creation & organization** – `nerd create samples` imports constructs, buffers, reaction conditions and FASTQ paths (from a create config or a sample sheet), and `nerd create nmr` NMR reactions (an `nmr_create:` block), into the experiment's inputs store; `nerd create group` makes a reaction group of imported samples. Declare `derived_samples` in the same config to spin up subsampled or filtered sequencing inputs on the fly.
 2. **NMR kinetic analysis** – `nerd run nmr_kinetic_fit` fits the NMR reactions `create` imported; select degradation or adduction fitting with `fit_type` in the config.
 3. **Mutational counting pipeline** – `nerd run mut_count` stages the FASTQs, dispatches the selected counter (ShapeMapper supported today), and records one result per sample (counts plus QC metadata) in your results file, including any derived samples.
 4. **Probe time-course fitting** – `nerd run timecourse` executes free, global, and constrained kinetic rounds; each reaction group gets one result linked to the mut_count results it used.
@@ -77,40 +77,40 @@ and `etoh` (the untreated control), so a new user can import samples before
 joining a lab. The built-ins are used when no lab is joined and when the joined
 lab lacks them; `nerd lab init` writes them into a new lab's registry.
 
-Then create a project, using the lab experiment identifier:
+Then create an experiment, named with its Lucks Lab experiment identifier:
 
 ```bash
-nerd project new EKC.07.00.000      # the same command as `nerd init`
+nerd experiment new EKC.07.00.000   # the same command as `nerd init`
 cd EKC.07.00.000
 nerd config init create --output configs/create.yaml
 nerd config validate configs/create.yaml
 ```
 
-The directory name supplies the project name by default; use `--name` to
+The directory name supplies the experiment name by default; use `--name` to
 override it. Any non-empty name is accepted, while Lucks Lab members are
-encouraged to follow the `XXX.00.00.000` convention. The project records you
-as its owner and gets a global ID; `nerd project list` shows your recent
-projects. NERD discovers `.nerd/project.toml` from nested directories, so
-`run` and `task` commands find the project without flags.
+encouraged to follow the `XXX.00.00.000` convention. The experiment records you
+as its owner and gets a global ID; `nerd experiment list` shows your recent
+experiments. NERD discovers `.nerd/experiment.toml` from nested directories, so
+`run` and `task` commands find the experiment without flags.
 
-A project keeps its records in two kinds of SQLite file under `.nerd/`:
+An experiment keeps its records in two kinds of SQLite file under `.nerd/`:
 
 - `.nerd/inputs.sqlite`: constructs, buffers, samples, reaction groups and NMR
-  reactions. Only the project owner writes it, with `nerd create`.
+  reactions. Only the experiment owner writes it, with `nerd create`.
 - `.nerd/results/<netid>.sqlite`: one per person, created on their first run.
   Every mut_count, timecourse, nmr_kinetic_fit and tempgrad result you make,
   and your task records, go in your own file.
 
 Every read command (`status`, `query`, `export`, `db`) reads all of them
 together. nerd 0.3 does not read 0.2 databases (`.nerd/nerd.sqlite`) and has
-no migration: create a new project and re-import its samples.
+no migration: create a new experiment and re-import its samples.
 
 Settings come from three levels: the lab's `lab.toml` (shared executor
 settings such as the Quest allocation, analysis defaults, QC thresholds), your
-user config (NetID, SSH alias, your own `/scratch` folders) and the project.
+user config (NetID, SSH alias, your own `/scratch` folders) and the experiment.
 `nerd config where KEY` and `nerd executor show NAME` show each value and which
 level it came from; `nerd executor test NAME` checks an executor, and
-`nerd defaults show|set|edit` manage step defaults in the project or the lab.
+`nerd defaults show|set|edit` manage step defaults in the experiment or the lab.
 See [setup](docs/cli/setup.md) and [lab](docs/cli/lab.md).
 
 Long-running commands can instead be submitted to a durable executor and
@@ -153,7 +153,7 @@ run:
   label: baseline-import
 ```
 
-Project-level output and executor defaults belong in `.nerd/project.toml`.
+Experiment-level output and executor defaults belong in `.nerd/experiment.toml`.
 Add a workflow block (e.g., `create`, `mut_count`, `timecourse`) to declare
 inputs and engine options, and NERD handles staging, logging, and recording the
 results.
@@ -161,24 +161,24 @@ results.
 **One path rule:** a relative path resolves against the directory of the file
 it is written in. A path in a YAML config is relative to that config; a path
 inside a CSV sheet (`fq_dir`, `nt_info`) is relative to that sheet. The working
-directory never matters. The inputs store keeps paths inside the project
-relative to the project root, so every labmate's copy of the project resolves
+directory never matters. The inputs store keeps paths inside the experiment
+relative to the experiment root, so every labmate's copy of the experiment resolves
 them.
 `nerd config show CONFIG --resolved` lists every path as nerd resolved it.
 
-`nerd run` uses the project that contains the config (or, failing that, the
-project around the working directory). Outside a project it refuses to run
-unless you pass `--project PATH`; `nerd config validate` and `nerd config show`
+`nerd run` uses the experiment that contains the config (or, failing that, the
+experiment around the working directory). Outside an experiment it refuses to run
+unless you pass `--experiment PATH`; `nerd config validate` and `nerd config show`
 work anywhere.
 
 ---
 
 ## Quick Start Workflow
 
-The repository ships a small demo project in `demo_folder/`. Copy it and run
+The repository ships a small demo experiment in `demo_folder/`. Copy it and run
 every command from inside the copy; each path below is relative to it.
 
-1. **Copy the demo project**
+1. **Copy the demo experiment**
 
    ```bash
    nerd demo nerd-demo
@@ -186,7 +186,7 @@ every command from inside the copy; each path below is relative to it.
    ```
 
    `nerd demo` copies `demo_folder/` from your nerd checkout (it needs the
-   editable install above) and makes the copy a NERD project you own: its
+   editable install above) and makes the copy a NERD experiment you own: its
    inputs go in `.nerd/inputs.sqlite`, your results in
    `.nerd/results/<netid>.sqlite`, and run outputs in `outputs/`. No lab is
    needed: the demo uses the built-in `dms` and `etoh` probes.
@@ -282,9 +282,9 @@ stub data there.
 
 ## Configuration Tips
 
-- **Project vs analysis config**: `.nerd/project.toml` says where and how the
-  NERD project operates. YAML and referenced CSV/TSV sheets say what scientific
-  analysis runs. See the [project and config guide](docs/guides/projects-and-config.md).
+- **Experiment vs analysis config**: `.nerd/experiment.toml` says where and how the
+  NERD experiment operates. YAML and referenced CSV/TSV sheets say what scientific
+  analysis runs. See the [experiment and config guide](docs/guides/experiments-and-config.md).
 
 - **CSV vs YAML**: The `create` task automatically treats strings like `samples: to_import/probing_samples.csv` as sheets (relative to the config). It resolves constructs, buffers, and sequencing runs by name, and validates every reference before inserting reactions. Paths inside the sheet are relative to the sheet.
 - **Trace metadata**: When registering NMR traces, you can tag species directly. Trace paths are relative to the config file (`search_roots` is no longer supported):

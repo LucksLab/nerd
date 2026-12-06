@@ -22,7 +22,7 @@ replaces `database_path`, and `task list` records carry an `owner`.
   `source_task_id` names the task that recorded the reused results (when one
   task recorded them all), and a `cached` warning says how to force a rerun;
   otherwise it is `null`.
-- `store_path` is the store the task recorded in: the project's inputs store
+- `store_path` is the store the task recorded in: the experiment's inputs store
   for `create`, your results file (`.nerd/results/<netid>.sqlite`) otherwise.
 - Times are ISO-8601 strings in UTC, as the stores write them
   (`2026-12-05T10:00:00.123Z`); elapsed values are seconds measured with a

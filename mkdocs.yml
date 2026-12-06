@@ -7,7 +7,7 @@ nav:
       - Quest from a Mac: guides/quest-new-user.md
       - Running NERD on Quest: guides/quest-local-user.md
       - Task Scheduling: guides/task-scheduling.md
-      - Projects and Configuration: guides/projects-and-config.md
+      - Experiments and Configuration: guides/experiments-and-config.md
       - Containerized ShapeMapper: guides/shapemapper-containers.md
       - Create Samples: guides/sample-organization.md
       - NMR Kinetics: guides/nmr-kinetics.md
@@ -15,7 +15,7 @@ nav:
       - Probe Timecourses: guides/probe-timecourse.md
       - Temperature Gradients: guides/tempgrad-fit.md
   - CLI Reference:
-      - setup and projects: cli/setup.md
+      - setup and experiments: cli/setup.md
       - lab: cli/lab.md
       - create: cli/create.md
       - NMR reactions (nmr_create): cli/nmr_create.md

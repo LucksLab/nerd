@@ -16,8 +16,8 @@ pip install nerd-pipeline
 nerd setup --name "Ada Lovelace" --netid abc123
 nerd lab join ~/Dropbox/LucksLab/nerd-lab
 
-# create a project (the same command as `nerd init`)
-nerd project new EKC.07.00.000
+# create an experiment (the same command as `nerd init`)
+nerd experiment new EKC.07.00.000
 cd EKC.07.00.000
 
 # generate and validate a starter analysis config
@@ -39,7 +39,7 @@ follow the README quick start.
 
 ## Key Features
 
-- SQLite stores linking constructs, buffers, reactions, fits, and artifacts: one inputs store per project (the owner's imports) and one results file per person
+- SQLite stores linking constructs, buffers, reactions, fits, and artifacts: one inputs store per experiment (the owner's imports) and one results file per person
 - CLI-based execution with consistent logging, caching, and reproducibility guarantees
 - Pluggable fitting engines for probe timecourses, Arrhenius, and two-state melt models
 - Rich filtering (construct, buffer, probe, sites, temperatures) and outlier management in configs
@@ -51,8 +51,8 @@ follow the README quick start.
 ## Documentation Map
 
 - **Getting Started**: [Sample organization](guides/sample-organization.md)
-- **Projects & configuration**: [Settings levels, projects, discovery, and config resolution](guides/projects-and-config.md)
-- **Setup and the lab**: [`nerd setup`, projects, `config where`](cli/setup.md) and [`nerd lab`](cli/lab.md)
+- **Experiments & configuration**: [Settings levels, experiments, discovery, and config resolution](guides/experiments-and-config.md)
+- **Setup and the lab**: [`nerd setup`, experiments, `config where`](cli/setup.md) and [`nerd lab`](cli/lab.md)
 - **Guides**:
   - [Probe timecourse workflow](guides/probe-timecourse.md)
   - [NMR kinetics workflow](guides/nmr-kinetics.md)
@@ -60,7 +60,7 @@ follow the README quick start.
 - **CLI Reference**: `nerd create …`, `nerd run …`, `nerd results …`
   - [Output and JSON contract](cli/output-contract.md)
   - [create (`nerd create samples|nmr|group`)](cli/create.md)
-  - [Run a step with flags](guides/projects-and-config.md#run-a-step-with-flags)
+  - [Run a step with flags](guides/experiments-and-config.md#run-a-step-with-flags)
   - [mut_count](cli/mut_count.md)
   - [NMR reactions (nmr_create)](cli/nmr_create.md)
   - [nmr_kinetic_fit](cli/nmr_kinetic_fit.md)
@@ -69,8 +69,8 @@ follow the README quick start.
   - [export](cli/export.md)
   - [Stores, status and queries (`nerd status`, `nerd results`, `nerd db`, `nerd query`)](cli/db-and-query.md)
 - **Configuration & Workflow Guide**: See guides above plus example YAML in `demo_folder/`
-- **Architecture Overview**: [Projects and their store files](guides/projects-and-config.md)
-- **Examples**: Explore the `demo_folder/` configs (`nerd demo DIR` copies them into a project)
+- **Architecture Overview**: [Experiments and their store files](guides/experiments-and-config.md)
+- **Examples**: Explore the `demo_folder/` configs (`nerd demo DIR` copies them into an experiment)
 
 ## How It Works
 >

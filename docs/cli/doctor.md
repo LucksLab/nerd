@@ -1,6 +1,6 @@
 # doctor
 
-`nerd doctor` checks that a project is ready to run, in one pass:
+`nerd doctor` checks that an experiment is ready to run, in one pass:
 
 ```bash
 nerd doctor                       # everything, including SSH connections
@@ -12,16 +12,16 @@ nerd doctor --json
 | Section | What is checked |
 |---|---|
 | settings | Your user config is valid and names you (`nerd setup`), and the lab it joined has a valid `lab.toml` (`nerd lab join`). Skipped, not failed, when you have not set either up. A joined lab folder that is missing or unreadable (not synced yet) is a warning; an invalid `lab.toml` fails. |
-| project | `.nerd/project.toml` is found (from the working directory or `--project`) and valid. |
-| stores | The inputs store (`.nerd/inputs.sqlite`) exists, opens read-only and belongs to this project; each person's results file (`.nerd/results/<netid>.sqlite`) is listed with its owner. No results file yet is a skip. A file in `.nerd/results/` that is not read (such as a Dropbox conflicted copy) is a warning. A 0.2 database (`.nerd/nerd.sqlite`) fails: nerd 0.3 does not read or migrate it, so create a new project and import its inputs again. |
-| executors | Every executor profile in `project.toml`. `local` passes; `slurm` needs `sbatch`, `squeue`, `sacct` and `scancel`; `ssh_slurm` must accept an SSH connection (BatchMode, 10 s timeout) and then have the Slurm commands. |
+| experiment | `.nerd/experiment.toml` is found (from the working directory or `--experiment`) and valid. |
+| stores | The inputs store (`.nerd/inputs.sqlite`) exists, opens read-only and belongs to this experiment; each person's results file (`.nerd/results/<netid>.sqlite`) is listed with its owner. No results file yet is a skip. A file in `.nerd/results/` that is not read (such as a Dropbox conflicted copy) is a warning. A 0.2 database (`.nerd/nerd.sqlite`) fails: nerd 0.3 does not read or migrate it, so create a new experiment and import its inputs again. |
+| executors | Every executor profile in `experiment.toml`. `local` passes; `slurm` needs `sbatch`, `squeue`, `sacct` and `scancel`; `ssh_slurm` must accept an SSH connection (BatchMode, 10 s timeout) and then have the Slurm commands. |
 | configs | Each `CONFIG` argument is validated as `nerd config validate` would. |
-| shapemapper | For every `mut_count` config in the project (or passed in) that uses ShapeMapper: the native binary and its `--version`, or the container runtime, architecture and image. Configs that resolve to the same host and tool are checked once. |
+| shapemapper | For every `mut_count` config in the experiment (or passed in) that uses ShapeMapper: the native binary and its `--version`, or the container runtime, architecture and image. Configs that resolve to the same host and tool are checked once. |
 | r | If a config selects `r_integration`, `arrhenius_r` or `arrhenius_r_bayesian`: `Rscript` resolves (`engine_options.rscript_bin`, then `NERD_RSCRIPT_BIN`/`NERD_RSCRIPT`, then `Rscript`) and has the packages the engine loads: `jsonlite` and `nlme`; `jsonlite`; `jsonlite`, `brms` and `posterior`. |
 | fastqs | Every sample in the inputs store, grouped by (source, directory). Local files must exist; `remote_hpc:<alias>` directories are listed over SSH in one call each. |
 | extras | Whether `fastapi` and `uvicorn` (the `webui` extra) are installed. |
 
-Configs are found by walking the project root, skipping hidden directories
+Configs are found by walking the experiment root, skipping hidden directories
 and the output directory; YAML files that are not nerd configs are ignored.
 
 Each line is `OK`, `WARN`, `FAIL` or `SKIP`, with a hint for warnings and
@@ -32,7 +32,7 @@ the result.
 |---|---|
 | `--offline` | Skip SSH: `ssh_slurm` profiles, ShapeMapper on remote hosts and remote FASTQs. |
 | `--profile`, `-p` | Check only this executor profile, and inspect ShapeMapper on it. |
-| `--project` | Choose the project, as for other commands. |
+| `--experiment` | Choose the experiment, as for other commands. |
 | `--json` | Only the JSON report on stdout: `status`, `counts` and `checks`. |
 
 Exit codes follow the QC convention: 0 everything passed, 3 warnings only,
@@ -40,4 +40,4 @@ Exit codes follow the QC convention: 0 everything passed, 3 warnings only,
 
 `nerd plugin doctor shapemapper CONFIG` still checks one ShapeMapper config
 in detail. The former hidden alias `nerd doctor CONFIG` is now this command,
-which validates `CONFIG` and runs the project checks around it.
+which validates `CONFIG` and runs the experiment checks around it.

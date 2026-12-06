@@ -1,6 +1,6 @@
 # `nerd create`
 
-`nerd create` imports inputs (constructs, buffers, probes, sequencing runs, samples, reaction groups and NMR reactions) into the project's inputs store. It is the first thing you run in a new project.
+`nerd create` imports inputs (constructs, buffers, probes, sequencing runs, samples, reaction groups and NMR reactions) into the experiment's inputs store. It is the first thing you run in a new experiment.
 
 Full key reference: [reference/create.md](../reference/create.md) (generated from the spec).
 
@@ -12,7 +12,7 @@ nerd create nmr PATH/TO/nmr_config.yaml             # a config with an nmr_creat
 nerd create group LABEL --varies time --samples A,B # a new reaction group of imported samples
 ````
 
-The inputs store is `.nerd/inputs.sqlite` in the project that contains the config (or `--project DIR`). Only the project owner imports inputs: for anyone else, `nerd create` stops with an error naming the owner. Everyone else records their results in their own results file (see [Stores, status and queries](db-and-query.md)).
+The inputs store is `.nerd/inputs.sqlite` in the experiment that contains the config (or `--experiment DIR`). Only the experiment owner imports inputs: for anyone else, `nerd create` stops with an error naming the owner. Everyone else records their results in their own results file (see [Stores, status and queries](db-and-query.md)).
 
 `nerd create samples` imports everything in a create config, including an `nmr_create:` block beside the `create:` block. `nerd create nmr` is for a config that holds NMR reactions: it stops if the config has no `nmr_create:` block. See [NMR reactions](nmr_create.md) for that block.
 
@@ -80,13 +80,13 @@ Inline mode is best for small test cases; CSV mode scales better for large studi
 Constructs, buffers, probes and additives are registry entries. A sample names them (by `name`, `disp_name` or ID), and `create` resolves each reference, in order, against:
 
 1. the definitions in this import;
-2. the copies already in the project's inputs store;
+2. the copies already in the experiment's inputs store;
 3. your joined lab's registry (`nerd lab join`; see [lab](lab.md));
 4. nerd's built-in entries: the probes `dms` and `etoh` (the untreated control).
 
 So a new user can import without a lab: a sheet whose probes are `dms` and `etoh` needs no probe definitions. A lab's own entry always wins over a built-in one.
 
-Each used entry is copied into the project, so the project keeps working without the lab folder. With a lab joined, the import's own definitions are also added to the lab registry. Without one they stay in the project, with a warning; join a lab later and import again to add them. A definition that differs from the lab's entry with the same ID is an error: registry entries are never changed in place.
+Each used entry is copied into the experiment, so the experiment keeps working without the lab folder. With a lab joined, the import's own definitions are also added to the lab registry. Without one they stay in the experiment, with a warning; join a lab later and import again to add them. A definition that differs from the lab's entry with the same ID is an error: registry entries are never changed in place.
 
 ---
 
@@ -96,7 +96,7 @@ When loading samples:
 
 - `fq_source` selects `local`, `remote_hpc:<configured alias>`, or the reserved `sra` placeholder. Omitted values default to `local`.
 - Local FASTQ directories and both read files are checked on this computer (`check_files: false` skips this). Remote HPC directories and reads are checked through their configured SSH alias.
-- `sequencing_run_name` must name a sequencing run in this import or already in the project.
+- `sequencing_run_name` must name a sequencing run in this import or already in the experiment.
 - `construct`, `buffer` and `probe` are resolved as described above. Every missing reference is reported (with the rows that use it) before anything is written.
 - `reaction_group` labels become reaction groups; a group's `varies` says which condition changes across its samples (time for a timecourse).
 - Importing the same rows again changes nothing: they are reported as `unchanged`.
@@ -139,7 +139,7 @@ nerd create group 70_3_late --varies time --from-group 70_3 --samples extra-samp
 | `--samples A,B` | group | Its samples (names or `smp_` IDs). |
 | `--from-group LABEL` | group | Start from this group's samples. |
 | `--label` | samples | `run.label` for a sample sheet (default: the sheet's file stem). Not for a YAML config. |
-| `--project` | all | Project directory; defaults to the project that contains the config (or the current directory). |
+| `--experiment` | all | Experiment directory; defaults to the experiment that contains the config (or the current directory). |
 | `--dry-run` | all | Validate and list what would be imported, without writing. |
 | `--json` | all | Write only the JSON summary to stdout. |
 
@@ -150,7 +150,7 @@ nerd create group 70_3_late --varies time --from-group 70_3 --samples extra-samp
 ## Examples
 
 ````bash
-# Metadata (buffers, constructs, sequencing runs) from the demo project
+# Metadata (buffers, constructs, sequencing runs) from the demo experiment
 nerd create samples 01_create_samples/configs/create_meta.yaml
 
 # Probing samples from a sheet
@@ -160,4 +160,4 @@ nerd create samples 01_create_samples/configs/create_probing_samples.yaml
 nerd create nmr 01_create_samples/configs/create_nmr_deg_samples.yaml
 ````
 
-Once the inputs are imported, you're ready to run `mut_count`, `nmr_kinetic_fit`, `timecourse` and `tempgrad` on the same project (see [Run a step with flags](../guides/projects-and-config.md#run-a-step-with-flags)).
+Once the inputs are imported, you're ready to run `mut_count`, `nmr_kinetic_fit`, `timecourse` and `tempgrad` on the same experiment (see [Run a step with flags](../guides/experiments-and-config.md#run-a-step-with-flags)).

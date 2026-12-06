@@ -2,7 +2,7 @@
 
 `nerd export` writes results as CSV: mutation-count profiles, timecourse
 fits, tempgrad fits and NMR kinetic fits. It reads every store file of the
-project (see [Stores, status and queries](db-and-query.md)) and, by default,
+experiment (see [Stores, status and queries](db-and-query.md)) and, by default,
 exports the most recent usable result of each subject, from anyone.
 
 ```bash
@@ -17,7 +17,7 @@ Every subcommand takes these options:
 | `--task-id tsk_...` | Only the results this task recorded. |
 | `--owner NETID` | Only this person's results (their most recent of each subject). |
 | `-o`, `--output PATH` | CSV path. Omit it to write CSV to standard output. |
-| `--project DIR` | Project directory. |
+| `--experiment DIR` | Experiment directory. |
 
 Choose exactly one selector: subjects, `--all` or `--task-id`. With none,
 or more than one, the command exits 2. Every row ends with `owner`, `version` and `result_id`,

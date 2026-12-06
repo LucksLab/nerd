@@ -14,7 +14,7 @@ nerd run timecourse PATH/TO/config.yaml
 nerd run timecourse PATH/TO/config.yaml --dry-run   # groups, samples and sites it would fit
 ```
 
-The project is the one that contains the config (or `--project DIR`).
+The experiment is the one that contains the config (or `--experiment DIR`).
 `probe_timecourse` is the 0.2 name; `nerd run probe_timecourse` is an error
 that names `timecourse`.
 

@@ -1,10 +1,10 @@
-# Projects and analysis configuration
+# Experiments and analysis configuration
 
 NERD separates stable context from scientific analysis choices:
 
 - **Settings** say who you are, where heavy jobs run, and which defaults and
   QC thresholds apply. They live at three levels: the lab, you, and the
-  project.
+  experiment.
 - **YAML** plus referenced CSV/TSV sheets says **what scientific analysis
   runs**.
 
@@ -16,15 +16,15 @@ credentials never belong in a settings file.
 | Level | File | Holds | Written by |
 |---|---|---|---|
 | Lab | `<lab folder>/lab.toml` (a folder everyone syncs, e.g. in Dropbox) | shared executor fields (cluster type, Slurm account and partition, module lines, resources, container runtime), `[defaults.<workflow>]`, `[qc.<workflow>.<check>]` thresholds; plus the `registry/` and `saved/` folders | `nerd lab init`, then by hand |
-| User | `$NERD_CONFIG`, else `$XDG_CONFIG_HOME/nerd/config.toml`, else `~/.config/nerd/config.toml` | your name and NetID, the lab you joined, your personal executor fields (SSH alias, your own `/scratch` folders), recent projects | `nerd setup`, `nerd lab join`, `nerd project new/open` |
-| Project | `<project>/.nerd/project.toml` | name, owner, project ID, output path, project-only overrides | `nerd project new` (= `nerd init`) |
+| User | `$NERD_CONFIG`, else `$XDG_CONFIG_HOME/nerd/config.toml`, else `~/.config/nerd/config.toml` | your name and NetID, the lab you joined, your personal executor fields (SSH alias, your own `/scratch` folders), recent experiments | `nerd setup`, `nerd lab join`, `nerd experiment new/open` |
+| Experiment | `<experiment>/.nerd/experiment.toml` | name, owner, experiment ID, output path, experiment-only overrides | `nerd experiment new` (= `nerd init`) |
 
 **Precedence, most specific first:** command-line flag, environment
-variable, project, user, lab, packaged preset. The exception is the executor
+variable, experiment, user, lab, packaged preset. The exception is the executor
 fields that are yours (`host`, `netid`, `remote_base_dir`,
 `container_cache_dir`, `account`, `resources`): for those your user config
-comes before the project (flag, environment, user, project, lab, preset), so
-your SSH alias, `/scratch` and allocation apply in any project you open,
+comes before the experiment (flag, environment, user, experiment, lab, preset), so
+your SSH alias, `/scratch` and allocation apply in any experiment you open,
 including a labmate's. Ask nerd where any value came from:
 
 ```bash
@@ -33,7 +33,7 @@ nerd config where qc.mut_count.read_depth_median.warn
 nerd executor show quest
 ```
 
-Each prints the value, its source (`flag`, `env`, `project`, `user`, `lab`
+Each prints the value, its source (`flag`, `env`, `experiment`, `user`, `lab`
 or `preset`) and file, and the lower layers it overrode. Add `--json` for
 scripts.
 
@@ -42,15 +42,15 @@ How each kind of setting combines:
 - **Executors merge field by field.** `executors.quest.host` can come from
   your user config while `executors.quest.account` comes from the lab.
   `resources` (and `env`) merge key by key. An executor exists when the
-  project or the lab defines it; an entry in your user config only sets your
+  experiment or the lab defines it; an entry in your user config only sets your
   personal fields of one of those.
 - **QC thresholds replace per check.** The lab's thresholds apply when the
-  project sets none. A project's `[qc.mut_count.read_depth_median]` replaces
+  experiment sets none. An experiment's `[qc.mut_count.read_depth_median]` replaces
   the lab's whole entry for that check (both `warn` and `fail`); the lab's
   other checks still apply. A `qc:` block in the analysis YAML then merges
   level by level on top, as before.
 - **Defaults merge key by key.** `[defaults.<workflow>]` from the lab, then
-  the project, is merged under the workflow block of each analysis YAML for
+  the experiment, is merged under the workflow block of each analysis YAML for
   that workflow; the YAML wins. Defaults are checked against the workflow
   spec when loaded, are part of the scientific cache identity (as written),
   and never add a workflow section to a config for another workflow.
@@ -70,23 +70,23 @@ command prompts. See [setup](../cli/setup.md) and [lab](../cli/lab.md).
 
 nerd works without either: a missing user config is empty, and with no lab
 joined the lab layer is empty. When the joined lab folder is missing or
-cannot be read (Dropbox has not synced it yet), loading a project prints one
+cannot be read (Dropbox has not synced it yet), loading an experiment prints one
 warning naming the path and goes on without the lab's executors, defaults
 and QC thresholds. A `lab.toml` that is there but invalid is an error.
 
-## Create a project
+## Create an experiment
 
-Project names may be any non-empty string. NERD uses the directory basename by
+Experiment names may be any non-empty string. NERD uses the directory basename by
 default, so informal names such as `test` work without additional options.
 Lucks Lab members are encouraged to use uppercase three-letter researcher
 initials and exact numeric groups: `XXX.00.00.000`.
 
 ```bash
-nerd project new EKC.07.00.000
+nerd experiment new EKC.07.00.000
 cd EKC.07.00.000
 ```
 
-`nerd project new` and `nerd init` are the same command, with the same
+`nerd experiment new` and `nerd init` are the same command, with the same
 options. Use `--name` to override the directory basename. For example:
 
 ```bash
@@ -94,38 +94,38 @@ nerd init analysis-root --name test --existing
 ```
 
 `--existing` permits adding NERD assets to a non-empty directory but never
-permits overwriting an existing project. Creating a project writes only:
+permits overwriting an existing experiment. Creating an experiment writes only:
 
-- `.nerd/project.toml`, with `owner` (your NetID from `nerd setup`, or your
-  computer login when you have not run it) and `project_uuid` (a global
-  `prj_...` ID);
+- `.nerd/experiment.toml`, with `owner` (your NetID from `nerd setup`, or your
+  computer login when you have not run it) and `experiment_id` (a global
+  `exp_...` ID);
 - the configured output directory;
 - `AGENTS.md`, when there is none; and
 - the empty inputs store, `.nerd/inputs.sqlite`.
 
 The owner is the one person who imports inputs (`nerd create`). Everyone
-who runs an analysis in the project, the owner included, gets their own
+who runs an analysis in the experiment, the owner included, gets their own
 results file, `.nerd/results/<netid>.sqlite`, at their first run. See
 [Stores, status and queries](../cli/db-and-query.md).
 
-It also lists the project first in your recent projects. Settings are read
+It also lists the experiment first in your recent experiments. Settings are read
 before anything is written, so a broken user config or lab stops creation
 with nothing left behind. Use `--json` for a machine-readable result.
 
 ```bash
-nerd project list          # recent projects, newest first; missing folders are flagged
-nerd project open PATH     # check a project, list it first, and summarize it
+nerd experiment list         # recent experiments, newest first; missing folders are flagged
+nerd experiment open PATH    # check an experiment, list it first, and summarize it
 ```
 
-## Project file schema
+## Experiment file schema
 
 The generated file is intentionally small:
 
 ```toml
-[project]
+[experiment]
 name = "EKC.07.00.000"
 owner = "abc123"
-project_uuid = "prj_0193a5c2e1f07c3a9b5d2e4f6a8b0c1d"
+experiment_id = "exp_0193a5c2e1f07c3a9b5d2e4f6a8b0c1d"
 default_executor = "local"
 
 [paths]
@@ -137,9 +137,9 @@ type = "local"
 
 The store files are always under `.nerd/`; there is no database path to set.
 A `[paths].database` left from 0.2 is read only to find a 0.2 database to
-refuse: nerd 0.3 does not read or migrate one, so re-create the project with
-`nerd project new` and import its inputs again with `nerd create samples`. The
-project file may also hold `[containers]`, project-only
+refuse: nerd 0.3 does not read or migrate one, so re-create the experiment with
+`nerd experiment new` and import its inputs again with `nerd create samples`. The
+experiment file may also hold `[containers]`, experiment-only
 `[qc.<workflow>.<check>]` thresholds and `[defaults.<workflow>]` tables.
 Ordinary commands never rewrite it.
 
@@ -147,7 +147,7 @@ Ordinary commands never rewrite it.
 
 An executor's fields split by who knows them:
 
-- **Shared** (the lab, or a project): `type`, `preset`, `account`,
+- **Shared** (the lab, or an experiment): `type`, `preset`, `account`,
   `partition`, `qos`, `constraint`, `time`, `preamble`, `resources`,
   `container_runtime`, `container_sif`, `env`, `stage_out`,
   `shared_filesystem`, `ssh_options`, `port`.
@@ -184,7 +184,7 @@ host = "quest-nerd"
 ```
 
 The executor name (`quest` above) is the stable name saved with samples and
-shared by the project. The SSH alias can differ from one computer to another.
+shared by the experiment. The SSH alias can differ from one computer to another.
 Besides the user config, a computer can override it with an environment
 variable, which wins over every file: convert the executor name to uppercase
 and replace punctuation with underscores.
@@ -196,11 +196,11 @@ nerd webui create
 
 That computer will use `ssh quest-login` everywhere the `quest` executor is
 used, including remote FASTQ listing and later analysis runs. A generic
-`NERD_SSH_HOST` override is also available when a project has only one remote
+`NERD_SSH_HOST` override is also available when an experiment has only one remote
 executor; the profile-specific variable takes precedence when both are set.
 
-Projects written before 0.3 may define an executor completely, with literal
-personal values:
+An experiment file may also define an executor completely, with literal
+personal values, as 0.2 project files did:
 
 ```toml
 [executors.quest]
@@ -210,12 +210,12 @@ remote_base_dir = "/scratch/abc123/nerd-runs"
 ```
 
 These keep working, and nobody needs to edit them: personal fields in your
-user config beat the project's, so when you open a labmate's project your
+user config beat the experiment's, so when you open a labmate's experiment your
 `[executors.quest]` `host`, `remote_base_dir` and `container_cache_dir` are
 used instead of theirs (`nerd executor show quest` shows each field's
-source). Fields your user config does not set keep the project's values.
+source). Fields your user config does not set keep the experiment's values.
 Replacing a literal NetID with `{user}`, or removing the personal keys, makes
-the project work for people who have no user config yet.
+the experiment work for people who have no user config yet.
 
 Each `ssh_slurm` executor is also a FASTQ-location choice in the sample
 helper, for FASTQs already stored on Quest or another HPC. Test each alias
@@ -233,7 +233,7 @@ does not need `ssh_options` for `BatchMode` or `RequestTTY`. Authentication must
 already work through `ssh-agent`, an unlocked key, or a reusable SSH control
 connection.
 
-Paths in `project.toml` are resolved relative to the project root; paths in
+Paths in `experiment.toml` are resolved relative to the experiment root; paths in
 `lab.toml` defaults relative to the lab folder. Executor profiles may use
 `local`, `slurm`, or `ssh_slurm`. SSH credentials and private keys are
 rejected in every settings file; use OpenSSH configuration and `ssh-agent`.
@@ -241,28 +241,28 @@ Stable container runtime/cache options may be placed in `[containers]`, but
 scientific tool choices that affect a run should stay in YAML (or
 `[defaults]`) so provenance remains explicit.
 
-`--project` accepts either the project root or the direct
-`.nerd/project.toml` path.
+`--experiment` accepts either the experiment root or the direct
+`.nerd/experiment.toml` path.
 
 ## Discovery and precedence
 
-The project resolves in this order:
+The experiment resolves in this order:
 
-1. explicit `--project`;
-2. the project that contains the config file, when the command takes one;
-3. the nearest `.nerd/project.toml` from the current directory or its parents;
-4. `NERD_PROJECT`;
-5. otherwise, an actionable error. `nerd run` outside a project fails with
-   "No NERD project found. Run 'nerd init PATH --name NAME' or pass --project PATH."
+1. explicit `--experiment`;
+2. the experiment that contains the config file, when the command takes one;
+3. the nearest `.nerd/experiment.toml` from the current directory or its parents;
+4. `NERD_EXPERIMENT`;
+5. otherwise, an actionable error. `nerd run` outside an experiment fails with
+   "No NERD experiment found. Run 'nerd init PATH --name NAME' or pass --experiment PATH."
 
-A config inside one project run from a directory inside another project is an
-error; pass `--project` to choose. 0.2's `--db` and `NERD_DB` are gone. Read-only
+A config inside one experiment run from a directory inside another experiment is an
+error; pass `--experiment` to choose. 0.2's `--db` and `NERD_DB` are gone. Read-only
 commands such as `status`, `query`, `export`, `db info`, `task list`,
 `task show`, `task logs`, `config validate`, and `config show` do not create
 store files or output directories.
 
 Because discovery starts at the current directory, synchronous runs, detached
-runs, task inspection, logs, and collection all reach the same project's
+runs, task inspection, logs, and collection all reach the same experiment's
 stores from nested directories.
 
 ## YAML paths and merge behavior
@@ -277,7 +277,7 @@ caller-supplied meaning.
 
 Configuration resolves as:
 
-1. stable settings from the lab, your user config and `project.toml`, merged
+1. stable settings from the lab, your user config and `experiment.toml`, merged
    as described in [Three levels of settings](#three-levels-of-settings);
 2. analysis YAML overrides;
 3. explicit CLI overrides: `nerd run` flags (see
@@ -285,12 +285,12 @@ Configuration resolves as:
 
 The inherited keys are `run.output_dir`, `run.executor`, named `executors`,
 stable `containers` settings, `qc` thresholds, and the `[defaults]` block for
-the workflow the YAML selects. YAML cannot redefine project identity. A YAML
+the workflow the YAML selects. YAML cannot redefine experiment identity. A YAML
 executor profile with the same name overrides that inherited executor field by
 field, and an explicit `--profile` selects the final executor.
 
-Project identity and root are excluded from the scientific config hash, so
-moving a project does not cause arbitrary cache misses. The
+Experiment identity and root are excluded from the scientific config hash, so
+moving an experiment does not cause arbitrary cache misses. The
 selected effective executor profile, `[defaults]` and container runtime
 settings remain in the hash/provenance inputs, except the executor fields a
 person sets for themselves (`host`, `netid`, `remote_base_dir`,
@@ -330,14 +330,14 @@ such as the group label `70_3`, stays a string. A named flag wins over
 
 The step's config is merged in this order, later winning:
 
-1. `[defaults.<step>]` from the lab, then the project (with the project's
+1. `[defaults.<step>]` from the lab, then the experiment (with the experiment's
    output folder and default executor);
 2. the config file, when there is one;
 3. the flags.
 
 The merged config is checked exactly like a YAML file: an unknown key, from
 the file or from `--set`, is an error with a did-you-mean. `--dry-run` prints
-each value with its source (`lab default`, `project default`, `project`,
+each value with its source (`lab default`, `experiment default`, `experiment`,
 `file`, `flag` or `default`) before the selection; with `--json` they are
 under `config` and `sources`. Without a config file, `run.label` defaults to
 the step's name. Each real run writes its resolved config into the run
@@ -345,12 +345,12 @@ directory (`.nerd-submitted-config.yaml`), so a flags-only run can be read
 back and repeated.
 
 With no config file, something must choose what to work on: `--missing`,
-`--groups`, `--samples`, a `--set` of a selection key, or a project default
+`--groups`, `--samples`, a `--set` of a selection key, or an experiment default
 (`nerd defaults set timecourse missing_only=true`). Otherwise the run stops
 before anything is written; for mut_count the hint lists which reaction
 groups are counted and which are not.
 
-`--detach` submits the run to the project's default executor (or
+`--detach` submits the run to the experiment's default executor (or
 `--profile NAME`); `--dry-run` and `--detach` do not go together.
 
 ## Validate, inspect, and generate configs
@@ -365,7 +365,7 @@ nerd config init mut_count --output configs/mut_count.yaml
 Validation checks the root shape, known sections and keys, workflow selection,
 run label, executor references, bundled plugin/engine names, and direct input
 paths where appropriate. Unknown keys include a likely correction when one is
-available. Resolved output reports project ID/root, inputs store, output directory,
+available. Resolved output reports experiment ID/root, inputs store, output directory,
 config base, workflow and run label, executor, plugin/engine, resolved inputs,
 authored values, and inherited defaults. Secret-shaped values are redacted.
 
@@ -377,7 +377,7 @@ not invent credentials or cluster allocations.
 ## Use the web interface
 
 Install the optional web UI dependencies, then launch the helper anywhere
-inside an initialized project:
+inside an initialized experiment:
 
 ```bash
 pip install -e ".[webui]"
@@ -387,9 +387,9 @@ nerd webui create
 The Web UI has four focused workspaces:
 
 ```bash
-nerd webui create  # build sample sheets and import them into the project
-nerd webui edit    # browse the project's inputs (read-only for now)
-nerd webui view    # browse the project's inputs and results, read-only
+nerd webui create  # build sample sheets and import them into the experiment
+nerd webui edit    # browse the experiment's inputs (read-only for now)
+nerd webui view    # browse the experiment's inputs and results, read-only
 nerd webui analyze # compare modification rates and inspect time courses
 ```
 
@@ -397,18 +397,18 @@ Each workspace has its own default local address, so they can run at the same
 time: analyze uses port 8420, create 8421, edit 8422, and view 8423. Pass
 `--port PORT` to any command when you need a different address.
 
-Add `--project PATH` to any command when launching outside the project. Each
-workspace reads the project's store files and output directory from
-`.nerd/project.toml` and opens already connected; there is no database
+Add `--experiment PATH` to any command when launching outside the experiment. Each
+workspace reads the experiment's store files and output directory from
+`.nerd/experiment.toml` and opens already connected; there is no database
 override. Create mode writes generated configs under `configs/`. Those configs
-inherit project output and executor defaults rather than copying them into
-YAML. After Generate, the **Import into project** button runs the create task
+inherit experiment output and executor defaults rather than copying them into
+YAML. After Generate, the **Import into experiment** button runs the create task
 on the generated configs (metadata first, then samples), as
 `nerd create samples CONFIG` would, and shows what each import added and
-any errors. Only the project owner can import; the same import runs from a
+any errors. Only the experiment owner can import; the same import runs from a
 terminal with `nerd create samples CONFIG`.
 
-Edit mode browses the project's inputs read-only. Editing inputs in place
+Edit mode browses the experiment's inputs read-only. Editing inputs in place
 returns in a later release; until then, fix the sheet or config and import it
 again. View and Analyze modes are read-only at both the interface and API
 layers. View mode shows the inputs and everyone's results. Analyze mode
@@ -424,7 +424,7 @@ is not lost. A 0.2 project is refused, as on the command line.
 nerd 0.3 does not read a 0.2 database and has no migration. To carry a 0.2
 analysis forward:
 
-1. create a new project: `nerd project new PATH --name EKC.07.00.000` (or
+1. create a new experiment: `nerd experiment new PATH --name EKC.07.00.000` (or
    `--existing` to add it to a folder that has your configs and data but no
    `.nerd/`);
 2. import the inputs again with `nerd create samples` (and `nerd create nmr`)
@@ -433,7 +433,7 @@ analysis forward:
    key and workflow (`probe_timecourse`, `tempgrad_fit`, `overwrite`, ...)
    with its replacement; see `CHANGELOG.md` for the full list;
 4. optionally move stable output/executor defaults from YAML into
-   `project.toml`, and shared executor fields into the lab's `lab.toml`; and
+   `experiment.toml`, and shared executor fields into the lab's `lab.toml`; and
 5. run `nerd config show FILE --resolved` and `nerd executor show NAME` to
    verify the result, then rerun the analyses.
 

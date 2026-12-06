@@ -47,7 +47,7 @@ for you to fill in; `samples check` lists them.
 |---|---|
 | `--output`, `-o` | The sheet to write. Existing files are kept unless you pass `--force`. |
 | `--pattern`, `-P` | A naming pattern; repeatable, first match wins. |
-| `--source` | `local` (default) or `remote_hpc:<alias>` to list a directory on an `ssh_slurm` executor from `.nerd/project.toml`. A remote `fq_dir` is written as given. |
+| `--source` | `local` (default) or `remote_hpc:<alias>` to list a directory on an `ssh_slurm` executor from `.nerd/experiment.toml`. A remote `fq_dir` is written as given. |
 | `--set COLUMN=VALUE` | A constant column; repeatable. |
 | `--ladder` | Reaction times by timepoint index. |
 | `--tokens FILE` | A token vocabulary YAML instead of the built-in one. |
@@ -96,8 +96,8 @@ create's header aliases, blank rows skipped, a blank `fq_source` meaning
 - `fq_dir` missing, or an R1/R2 file missing in it, with `fq_dir` resolved
   against the sheet;
 - a `construct`, `buffer` or `sequencing_run_name` that names nothing in the
-  project's inputs store, your joined lab's registry, or the
-  `--constructs`/`--buffers`/`--runs` sheets. Outside a project and without
+  experiment's inputs store, your joined lab's registry, or the
+  `--constructs`/`--buffers`/`--runs` sheets. Outside an experiment and without
   those sheets, references are not checked and one warning says so;
 - columns create does not know (warning).
 
@@ -114,11 +114,11 @@ nerd create samples configs/to_import/probing_samples.csv --label plate7
 
 A CSV or TSV given to `nerd create samples` is run as the config
 `{run: {label: <file stem>}, create: {samples: SHEET}}`, read from the
-sheet's directory, so project discovery and paths inside the sheet work as
+sheet's directory, so experiment discovery and paths inside the sheet work as
 for a YAML next to it. The constructs, buffers and sequencing runs it names
-must already be in the project's inputs store (or, for constructs and
+must already be in the experiment's inputs store (or, for constructs and
 buffers, in your joined lab's registry); the probes `dms` and `etoh` are
-built in. Only the project owner can import. `--label` overrides the label.
+built in. Only the experiment owner can import. `--label` overrides the label.
 An import always runs on this computer; `nerd create` has no `--detach`.
 A FASTQ folder is not a sheet: `nerd create samples FOLDER` exits 2 and
 suggests `nerd samples infer`.

@@ -1,8 +1,8 @@
-# setup, projects, and where settings come from
+# setup, experiments, and where settings come from
 
-These commands manage **your** settings (the user config) and your projects.
+These commands manage **your** settings (the user config) and your experiments.
 For the shared lab folder see [lab](lab.md); for how the three levels combine
-see [Projects and configuration](../guides/projects-and-config.md#three-levels-of-settings).
+see [Experiments and configuration](../guides/experiments-and-config.md#three-levels-of-settings).
 
 Each command takes flags and `--json` (only JSON on standard output; on
 failure, `{"status": "failed", "error": ..., "hint": ...}` and exit code 1).
@@ -35,7 +35,7 @@ nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-la
 | Option | Meaning |
 |---|---|
 | `--name NAME` | Your full name, as labmates know you. |
-| `--netid NETID` | Your NetID, lower case (`abc123`). It fills `{user}` in executor paths and is recorded as the owner of projects you create and as `added_by` on registry entries. |
+| `--netid NETID` | Your NetID, lower case (`abc123`). It fills `{user}` in executor paths and is recorded as the owner of experiments you create and as `added_by` on registry entries. |
 | `--lab PATH` | Also join this lab folder (the same as `nerd lab join PATH`). Optional. |
 | `--no-input` | Never ask; use the flags and the values already saved. |
 | `--yes`, `-y` | Accept changes to the shared lab file without asking. |
@@ -52,8 +52,8 @@ In a terminal, without `--name` or `--netid`, `nerd setup` asks, in order
 3. "Do you run jobs on Quest?" If yes, the Quest questions below;
 4. a short check (the doctor checks for your settings and, with Quest, the
    executor), printed as plain lines (`You:`, `Lab:`, `Jobs:`, `Folders:`,
-   `Containers:`), and one next step: `nerd project new PATH`, or
-   `nerd create samples` inside a project.
+   `Containers:`), and one next step: `nerd experiment new PATH`, or
+   `nerd create samples` inside an experiment.
 
 With `--name` and `--netid`, or without a terminal, it asks nothing. A later
 run without flags reuses the saved name and NetID (`nerd setup --no-input`).
@@ -101,13 +101,13 @@ with your own `ssh`, as you; it never asks for or stores a password.
 
 Your alias, NetID, folders (and an account or resources of your own) go to
 your user config. A new executor's shared part (preset, account, partition,
-resources, module) goes to the project (`.nerd/project.toml`) or, after a
-yes, to the lab; inside a project with a lab, nerd asks which. A changed
+resources, module) goes to the experiment (`.nerd/experiment.toml`) or, after a
+yes, to the lab; inside an experiment with a lab, nerd asks which. A changed
 module for an executor the lab defines is a lab change, so it also needs a
 yes.
 
 A lab is optional. nerd ships the probes `dms` and `etoh` as built-in
-registry entries, so after `nerd setup` you can create a project and import
+registry entries, so after `nerd setup` you can create an experiment and import
 a sample sheet that uses them without joining a lab. `nerd create samples` uses
 the built-ins when no lab is joined, and when the joined lab lacks them (see
 [Built-in probes](lab.md#built-in-probes)).
@@ -131,7 +131,7 @@ netid = "abc123"
 [lab]
 path = "/Users/ada/Dropbox/LucksLab/nerd-lab"
 
-# Your personal fields for an executor the lab or project defines.
+# Your personal fields for an executor the lab or experiment defines.
 [executors.quest]
 host = "quest-nerd"            # your OpenSSH Host alias, when it is not "quest"
 # netid = "abc123"             # only when your login on this cluster differs from [user].netid
@@ -142,11 +142,11 @@ host = "quest-nerd"            # your OpenSSH Host alias, when it is not "quest"
 [executors.quest.resources]
 memory = "64G"
 
-# Maintained by `nerd project new|open`; newest first, at most 20.
-[[recent_projects]]
+# Maintained by `nerd experiment new|open`; newest first, at most 20.
+[[recent_experiments]]
 path = "/Users/ada/work/EKC.07.00.000"
 name = "EKC.07.00.000"
-project_uuid = "prj_0193a5c2e1f07c3a9b5d2e4f6a8b0c1d"
+experiment_id = "exp_0193a5c2e1f07c3a9b5d2e4f6a8b0c1d"
 opened_at = "2026-12-05T15:04:05Z"
 ```
 
@@ -155,17 +155,17 @@ opened_at = "2026-12-05T15:04:05Z"
 | `[user]` | `name`, `netid` |
 | `[lab]` | `path` (a relative path is relative to this file) |
 | `[executors.NAME]` | `host`, `netid`, `remote_base_dir`, `container_cache_dir`, `account`, `resources` (`account`, `partition`, `qos`, `constraint`, `time`, `cpus`, `memory`) |
-| `[[recent_projects]]` | `path`, `name`, `project_uuid`, `opened_at` |
+| `[[recent_experiments]]` | `path`, `name`, `experiment_id`, `opened_at` |
 
 Keys are strict: an unknown key is an error with a did-you-mean, and a key
 that belongs in another file says so (`partition` is shared by the lab; `qc`
-and `defaults` belong in `lab.toml` or `project.toml`). Credentials are
+and `defaults` belong in `lab.toml` or `experiment.toml`). Credentials are
 rejected everywhere: SSH logins stay in `~/.ssh/config` and `ssh-agent`.
 
 An `[executors.NAME]` entry sets your fields of an executor that the lab or
-the project defines; on its own it defines nothing (`nerd executor show`
-notes such entries). Your values beat the project's, so they also apply in a
-labmate's project that has its own literal `host` or `/scratch` folders,
+the experiment defines; on its own it defines nothing (`nerd executor show`
+notes such entries). Your values beat the experiment's, so they also apply in a
+labmate's experiment that has its own literal `host` or `/scratch` folders,
 without editing it. None of them enters the cache hash: two people running
 the same analysis share one cache key.
 
@@ -185,39 +185,39 @@ replaces `{user}` itself, when an executor is used, with the first of:
 If none gives a value, using the executor fails with a hint to run
 `nerd setup`. `${user}` (shell syntax) is left alone.
 
-## Projects
+## Experiments
 
-### `nerd project new PATH` (= `nerd init`)
+### `nerd experiment new PATH` (= `nerd init`)
 
 ```bash
-nerd project new EKC.07.00.000
-nerd project new analysis-root --name test --existing --json
+nerd experiment new EKC.07.00.000
+nerd experiment new analysis-root --name test --existing --json
 ```
 
 The same command as `nerd init`, with the same options (`--name`,
-`--existing`, `--output-dir`, `--json`). It writes `.nerd/project.toml` with
+`--existing`, `--output-dir`, `--json`). It writes `.nerd/experiment.toml` with
 `owner` (your NetID, or your computer login when you have not run
-`nerd setup`) and `project_uuid` (a global `prj_...` ID), the output folder,
+`nerd setup`) and `experiment_id` (a global `exp_...` ID), the output folder,
 `AGENTS.md`, and the empty inputs store (`.nerd/inputs.sqlite`), then lists
-the project first in your recent projects. The owner is the one person who
-imports inputs into the project; everyone's results go to their own file
+the experiment first in your recent experiments. The owner is the one person who
+imports inputs into the experiment; everyone's results go to their own file
 under `.nerd/results/` (see [Stores, status and queries](db-and-query.md)). Settings are read before anything is written, so a
 broken user config or lab stops it with nothing created.
 
-### `nerd project open [PATH]`
+### `nerd experiment open [PATH]`
 
-Checks that a project loads (with your user config and lab), lists it first
-in your recent projects, and prints its name, owner, ID, root, inputs store,
+Checks that an experiment loads (with your user config and lab), lists it first
+in your recent experiments, and prints its name, owner, ID, root, inputs store,
 output folder, number of results files, default executor, executors and lab.
-`PATH` defaults to the current directory and may be the project root or its
-`.nerd/project.toml`. For a 0.2 project (one with `.nerd/nerd.sqlite`) it
-reports `inputs_store_exists: no`, and every command that reads or writes the
-stores refuses the project with a hint: nerd 0.3 has no migration, so create
-a new project and import its inputs again.
+`PATH` defaults to the current directory and may be the experiment root or its
+`.nerd/experiment.toml`. A 0.2 project (`.nerd/project.toml` and no
+`.nerd/experiment.toml`) is refused with a hint, as every command refuses it:
+nerd 0.3 has no migration, so create an experiment with `nerd experiment new`
+and import its inputs again.
 
-### `nerd project list`
+### `nerd experiment list`
 
-Your recent projects, newest first. A project whose folder no longer exists
+Your recent experiments, newest first. An experiment whose folder no longer exists
 is flagged `(missing)` (`"exists": false` in JSON).
 
 ## `nerd config where KEY`
@@ -239,18 +239,18 @@ written: /scratch/{user}/nerd-runs
 {user}: abc123 from user (/Users/ada/.config/nerd/config.toml [user].netid)
 ```
 
-Sources, most specific first: `flag`, `env`, `project`, `user`, `lab`,
+Sources, most specific first: `flag`, `env`, `experiment`, `user`, `lab`,
 `preset` (and `ssh` for a `{user}` read from `ssh -G`), except that `user`
-comes before `project` for the executor fields the user config may set.
+comes before `experiment` for the executor fields the user config may set.
 Keys are dotted:
-`user.netid`, `lab.path`, `lab.name`, `project.owner`,
+`user.netid`, `lab.path`, `lab.name`, `experiment.owner`,
 `executors.NAME.FIELD` (`executors.quest.resources.cpus`),
 `qc.WORKFLOW.CHECK.LEVEL`, `defaults.WORKFLOW.KEY...`. An unknown key is an
 error with a did-you-mean; a key that names a table lists its keys.
 
 | Option | Meaning |
 |---|---|
-| `--project PATH` | Use this project instead of the one around the working directory. |
+| `--experiment PATH` | Use this experiment instead of the one around the working directory. |
 | `--lab PATH` | Use this lab instead of the one in your user config (a `flag` source for `lab.path`). |
 | `--json` | Write only JSON to stdout. |
 
@@ -276,12 +276,12 @@ nerd executor add quest --default --no-input       # the lab defines quest; use 
 nerd executor add big --type slurm --partition long --scope lab --yes
 ```
 
-Adds an executor, or your own settings for one the project or lab already
+Adds an executor, or your own settings for one the experiment or lab already
 defines. Fields split by owner:
 
 - **shared** (`preset`, `type`, `partition`, the module in `preamble`) go to
-  the project's `.nerd/project.toml` or the lab's `lab.toml` (`--scope`;
-  default: the project inside one, else the lab). `account` and `resources`
+  the experiment's `.nerd/experiment.toml` or the lab's `lab.toml` (`--scope`;
+  default: the experiment inside one, else the lab). `account` and `resources`
   are shared when the executor is new;
 - **personal** (`--ssh-host`, `--netid` when it differs from `[user].netid`,
   `--remote-base-dir`, `--container-cache-dir`, and `account` or resources
@@ -290,7 +290,7 @@ defines. Fields split by owner:
 Values equal to what nerd already resolves are left out, so the files hold
 only what differs; running the same command again reports `nothing to
 change`. In a terminal it asks for what the flags leave out (for Quest, the
-[Quest questions](#the-quest-questions)) and whether the project should use
+[Quest questions](#the-quest-questions)) and whether the experiment should use
 the executor by default. Without one it writes only what the flags say and
 connects to nothing.
 
@@ -304,14 +304,14 @@ connects to nothing.
 | `--module NAME` | Singularity module loaded before each job (shared; replaces the `module load` line of the preamble). |
 | `--cpus`, `--memory`, `--time` | Resources per job (`8`, `32G`, `04:00:00`). |
 | `--remote-base-dir`, `--container-cache-dir` | Your folders on the cluster (personal). |
-| `--scope project\|lab` | Where shared fields go. |
-| `--default` / `--no-default` | Make it the project's default executor (or not). |
-| `--project PATH`, `--no-input`, `--yes`, `--json` | As above. |
+| `--scope experiment\|lab` | Where shared fields go. |
+| `--default` / `--no-default` | Make it the experiment's default executor (or not). |
+| `--experiment PATH`, `--no-input`, `--yes`, `--json` | As above. |
 
 ## `nerd executor list`
 
-Every executor the project or lab defines, each field with its value and
-source (as `nerd executor show`), then the project's default executor and any
+Every executor the experiment or lab defines, each field with its value and
+source (as `nerd executor show`), then the experiment's default executor and any
 `[executors.NAME]` entries in your user config that nothing defines.
 
 ## `nerd executor test NAME [--offline]`
@@ -338,20 +338,20 @@ connects.
 ## `nerd executor remove NAME`
 
 ```bash
-nerd executor remove quest                  # from the project
+nerd executor remove quest                  # from the experiment
 nerd executor remove quest --scope user     # your own fields only
 nerd executor remove big --scope lab --yes
 ```
 
-Removes `[executors.NAME]` from the project (the default inside one), the lab
-(needs a yes) or your user config (`--scope user`). When the project's
+Removes `[executors.NAME]` from the experiment (the default inside one), the lab
+(needs a yes) or your user config (`--scope user`). When the experiment's
 default executor goes away, the default becomes `local`. Comments elsewhere in
 the file are kept.
 
 ## Step defaults: `nerd defaults`
 
 Step defaults are `[defaults.STEP]` tables in `lab.toml` and
-`.nerd/project.toml`, merged under each analysis YAML (the project's beat the
+`.nerd/experiment.toml`, merged under each analysis YAML (the experiment's beat the
 lab's, and the YAML beats both). Steps: `mut_count`, `timecourse`, `tempgrad`,
 `nmr_kinetic_fit`.
 
@@ -367,7 +367,7 @@ timecourse (engine python_baseline; its options are engine_options.*)
 ```
 
 Each option of the step's spec (and of its engine's options) with its value,
-its source (`default`, `lab` or `project`) and its meaning. `--json` gives
+its source (`default`, `lab` or `experiment`) and its meaning. `--json` gives
 type, units, choices and the default too.
 
 ### `nerd defaults set STEP KEY=VALUE... [--unset KEY]`
@@ -381,8 +381,8 @@ nerd defaults set mut_count --unset params.n_proc
 Keys are dotted, values are TOML (`true`, `4`, `1e-3`, `[1, 2]`, `"text"`;
 bare text is a string). Each key is checked against the step spec before
 anything is written: an unknown key is an error with a did-you-mean, and a
-value outside its range is refused. `--scope project` (the default inside a
-project) or `--scope lab` (needs a yes). The file keeps its comments outside
+value outside its range is refused. `--scope experiment` (the default inside an
+experiment) or `--scope lab` (needs a yes). The file keeps its comments outside
 the table it changes.
 
 ### `nerd defaults edit STEP`

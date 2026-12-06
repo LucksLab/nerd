@@ -2,7 +2,7 @@
 
 NERD can prepare a scientific task on the controller, submit its external
 command without waiting, and reconcile it in a later invocation. The
-controller is the only process that writes the project's store files: your
+controller is the only process that writes the experiment's store files: your
 tasks and results go to your results file (`.nerd/results/<netid>.sqlite`),
 and the owner's create tasks to the inputs store. Local and remote workers
 write command output and small status files in their work directory; they
@@ -84,25 +84,25 @@ that start with `tsk_`:
 nerd run mut_count configs/mut_count.yaml --detach --profile quest
 ```
 
-Later commands need the same project. NERD first honors an explicit
-`--project`, then discovers the nearest `.nerd/project.toml` from the working
-directory, then checks `NERD_PROJECT`. Inspection commands never create a
+Later commands need the same experiment. NERD first honors an explicit
+`--experiment`, then discovers the nearest `.nerd/experiment.toml` from the working
+directory, then checks `NERD_EXPERIMENT`. Inspection commands never create a
 missing store file. The selectors work naturally after the command:
 
 ```bash
-nerd task list --project EKC.07.00.000 --state failed --limit 20
+nerd task list --experiment EKC.07.00.000 --state failed --limit 20
 nerd task show tsk_01a248b26dab771c96a7c944c640aade
 nerd task logs tsk_01a248b26dab771c96a7c944c640aade --tail 200
 nerd task watch tsk_01a248b26dab771c96a7c944c640aade
-nerd task wait tsk_01a248b26dab771c96a7c944c640aade --collect --project EKC.07.00.000
-nerd task cancel tsk_01a248b26dab771c96a7c944c640aade --project EKC.07.00.000
-nerd task collect tsk_01a248b26dab771c96a7c944c640aade --project EKC.07.00.000
-nerd task retry tsk_01a248b26dab771c96a7c944c640aade --project EKC.07.00.000
+nerd task wait tsk_01a248b26dab771c96a7c944c640aade --collect --experiment EKC.07.00.000
+nerd task cancel tsk_01a248b26dab771c96a7c944c640aade --experiment EKC.07.00.000
+nerd task collect tsk_01a248b26dab771c96a7c944c640aade --experiment EKC.07.00.000
+nerd task retry tsk_01a248b26dab771c96a7c944c640aade --experiment EKC.07.00.000
 ```
 
 | Command | What it does |
 | --- | --- |
-| `task list` | Your tasks, newest first (the project owner also sees create tasks). Filter with `--state`, `--workflow`, `--label`; `--limit` (default 50). |
+| `task list` | Your tasks, newest first (the experiment owner also sees create tasks). Filter with `--state`, `--workflow`, `--label`; `--limit` (default 50). |
 | `task show TASK_ID` | Reconcile one task with its executor and show its status, QC checks and next actions; `--details` adds internal IDs and paths. |
 | `task logs TASK_ID` | The latest attempt's command log (`--tail N`, default 100); for a batch task, `--unit KEY` or `--failed`. A task that ran inside nerd without an external command (create, NMR fits) has none, and says so. |
 | `task wait TASK_ID` | Poll until the executor finishes; `--collect` collects successful output before returning. |
@@ -153,7 +153,7 @@ attempt.
 
 The old top-level `submit`, `ls`, `logs`, `cancel`, `collect`, and `retry`
 spellings are gone; use the `nerd task` commands. (`nerd status` is the
-project's QC matrix, not a task command.)
+experiment's QC matrix, not a task command.)
 
 ## Durable states and records
 

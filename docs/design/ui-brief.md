@@ -10,7 +10,7 @@ nerd turns RNA chemical-probing experiments (DMS and similar probes, read out by
 
 - **Users:** members of one lab (about 10 people), most of them wet-lab scientists. Some are comfortable in a terminal; some are not. The UI must be complete enough that someone who never opens a terminal can import, run, review and save to lab.
 - **Where it runs:** on each person's own computer (macOS mostly), as a local server opened in the browser (`nerd ui`, or `/ui` from the nerd shell). Heavy jobs (ShapeMapper) run on the university cluster, Quest, over SSH. A shared lab server may come later. Nothing in the design should assume it, and nothing should rule it out.
-- **Where data lives:** project folders and the lab folder are in Dropbox, synced to everyone.
+- **Where data lives:** experiment folders and the lab folder are in Dropbox, synced to everyone.
 - **Three front ends, one behavior:** the command line (scripts and AI agents), the nerd shell (people in a terminal) and the web UI all call the same functions. Every UI action has a CLI command, and the UI should name actions with the same words.
 
 ## 2. Glossary (use these words in the UI)
@@ -19,8 +19,8 @@ nerd turns RNA chemical-probing experiments (DMS and similar probes, read out by
 |---|---|
 | **lab** | The shared Dropbox folder: lab settings, the registry, and results saved to lab. |
 | **registry** | Lab-wide entries anyone can add: constructs, buffers, additives, probes, people. |
-| **project** | A folder with nerd data. One owner. Anyone with folder access can run steps in it. |
-| **inputs** | What the project owner enters: sequencing runs, samples, reaction groups, NMR reactions. |
+| **experiment** | A folder with nerd data. One owner. Anyone with folder access can run steps in it. |
+| **inputs** | What the experiment owner enters: sequencing runs, samples, reaction groups, NMR reactions. |
 | **sample** | One probing reaction and its pair of FASTQ files. |
 | **reaction group** | Samples that vary one declared condition: time (a time course at one temperature), temperature (endpoint series), probe concentration, or an additive's concentration (titration). |
 | **sequencing run** | Always written in full. Never shortened to "run". |
@@ -33,7 +33,7 @@ nerd turns RNA chemical-probing experiments (DMS and similar probes, read out by
 | **save to lab** | Copy picked results, plus what they use, into the lab folder. Saved results are final and never edited. |
 | **remove** | Delete a saved result from the lab. Only the person who saved it can remove it, and not while other saved results use it. |
 
-Avoid: "analysis" (too vague; name the step), "parent" (say "uses"), "publish" or "deposit" (say "save to lab"), and "run" for a result.
+Avoid: "project" (say "experiment"; nerd 0.2 called it a project), "analysis" (too vague; name the step), "parent" (say "uses"), "publish" or "deposit" (say "save to lab"), and "run" for a result.
 
 ## 3. The hierarchy
 
@@ -42,7 +42,7 @@ Lab (shared folder)
 ├─ registry ...... constructs · buffers · additives · probes · people      anyone adds
 └─ saved results . final, never edited; the person who saved one can remove it
 
-Project (folder, one owner)
+Experiment (folder, one owner)
 ├─ inputs (owner) ... sequencing runs · samples · reaction groups · NMR reactions
 └─ results (anyone; each person's in their own file)
      mut_count result ......... one sample
@@ -66,16 +66,16 @@ tempgrad "4U_wt, pH6.5_A, 10–80 °C":
   ekc v1 uses timecourse: 10_1 ekc v1, 15_1 ekc v1, 25_4 smf v1, …
 ```
 
-Comparisons happen within one step type: two mut_count results, two timecourse results, or two tempgrad results, chosen by the user. Inside a project, comparisons use working results. Across projects, they use results saved to lab.
+Comparisons happen within one step type: two mut_count results, two timecourse results, or two tempgrad results, chosen by the user. Inside an experiment, comparisons use working results. Across experiments, they use results saved to lab.
 
 ## 4. Models to borrow from
 
 | Product | What to borrow |
 |---|---|
-| **Lightroom** | The module strip across the top (Library → Develop → Export) as the project's steps, **Create → Run → Review → Lab**. The grid with pick/reject flags and keyboard flagging (P / X / U) for Review. The filmstrip as a way to move through samples or groups while a detail view stays open. |
-| **Obsidian** | A project is a folder you open. A vault switcher (recent projects, open folder, new project) as Home. |
-| **Claude Cowork / Claude Code** | A project page with its context and an activity feed. Background tasks that report when they finish. |
-| **BaseSpace** | Project → samples → analyses lists, with clear ownership and the ability to clear out old results. |
+| **Lightroom** | The module strip across the top (Library → Develop → Export) as the experiment's steps, **Create → Run → Review → Lab**. The grid with pick/reject flags and keyboard flagging (P / X / U) for Review. The filmstrip as a way to move through samples or groups while a detail view stays open. |
+| **Obsidian** | An experiment is a folder you open. A vault switcher (recent experiments, open folder, new experiment) as Home. |
+| **Claude Cowork / Claude Code** | An experiment page with its context and an activity feed. Background tasks that report when they finish. |
+| **BaseSpace** | Experiment → samples → analyses lists, with clear ownership and the ability to clear out old results. |
 
 ## 5. Screens
 
@@ -90,17 +90,17 @@ Shown when there is no user configuration.
 
 CLI: `nerd setup`, `nerd lab join PATH`, `nerd executor add quest`.
 
-### 5.2 Home (projects)
-- Recent projects: name, owner, last activity, counts (samples, groups, results), running tasks, unsaved picks.
-- Open folder…; New project (pick an empty folder, give a name; the owner is you).
-- A project owned by someone else opens normally. The UI shows that you can run steps but not change inputs.
+### 5.2 Home (experiments)
+- Recent experiments: name, owner, last activity, counts (samples, groups, results), running tasks, unsaved picks.
+- Open folder…; New experiment (pick an empty folder, give a name; the owner is you).
+- An experiment owned by someone else opens normally. The UI shows that you can run steps but not change inputs.
 - Lab entry point (5.7).
 
-CLI: `nerd project list | new | open`.
+CLI: `nerd experiment list | new | open`.
 
-### 5.3 Project overview
-- Header: project name, owner, your role (owner or collaborator), lab, Quest status.
-- **Status matrix:** reaction groups as rows, steps as columns (mut_count, timecourse, tempgrad). Each cell shows done / partial / failed / not run, with who ran it and how many versions exist. This is the project's map; clicking a cell goes to Run or Review filtered to it.
+### 5.3 Experiment overview
+- Header: experiment name, owner, your role (owner or collaborator), lab, Quest status.
+- **Status matrix:** reaction groups as rows, steps as columns (mut_count, timecourse, tempgrad). Each cell shows done / partial / failed / not run, with who ran it and how many versions exist. This is the experiment's map; clicking a cell goes to Run or Review filtered to it.
 - Activity feed: tasks started and finished, results picked, results saved to lab, with people's names.
 - Module strip: Create · Run · Review · Lab.
 
@@ -122,9 +122,9 @@ CLI: `nerd create samples DIR|SHEET`, `nerd create nmr`, `nerd create group`, `n
 
 ### 5.5 Run (steps)
 - **Pick what to run:** a table of reaction groups (or samples, or NMR reactions) with their status per step. Quick filters: "not yet counted", "counted but not fit", "failed". Select rows.
-- **Pick the step and its settings:** a form generated from the step's specification (each option with its meaning, units and default). Defaults come from the lab and project. Show which values differ from the defaults. Offer "use for this run only" or "save as project default".
+- **Pick the step and its settings:** a form generated from the step's specification (each option with its meaning, units and default). Defaults come from the lab and experiment. Show which values differ from the defaults. Offer "use for this run only" or "save as experiment default".
 - **Choose what it uses:** for timecourse and tempgrad, which earlier results feed it. Default: the most recent result for each sample or group. A per-row override opens a version picker. For tempgrad, choose which reaction groups form the temperature series.
-- **Exclude samples:** uncheck samples within a group. This replaces the old project-wide "drop".
+- **Exclude samples:** uncheck samples within a group. This replaces the old experiment-wide "drop".
 - **Where it runs:** this computer or Quest.
 - **Dry-run summary, then submit:** counts, ShapeMapper commands, estimated jobs.
 - **Tasks:** queued, running, awaiting collection, finished, failed. Logs, QC status, and the `report.html` for each. A finished task links to the results it made.
@@ -151,31 +151,31 @@ CLI: `nerd results list | show | pick | reject`, `nerd query`, `nerd export`.
 
 ### 5.7 Lab
 - **Save to lab:** your picked results not yet saved, with what each uses (the results and inputs that will be saved alongside). One button saves them.
-- **Browse saved results** across all projects and people: filter by construct, buffer, additive, probe, temperature, step, person. Compare saved results at one step level (for example tempgrad results for the same construct from two projects).
+- **Browse saved results** across all experiments and people: filter by construct, buffer, additive, probe, temperature, step, person. Compare saved results at one step level (for example tempgrad results for the same construct from two experiments).
 - **Remove:** only your own saved results. If others use one, list them and offer "remove with dependents" after confirmation.
 - **Registry:** browse and add constructs, buffers, additives, probes.
 
 CLI: `nerd lab save | remove | list | add`.
 
 ### 5.8 Settings
-User, lab, project and Quest (executor) settings, project defaults per step, QC thresholds. **Each value shows where it comes from** (your settings, lab, project, built-in default), because the same key can be set at several levels.
+User, lab, experiment and Quest (executor) settings, experiment defaults per step, QC thresholds. **Each value shows where it comes from** (your settings, lab, experiment, built-in default), because the same key can be set at several levels.
 
 CLI: `nerd config where KEY`, `nerd executor list | test | show`, `nerd defaults edit`.
 
 ## 6. Across all screens
-- **The URL is the state.** Every view (project, screen, filters, selected result, plot) can be copied as a link and reopened.
-- **Ownership is visible.** Each result shows who made it. Controls that only the owner may use are hidden or explained for others ("only ekc can change inputs in this project").
+- **The URL is the state.** Every view (experiment, screen, filters, selected result, plot) can be copied as a link and reopened.
+- **Ownership is visible.** Each result shows who made it. Controls that only the owner may use are hidden or explained for others ("only ekc can change inputs in this experiment").
 - **Versions are quiet by default.** Show the most recent; a version switcher is one click away.
 - **Units are always shown:** temperature in °C, time in s (displayed in min or h where readable), concentrations in M (displayed as mM or µM), energies in kcal/mol, rates in 1/s.
 - **Long work runs in the background.** Submitting never blocks the UI; a notice appears when a task finishes.
 - **Keyboard:** P / X / U to mark, arrow keys through samples and groups, `/` to search.
-- **Read-only mode** for viewing someone else's project or the lab without risk.
+- **Read-only mode** for viewing someone else's experiment or the lab without risk.
 - **Light and dark themes.**
 - **Offline-safe:** all assets are bundled (no CDN). Quest being unreachable must not break anything that doesn't need it.
 
 ## 7. Data density to design for
-- **Demo project** (`docs/design/fixtures/`): one construct (82 nt), 3 sequencing runs, 11 reaction groups at 10–80 °C with 7 samples each (78 samples), one buffer, DMS.
-- **A real project:** the full demo sheet has 1,131 samples across 20 temperatures and dozens of reaction groups. Constructs range from about 80 to 300 nt.
+- **Demo experiment** (`docs/design/fixtures/`): one construct (82 nt), 3 sequencing runs, 11 reaction groups at 10–80 °C with 7 samples each (78 samples), one buffer, DMS.
+- **A real experiment:** the full demo sheet has 1,131 samples across 20 temperatures and dozens of reaction groups. Constructs range from about 80 to 300 nt.
 - **Results:** each sample may have 1–5 mut_count versions; each group 1–5 timecourse versions from 1–3 people.
 - **NMR:** 10–20 reactions at 5 temperatures with 1–2 replicates.
 
@@ -192,7 +192,7 @@ CLI: `nerd config where KEY`, `nerd executor list | test | show`, `nerd defaults
 | File | Contents |
 |---|---|
 | `lab.json` | registry: construct, buffer, additives, probes, people |
-| `projects.json` | Home: recent projects |
+| `experiments.json` | Home: recent experiments |
 | `inputs.json` | sequencing runs, samples, reaction groups |
 | `results.json` | mut_count, timecourse and tempgrad results, with versions, owners, uses, picks and QC |
 | `nmr.json` | NMR reactions and nmr_kinetic_fit results |
@@ -209,7 +209,7 @@ The shapes are a proposal. The 4.5b API will settle them, and the fixtures will 
 6. Chart specifications for the plots in 5.6.
 
 ## 11. Open questions for the design session
-- Is the status matrix (groups × steps) the right project overview, or should it be a list of reaction groups with progress?
+- Is the status matrix (groups × steps) the right experiment overview, or should it be a list of reaction groups with progress?
 - How should version trees be shown without overwhelming people who only ever have v1?
 - Where does comparison live: inside Review, or as its own screen?
 - How much of Create should be a wizard, and how much a spreadsheet?

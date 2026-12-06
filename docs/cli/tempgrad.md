@@ -14,7 +14,7 @@ nerd run tempgrad PATH/TO/config.yaml
 nerd run tempgrad PATH/TO/config.yaml --dry-run   # the series it would fit
 ```
 
-The project is the one that contains the config (or `--project DIR`).
+The experiment is the one that contains the config (or `--experiment DIR`).
 `tempgrad_fit` is the 0.2 name; `nerd run tempgrad_fit` is an error that
 names `tempgrad`.
 
@@ -151,7 +151,7 @@ Each point is a use of the upstream result it came from (role `point:<T> C`);
 ## Examples
 
 ```bash
-# NMR degradation Arrhenius (substrate: none), from the demo project
+# NMR degradation Arrhenius (substrate: none), from the demo experiment
 nerd run tempgrad 03_nmr_arrhenius/tempgrad_deg.yaml
 
 # Probe Arrhenius on the melted groups' timecourse fits

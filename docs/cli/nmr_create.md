@@ -1,7 +1,7 @@
 # NMR reactions: the `nmr_create:` block
 
 A create config's `nmr_create:` block registers NMR reactions and their trace
-files in the project's inputs store, enabling the downstream `nmr_kinetic_fit`
+files in the experiment's inputs store, enabling the downstream `nmr_kinetic_fit`
 workflow. `nerd create nmr` imports a config that holds one (it stops when
 the config has none); `nerd create samples` also imports it beside a
 `create:` block in the same config. You can inline reactions in YAML or point
@@ -15,7 +15,7 @@ nerd create nmr PATH/TO/config.yaml
 nerd create nmr PATH/TO/config.yaml --dry-run   # list the reactions and traces it would register
 ```
 
-As with every import, only the project owner can run it; see
+As with every import, only the experiment owner can run it; see
 [create](create.md).
 
 ---
@@ -63,7 +63,7 @@ so the built-in `dms` probe needs no definition. A degradation reaction's
 substrate is `none`.
 
 Local paths (`kinetic_data_dir`, `mnova_analysis_dir`, `raw_fid_dir` and each
-trace file) are stored relative to the project root, so the project works
+trace file) are stored relative to the experiment root, so the experiment works
 from any labmate's copy of the synced folder. A path on another drive is
 stored absolute, with a `path_not_portable` warning.
 

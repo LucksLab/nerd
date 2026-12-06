@@ -1,10 +1,10 @@
 # Sample Organization & Store Layout
 
 NERD keeps every piece of metadata, analysis setting and fit result in a
-project's SQLite store files under `.nerd/`:
+experiment's SQLite store files under `.nerd/`:
 
 - `.nerd/inputs.sqlite`, the **inputs store**: constructs, buffers, probes,
-  samples, reaction groups and NMR reactions. Only the project owner writes
+  samples, reaction groups and NMR reactions. Only the experiment owner writes
   it, through `nerd create`.
 - `.nerd/results/<netid>.sqlite`, one **results file** per person: every
   mut_count, timecourse, nmr_kinetic_fit and tempgrad result they made, and
@@ -16,7 +16,7 @@ A relational store gives us a few big wins:
   CLI tasks run in sequence.
 - Foreign keys and global IDs model the lab reality: constructs, buffers,
   reaction groups and results link explicitly.
-- The files are portable and safe to sync: each has one writer, so a project
+- The files are portable and safe to sync: each has one writer, so an experiment
   in a shared Dropbox folder can be analyzed by several people at once.
 
 Think of the stores as the canonical record of an experiment. CSVs define
@@ -25,7 +25,7 @@ store files tie everything together. Read them with `nerd status`,
 `nerd query` and `nerd export`, which read every file together (see
 [Stores, status and queries](../cli/db-and-query.md)). nerd 0.3 does not read
 a 0.2 database (`.nerd/nerd.sqlite`) and has no migration: create a new
-project and import its inputs again.
+experiment and import its inputs again.
 
 ---
 
@@ -33,7 +33,7 @@ project and import its inputs again.
 
 Tables are grouped by function:
 
-- **meta** (every file) – `nerd_meta` (the file's role, owner, project and schema version) and the column and parameter dictionaries.
+- **meta** (every file) – `nerd_meta` (the file's role, owner, experiment and schema version) and the column and parameter dictionaries.
 - **registry copies** (inputs) – constructs, nucleotides, buffers, additives, probes and people, copied from the lab registry or the built-ins.
 - **inputs** (inputs) – sequencing runs, samples, derived samples, reaction groups, NMR reactions and trace files.
 - **results** (results files) – the result headers, what each result uses, its QC checks, and the payload of each step.
@@ -42,7 +42,7 @@ Tables are grouped by function:
 Every row has a global string ID with a prefix that says what it is: `con_`
 (construct), `buf_` (buffer), `prb_` (probe), `smp_` (sample), `grp_`
 (reaction group), `nmr_` (NMR reaction), `res_` (result), `tsk_` (task),
-`ppl_` (person), `prj_` (project). `nerd db schema` lists every table and view
+`ppl_` (person), `exp_` (experiment). `nerd db schema` lists every table and view
 with the meaning and units of each column.
 
 ---
@@ -58,8 +58,8 @@ with the meaning and units of each column.
 
 Constructs, buffers, probes and additives are shared resources. When you
 import samples, `create` resolves each name against the import's own
-definitions, the project's copies, your lab's registry and the built-ins, in
-that order, and copies what it uses into the project (see
+definitions, the experiment's copies, your lab's registry and the built-ins, in
+that order, and copies what it uses into the experiment (see
 [create](../cli/create.md#registry-entries-constructs-buffers-probes-additives)).
 
 ---
@@ -84,7 +84,7 @@ tasks trace provenance.
 
 Each sample has an explicit `fq_source`:
 
-- `local` means `fq_dir`, `r1_file`, and `r2_file` are checked on the controller computer and staged when a remote executor needs them. A local `fq_dir` is stored relative to the project root (`project:../demo_data/probe_data`), so the project works from any labmate's copy of the synced folder.
+- `local` means `fq_dir`, `r1_file`, and `r2_file` are checked on the controller computer and staged when a remote executor needs them. A local `fq_dir` is stored relative to the experiment root (`experiment:../demo_data/probe_data`), so the experiment works from any labmate's copy of the synced folder.
 - `remote_hpc:<alias>` means the files already exist on that configured HPC. For example, `remote_hpc:quest` is checked through the `quest` profile and must be analyzed with that same executor; the large FASTQs are used in place rather than uploaded again.
 - `sra` is reserved in the schema and helper, but automatic accession pulling is not implemented yet.
 

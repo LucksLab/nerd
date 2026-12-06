@@ -15,15 +15,15 @@ Docker or Singularity on your Mac.
 The whole first run, in order:
 
 ```bash
-nerd setup                                  # once per computer: you, the lab, Quest
-nerd lab join ~/Dropbox/LucksLab/nerd-lab   # only if you skipped the lab in setup
-nerd project new ~/nerd-work/EKC.07.00.000  # a project for one experiment
+nerd setup                                     # once per computer: you, the lab, Quest
+nerd lab join ~/Dropbox/LucksLab/nerd-lab      # only if you skipped the lab in setup
+nerd experiment new ~/nerd-work/EKC.07.00.000  # one folder per experiment
 cd ~/nerd-work/EKC.07.00.000
 nerd samples infer FASTQ_DIR -o samples.csv --pattern ...  # a sample sheet
-nerd create samples samples.csv             # import samples (project owner)
-nerd run mut_count --missing --detach       # count mutations on Quest
-nerd task collect <task-id>                 # bring the results back
-nerd run timecourse --missing               # fit the timecourses on your Mac
+nerd create samples samples.csv                # import samples (experiment owner)
+nerd run mut_count --missing --detach          # count mutations on Quest
+nerd task collect <task-id>                    # bring the results back
+nerd run timecourse --missing                  # fit the timecourses on your Mac
 ```
 
 The sections below go through each step.
@@ -128,7 +128,7 @@ Saved to /Users/ada/.config/nerd/config.toml.
   Jobs: connected to quest; sbatch, squeue, sacct and scancel are available
   Folders: /scratch/abc123/nerd-runs exists and is writable; ...
   Containers: the ShapeMapper image is not prepared yet (hint: Run `nerd image prepare shapemapper CONFIG --profile quest` once (a large download).)
-next: nerd project new PATH
+next: nerd experiment new PATH
 ```
 
 What each question does:
@@ -185,25 +185,25 @@ questions yet, run `nerd executor add quest`: it asks only for your own
 part (SSH alias, connection test, folders) and never changes the lab.
 
 A lab is optional: the probes `dms` and `etoh` are built in. Without a lab,
-the Quest settings go into each project (step 5). A lab maintainer creates the
+the Quest settings go into each experiment (step 5). A lab maintainer creates the
 lab once with `nerd lab init PATH --name "Lucks Lab"` (see [lab](../cli/lab.md)).
 
-## 5. Create a project
+## 5. Create an experiment
 
-Make one project per experiment, outside the nerd source folder. Lucks Lab
+Make one folder per experiment, outside the nerd source folder. Lucks Lab
 members name it after the experiment identifier:
 
 ```bash
-nerd project new ~/nerd-work/EKC.07.00.000
+nerd experiment new ~/nerd-work/EKC.07.00.000
 cd ~/nerd-work/EKC.07.00.000
 ```
 
-This creates `.nerd/project.toml` (with you as the owner), the inputs store
+This creates `.nerd/experiment.toml` (with you as the owner), the inputs store
 `.nerd/inputs.sqlite` and an `outputs/` folder. Run later commands from inside
-the project folder so nerd finds it. For a folder that already has files, add
+the experiment folder so nerd finds it. For a folder that already has files, add
 `--existing`.
 
-Send this project's jobs to Quest by default, then check that Quest is ready:
+Send this experiment's jobs to Quest by default, then check that Quest is ready:
 
 ```bash
 nerd executor add quest --default
@@ -211,9 +211,9 @@ nerd executor test quest
 ```
 
 When the lab defines `quest`, `executor add quest --default` only records the
-project's default executor (it asks whether to go through your Quest settings
+experiment's default executor (it asks whether to go through your Quest settings
 again; answer no). Without a lab it asks the Quest questions, and the shared
-part (preset, allocation, module) goes into `.nerd/project.toml`.
+part (preset, allocation, module) goes into `.nerd/experiment.toml`.
 
 `nerd executor test quest` checks the SSH connection, the Slurm commands, your
 scratch folders, Singularity and the ShapeMapper image, one line each. It
@@ -272,7 +272,7 @@ quest` now reports the image as prepared.
 
 ## 7. Import your samples
 
-The project owner imports the samples once. First build a sample sheet
+The experiment owner imports the samples once. First build a sample sheet
 from the FASTQ names, then check it and import it:
 
 ```bash
@@ -290,7 +290,7 @@ grouped into reaction groups; fill in the columns the names do not carry
 everything at once, or nothing if anything is wrong; `--dry-run` shows what it
 would import. See the [sample organization guide](sample-organization.md) and
 [create](../cli/create.md). The samples go into `.nerd/inputs.sqlite`.
-Labmates who open the project can run analyses but not change its inputs.
+Labmates who open the experiment can run analyses but not change its inputs.
 
 Your FASTQ files stay on the Mac; nerd copies them to Quest when it submits a
 job.
@@ -305,7 +305,7 @@ nerd run mut_count --missing --detach
 ```
 
 `--missing` selects every sample that has no mut_count result yet; `--detach`
-submits the work to the project's default executor (Quest) and returns
+submits the work to the experiment's default executor (Quest) and returns
 without waiting. nerd copies the inputs to Quest, submits the Slurm job and
 prints the task:
 
@@ -316,14 +316,14 @@ prints the task:
 You may close Terminal; the job keeps running on Quest. `nerd task list` shows
 your tasks again later.
 
-ShapeMapper's options come from the step defaults in the lab and the project.
+ShapeMapper's options come from the step defaults in the lab and the experiment.
 See them, with where each value comes from:
 
 ```bash
 nerd defaults show mut_count
 ```
 
-Change one for this project (each key is checked; a typo gets a
+Change one for this experiment (each key is checked; a typo gets a
 did-you-mean):
 
 ```bash
@@ -431,7 +431,7 @@ nerd executor host: quest
 Any name works (for example `quest-nerd`, when you already use `quest` for
 something else); tell nerd yours with `nerd executor add quest --ssh-host
 quest-nerd`. Your alias goes in your user config, so it applies in every
-project, including labmates' projects, without changing them. On one
+experiment, including labmates' experiments, without changing them. On one
 computer, `NERD_SSH_HOST_QUEST=quest-login` overrides it for the executor
 named `quest`.
 
@@ -467,7 +467,7 @@ yourself:
 
 ```bash
 nerd executor add quest --ssh-host quest-nerd --no-input           # your alias
-nerd executor add quest --module singularity/3.8.1 --scope project --no-input
+nerd executor add quest --module singularity/3.8.1 --scope experiment --no-input
 ssh quest 'mkdir -p /scratch/$USER/nerd-runs /scratch/$USER/nerd-container-cache'
 ```
 
@@ -508,7 +508,7 @@ Reading the summary:
   workflows `attempted`, `succeeded`, `failed`, `skipped` and `cached` appear.
 - `elapsed` is the wall-clock time for the run.
 - `log` is the run log for this invocation, written under `run_logs` inside the
-  project's output directory.
+  experiment's output directory.
 - `store` is the store file the task recorded in: the inputs store for
   `create`, your results file for the analysis workflows.
 - `artifacts` lists the run directory first, then `qc.json` and `report.html`,
@@ -561,26 +561,26 @@ record on disk. Note that `--log-file` replaces the automatic
 `run_logs/<timestamp>__cfg-<hash>.log` file rather than adding to it, and the
 summary's `log:` line names whichever file was used.
 
-### Choosing the project
+### Choosing the experiment
 
-Every command needs to know which project to use. NERD resolves it in this
+Every command needs to know which experiment to use. NERD resolves it in this
 order:
 
-1. `--project DIR`.
-2. The project that contains the configuration file, for `nerd run`.
-3. The nearest `.nerd/project.toml` in the current directory or any parent
+1. `--experiment DIR`.
+2. The experiment that contains the configuration file, for `nerd run`.
+3. The nearest `.nerd/experiment.toml` in the current directory or any parent
    directory.
-4. The `NERD_PROJECT` environment variable.
+4. The `NERD_EXPERIMENT` environment variable.
 
-So commands run anywhere inside the experiment folder find the project. From
-elsewhere, pass `--project`, or set it once per session:
+So commands run anywhere inside the experiment folder find the experiment. From
+elsewhere, pass `--experiment`, or set it once per session:
 
 ```bash
-nerd task list --project ~/nerd-work/my-experiment
-export NERD_PROJECT=~/nerd-work/my-experiment
+nerd task list --experiment ~/nerd-work/my-experiment
+export NERD_EXPERIMENT=~/nerd-work/my-experiment
 ```
 
-To see the project's store files and what they contain:
+To see the experiment's store files and what they contain:
 
 ```bash
 nerd db info
@@ -625,7 +625,7 @@ This makes NERD usable inside a shell script without parsing its text output.
 
 ### Older command names
 
-Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG` now runs the project checks of [doctor](../cli/doctor.md)); use these:
+Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG` now runs the experiment checks of [doctor](../cli/doctor.md)); use these:
 
 | Old | Use instead |
 | --- | --- |
@@ -633,7 +633,7 @@ Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG
 | `nerd run nmr_create CONFIG` | `nerd create nmr CONFIG` |
 | `nerd submit WORKFLOW CONFIG` | `nerd run WORKFLOW CONFIG --detach` |
 | `nerd ls` | `nerd task list` |
-| `nerd status <task-id>` (removed; `nerd status` now shows the project QC matrix) | `nerd task show <task-id>` |
+| `nerd status <task-id>` (removed; `nerd status` now shows the experiment QC matrix) | `nerd task show <task-id>` |
 | `nerd logs <task-id>` | `nerd task logs <task-id>` |
 | `nerd cancel` / `collect` / `retry` | `nerd task cancel` / `collect` / `retry` |
 | `nerd doctor CONFIG` | `nerd plugin doctor shapemapper CONFIG` |
@@ -667,10 +667,10 @@ after the 15-minute reuse period is expected.
 
 `nerd executor test quest` fails on `runtime`. Run `nerd executor add quest`
 again: it lists the modules Quest has now. Or set one yourself, for this
-project:
+experiment:
 
 ```bash
-nerd executor add quest --module singularityce/4.3.1-gcc-8.5.0 --scope project --no-input
+nerd executor add quest --module singularityce/4.3.1-gcc-8.5.0 --scope experiment --no-input
 ```
 
 ### Quest rejects the job account or partition
@@ -705,5 +705,5 @@ member when asking for help.
 ### A file disappeared from Quest scratch
 
 Scratch files are temporary and normally expire after 30 days without use.
-Your collected results on the Mac (the `outputs/` folder) and the project's
+Your collected results on the Mac (the `outputs/` folder) and the experiment's
 `.nerd/` store files are the copies to keep.

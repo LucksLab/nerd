@@ -26,17 +26,17 @@ full status and exit-code table.
 
 ## Setting thresholds
 
-Thresholds can be set lab-wide in `lab.toml`, project-wide in
-`.nerd/project.toml`, and per config in the workflow block's `qc:` mapping.
+Thresholds can be set lab-wide in `lab.toml`, experiment-wide in
+`.nerd/experiment.toml`, and per config in the workflow block's `qc:` mapping.
 Each check takes `warn` and/or `fail`; a few also take a parameter that
-defines what they observe (`floor`). A project's entry for a check replaces
-the lab's; a per-config value replaces the project value for the same check
+defines what they observe (`floor`). An experiment's entry for a check replaces
+the lab's; a per-config value replaces the experiment value for the same check
 and level. Unknown check names or keys are rejected with a suggestion, and
 the 0.2 workflow names (`[qc.probe_timecourse]`, `[qc.tempgrad_fit]`) are
 errors that name `timecourse` and `tempgrad`.
 
 ```toml
-# .nerd/project.toml -- the numbers below are PLACEHOLDERS, not recommendations.
+# .nerd/experiment.toml -- the numbers below are PLACEHOLDERS, not recommendations.
 [qc.timecourse.r2_median]
 warn = 0.0   # PLACEHOLDER
 fail = 0.0   # PLACEHOLDER
