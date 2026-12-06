@@ -5,7 +5,6 @@ import pytest
 
 from nerd.configuration import ConfigValidationError, validate_block
 from nerd.pipeline.plugins.mutcount.shapemapper import ShapeMapperPlugin
-from nerd.pipeline.tasks.mut_count import MutCountTask
 
 
 @pytest.mark.parametrize('mode,flags', [(None, ['--R1', 'read 1.fq', '--R2', 'read 2.fq']), ('R1', ['--U', 'read 1.fq']), ('R2', ['--U', 'read 2.fq'])])

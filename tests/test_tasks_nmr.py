@@ -1,341 +1,75 @@
-import json
-from pathlib import Path
-from typing import Dict, List
+"""The nmr_kinetic_fit task on imported NMR reactions: what an adduction plugin is given, and what it records.
 
-import re
+Degradation fits run end to end in tests/test_steps_nmr_kinetic_fit.py and
+tests/test_tasks_store_e2e.py; here the plugin is a stub, so the test can
+see the request it receives.
+"""
+
+from __future__ import annotations
 
 import pytest
 
-from nerd.db import api as db_api
+from nerd.errors import ConfigError, SelectionError
 from nerd.pipeline.plugins.nmr_fit_kinetics import FitResult
-from nerd.pipeline.tasks.base import TaskContext
-from nerd.pipeline.tasks.nmr_add_kinetics import NmrAddKineticsTask
-from nerd.pipeline.tasks.nmr_deg_kinetics import NmrDegKineticsTask
-from nerd.pipeline.tasks.nmr_kinetic_fit import NmrKineticFitTask
+from nerd.tasks import service
+from tests.helpers_workflows import config, new_project, query, run
+from tests.tasks_store_helpers import DEMO_CONFIGS, results_file
 
 
-def make_ctx(tmp_path: Path, label: str = "NMR_Run") -> tuple[TaskContext, Path, Path]:
-    db_path = tmp_path / "nmr.sqlite"
-    conn = db_api.connect(db_path)
-    db_api.init_schema(conn)
+@pytest.fixture
+def adduction(tmp_path):
+    """The demo's buffer and its NTP adduction reactions, imported without a lab.
 
-    output_dir = tmp_path / "out"
-    label_dir = output_dir / label
-    label_dir.mkdir(parents=True, exist_ok=True)
-
-    run_dir = tmp_path / "task_run"
-    run_dir.mkdir(parents=True, exist_ok=True)
-
-    ctx = TaskContext(
-        db=conn,
-        backend="local",
-        workdir=run_dir,
-        threads=2,
-        mem_gb=2,
-        time="00:10:00",
-        label=label,
-        output_dir=str(output_dir),
-    )
-    return ctx, run_dir, label_dir
-
-
-def seed_buffer(conn) -> int:
-    buf_id = db_api.upsert_buffer(
-        conn,
-        {
-            "name": "TestBuffer",
-            "pH": 6.5,
-            "composition": "Test buffer composition",
-            "disp_name": "TestBufferDisp",
-        },
-    )
-    assert buf_id is not None
-    return buf_id
-
-
-def insert_reaction(
-    conn,
-    *,
-    buffer_id: int,
-    reaction_type: str,
-    substrate: str,
-    substrate_conc: float,
-    kinetic_dir: str,
-) -> int:
-    sql = """
-        INSERT INTO nmr_reactions (
-            reaction_type, temperature, replicate, num_scans, time_per_read,
-            total_kinetic_reads, total_kinetic_time, probe, probe_conc,
-            probe_solvent, substrate, substrate_conc, buffer_id, nmr_machine,
-            kinetic_data_dir, mnova_analysis_dir, raw_fid_dir
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    Of its 7 ATP reactions, 6 have a peak trace of species ATP_C8 (one is ATP_C6); 4 are GTP, none GTP_C9.
     """
-    params = (
-        reaction_type,
-        25.0,
-        1,
-        8,
-        2.0,
-        10,
-        600,
-        "dms",
-        0.01564,
-        "water",
-        substrate,
-        substrate_conc,
-        buffer_id,
-        "TestMachine",
-        kinetic_dir,
-        None,
-        None,
-    )
-    with conn:
-        conn.execute(sql, params)
-        row_id = conn.execute(
-            "SELECT id FROM nmr_reactions WHERE kinetic_data_dir = ?",
-            (kinetic_dir,),
-        ).fetchone()[0]
-    return int(row_id)
+    root = new_project(tmp_path)
+    for name in ("create_meta.yaml", "create_nmr_add_samples.yaml"):
+        outcome = service.run_task("create", DEMO_CONFIGS / name, project=root, person="ekc")
+        assert outcome.status in ("completed", "completed_with_warnings"), outcome.summary.failures[:3]
+    return root
 
 
-def write_trace_csv(path: Path, columns: Dict[str, List[float]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    headers = list(columns.keys())
-    lengths = {len(values) for values in columns.values()}
-    if len(lengths) != 1:
-        raise ValueError("All columns must share the same length.")
-    rows = zip(*(columns[h] for h in headers))
-    with path.open("w", newline="") as handle:
-        handle.write(",".join(headers) + "\n")
-        for row in rows:
-            handle.write(",".join(str(val) for val in row) + "\n")
+def test_an_adduction_fit_is_given_the_substrate_and_peak_species(adduction, monkeypatch):
+    requests = []
+
+    class StubPlugin:
+        def fit(self, request):
+            requests.append(request)
+            return FitResult(k_value=1.1, k_error=0.1, r2=0.99, chisq=0.01)
+
+    monkeypatch.setattr("nerd.steps.nmr_kinetic_fit.load_nmr_fit_plugin", lambda name, **options: StubPlugin())
+
+    outcome = run(adduction, "nmr_kinetic_fit", config("nmr_kinetic_fit", {
+        "fit_type": "adduction", "species": ["ATP_C8"]}))
+
+    assert outcome.status in ("completed", "completed_with_warnings"), outcome.summary.failures
+    assert len(requests) == 6
+    for request in requests:
+        meta = request.metadata
+        assert (meta["substrate"], meta["species"], meta["probe"]) == ("ATP", "ATP_C8", "dms")
+        assert meta["ntp_conc"] == pytest.approx(0.0080045) and meta["dms_conc"] == pytest.approx(0.01585)
+        assert meta["trace_species"] == {"peak_trace": "ATP_C8", "dms_trace": "ATP_DMS"}
+        assert sorted(request.files) == ["dms_trace", "peak_trace"]
+        assert all(path.is_file() for path in request.files.values())  # copied into the run folder
+    fits = query(results_file(adduction), "SELECT f.plugin, f.species, p.param_numeric FROM nmr_fits f "
+                                          "JOIN nmr_params p ON p.result_id = f.result_id "
+                                          "AND p.fit_index = f.fit_index WHERE p.param_name = 'k_value'")
+    # Without plugin:, adduction uses ode_lsq_ntp_add (degradation uses lmfit_deg).
+    assert sorted(tuple(row) for row in fits) == [("ode_lsq_ntp_add", "ATP_C8", 1.1)] * 6
 
 
-def test_nmr_deg_task_records_rate(tmp_path, monkeypatch):
-    ctx, run_dir, label_dir = make_ctx(tmp_path)
-    buffer_id = seed_buffer(ctx.db)
-    reaction_id = insert_reaction(
-        ctx.db,
-        buffer_id=buffer_id,
-        reaction_type="deg",
-        substrate="none",
-        substrate_conc=0.0,
-        kinetic_dir="deg_run",
-    )
-
-    trace_rel = Path("nmr") / "deg_trace.csv"
-    write_trace_csv(
-        label_dir / trace_rel,
-        {
-            "time": [0, 10, 20, 30],
-            "peak_integral": [1.0, 0.7, 0.52, 0.4],
-        },
-    )
-    db_api.register_nmr_trace_file(
-        ctx.db,
-        nmr_reaction_id=reaction_id,
-        role="decay_trace",
-        path=str(label_dir / trace_rel),
-    )
-
-    captured: Dict[str, Dict] = {}
-
-    def fake_loader(name: str, **kwargs):
-        class StubPlugin:
-            def fit(self_inner, request):
-                captured["decay"] = {
-                    "files": {k: str(v) for k, v in request.files.items()},
-                    "metadata": dict(request.metadata),
-                    "params": dict(request.params),
-                }
-                return FitResult(k_value=0.5, k_error=0.05, r2=0.9, chisq=0.01)
-
-            def options(self_inner):
-                return {}
-
-        return StubPlugin()
-
-    monkeypatch.setattr("nerd.pipeline.tasks._nmr_common.load_nmr_fit_plugin", fake_loader)
-
-    task = NmrDegKineticsTask()
-    task_id = db_api.begin_task(
-        ctx.db,
-        task.name,
-        task.scope_kind,
-        scope_id=None,
-        backend=ctx.backend,
-        output_dir=str(ctx.output_dir),
-        label=ctx.label,
-        cache_key=None,
-    )
-    inputs, _ = task.prepare(
-        {
-            "nmr_deg_kinetics": {
-                "reaction_ids": [reaction_id],
-                "plugin": "stub",
-                "species": "dms",
-            }
-        }
-    )
-
-    task.consume_outputs(ctx, inputs, {}, run_dir, task_id=task_id)
-
-    fit_run = ctx.db.execute("SELECT id, status, nmr_reaction_id FROM nmr_fit_runs").fetchone()
-    assert fit_run is not None
-    assert fit_run["status"] == "completed"
-    assert fit_run["nmr_reaction_id"] == reaction_id
-    params = ctx.db.execute(
-        "SELECT param_name, param_numeric, param_text FROM nmr_fit_params WHERE fit_run_id = ?",
-        (fit_run["id"],),
-    ).fetchall()
-    param_map = {row["param_name"]: row for row in params}
-    assert pytest.approx(param_map["k_value"]["param_numeric"], rel=1e-6) == 0.5
-    species_row = param_map.get("species")
-    assert species_row is not None
-    assert species_row["param_text"] == "dms"
-
-    assert "decay" in captured
-    copied_path = Path(captured["decay"]["files"]["decay_trace"])
-    assert copied_path.exists()
-    result_file = run_dir / "results" / f"reaction_{reaction_id}.json"
-    assert result_file.exists()
-    payload = json.loads(result_file.read_text())
-    assert payload["result"]["k_value"] == 0.5
+def test_species_and_substrate_filters_choose_the_reactions(adduction):
+    dry = run(adduction, "nmr_kinetic_fit", config("nmr_kinetic_fit", {
+        "fit_type": "adduction", "substrates": ["ATP"]}), dry_run=True)
+    assert len(dry.plan["units"]) == 7
+    dry = run(adduction, "nmr_kinetic_fit", config("nmr_kinetic_fit", {
+        "fit_type": "adduction", "substrates": ["ATP", "GTP"], "species": ["ATP_C6", "GTP_C8"]}), dry_run=True)
+    assert len(dry.plan["units"]) == 5
+    with pytest.raises(SelectionError, match="No add NMR reactions matched the species and substrate filters"):
+        run(adduction, "nmr_kinetic_fit", config("nmr_kinetic_fit", {
+            "fit_type": "adduction", "species": ["GTP_C9"]}), dry_run=True)
 
 
-def test_nmr_add_task_uses_substrate_metadata(tmp_path, monkeypatch):
-    ctx, run_dir, label_dir = make_ctx(tmp_path)
-    buffer_id = seed_buffer(ctx.db)
-    reaction_id = insert_reaction(
-        ctx.db,
-        buffer_id=buffer_id,
-        reaction_type="add",
-        substrate="ATP",
-        substrate_conc=0.25,
-        kinetic_dir="add_run",
-    )
-
-    peak_rel = Path("nmr") / "peak.csv"
-    dms_rel = Path("nmr") / "dms.csv"
-    write_trace_csv(
-        label_dir / peak_rel,
-        {
-            "time": [0, 5, 10],
-            "peak": [0.2, 0.4, 0.6],
-        },
-    )
-    write_trace_csv(
-        label_dir / dms_rel,
-        {
-            "time": [0, 5, 10],
-            "peak": [0.8, 0.7, 0.6],
-        },
-    )
-    db_api.register_nmr_trace_file(
-        ctx.db,
-        nmr_reaction_id=reaction_id,
-        role="peak_trace",
-        path=str(label_dir / peak_rel),
-        species="ATP_C8",
-    )
-    db_api.register_nmr_trace_file(
-        ctx.db,
-        nmr_reaction_id=reaction_id,
-        role="dms_trace",
-        path=str(label_dir / dms_rel),
-        species="ATP_DMS",
-    )
-
-    captured = {}
-
-    def fake_loader(name: str, **kwargs):
-        class StubPlugin:
-            def fit(self_inner, request):
-                captured["meta"] = dict(request.metadata)
-                return FitResult(k_value=1.1, k_error=None, r2=None, chisq=None)
-
-            def options(self_inner):
-                return {}
-
-        return StubPlugin()
-
-    monkeypatch.setattr("nerd.pipeline.tasks._nmr_common.load_nmr_fit_plugin", fake_loader)
-
-    task = NmrAddKineticsTask()
-    task_id = db_api.begin_task(
-        ctx.db,
-        task.name,
-        task.scope_kind,
-        scope_id=None,
-        backend=ctx.backend,
-        output_dir=str(ctx.output_dir),
-        label=ctx.label,
-        cache_key=None,
-    )
-    inputs, _ = task.prepare(
-        {
-            "nmr_add_kinetics": {
-                "reaction_ids": [reaction_id],
-                "plugin": "stub",
-            }
-        }
-    )
-
-    task.consume_outputs(ctx, inputs, {}, run_dir, task_id=task_id)
-
-    fit_run = ctx.db.execute("SELECT id, status, nmr_reaction_id FROM nmr_fit_runs").fetchone()
-    assert fit_run is not None
-    assert fit_run["status"] == "completed"
-    assert fit_run["nmr_reaction_id"] == reaction_id
-    params = ctx.db.execute(
-        "SELECT param_name, param_numeric, param_text FROM nmr_fit_params WHERE fit_run_id = ?",
-        (fit_run["id"],),
-    ).fetchall()
-    param_map = {row["param_name"]: row for row in params}
-    assert pytest.approx(param_map["k_value"]["param_numeric"], rel=1e-6) == 1.1
-    species_row = param_map.get("species")
-    assert species_row is not None
-    assert species_row["param_text"] == "ATP_C8"
-    assert captured["meta"]["ntp_conc"] == 0.25
-    assert captured["meta"]["substrate"] == "ATP"
-
-
-def test_unified_nmr_kinetic_fit_dispatches_by_explicit_fit_type():
-    task = NmrKineticFitTask()
-
-    degradation, _ = task.prepare({
-        "nmr_kinetic_fit": {"fit_type": "degradation", "reaction_ids": [1]}
-    })
-    adduction, _ = task.prepare({
-        "nmr_kinetic_fit": {"fit_type": "adduction", "reaction_ids": [2]}
-    })
-
-    assert degradation["fit_type"] == "degradation"
-    assert degradation["plugin"] == "lmfit_deg"
-    assert adduction["fit_type"] == "adduction"
-    assert adduction["plugin"] == "ode_lsq_ntp_add"
-
-
-def test_unified_nmr_kinetic_fit_requires_known_fit_type():
-    task = NmrKineticFitTask()
-    with pytest.raises(ValueError, match="fit_type must be"):
-        task.prepare({"nmr_kinetic_fit": {"fit_type": "other"}})
-
-
-def test_fit_rejects_relative_trace_path_left_by_old_nmr_create(tmp_path):
-    ctx, run_dir, _ = make_ctx(tmp_path)
-    buffer_id = seed_buffer(ctx.db)
-    reaction_id = insert_reaction(
-        ctx.db, buffer_id=buffer_id, reaction_type="deg", substrate="none",
-        substrate_conc=0.0, kinetic_dir="deg_old",
-    )
-    db_api.register_nmr_trace_file(
-        ctx.db, nmr_reaction_id=reaction_id, role="decay_trace", path="nmr/old.csv",
-    )
-    task = NmrDegKineticsTask()
-    inputs, _ = task.prepare({"nmr_deg_kinetics": {"reaction_ids": [reaction_id], "plugin": "stub"}})
-    # A bad reaction is recorded as a missing-trace failure instead of aborting the task.
-    outcome, = task.consume_outputs(ctx, inputs, {}, run_dir, task_id=None)["outcomes"]
-    assert outcome.status == "failed"
-    assert outcome.reason == "missing_trace"
-    assert re.search(r"relative path 'nmr/old.csv'.*re-run nmr_create", outcome.message)
+def test_fit_type_must_be_degradation_or_adduction(adduction):
+    with pytest.raises(ConfigError, match="fit_type"):
+        run(adduction, "nmr_kinetic_fit", config("nmr_kinetic_fit", {"fit_type": "other"}), dry_run=True)

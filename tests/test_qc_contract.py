@@ -1,4 +1,9 @@
-"""The QC contract: checks, thresholds, statuses, exit codes and per-run files."""
+"""The QC contract: checks, thresholds, statuses, exit codes and per-run files.
+
+The lifecycle tests judge an NMR degradation fit by ``fit_r2``: the demo
+traces fit with R^2 just under 1, so ``warn: 1.0`` warns, ``fail: 1.0``
+fails and ``warn: 0.5`` passes.
+"""
 
 import json
 from pathlib import Path
@@ -7,17 +12,21 @@ import pytest
 
 from nerd import qc
 from nerd.cli import app
-from nerd.db import api as db_api
-from nerd.pipeline.tasks import TASK_REGISTRY
-from nerd.pipeline.tasks.base import Task
+from nerd.project import ProjectConfigError, load_project
 from nerd.reporting.summary import TaskSummary, status_exit_code, summary_exit_code
-from nerd.scheduler import store
-from nerd.scheduler.service import collect_task, submit_task
+from nerd.tasks import service
+from nerd.tasks.session import open_session
+from tests.helpers_tasks import as_person, nmr_fit_config, nmr_project
+from tests.tasks_store_helpers import (
+    import_demo, mut_count_config, new_project, query, results_file, stub_on_path, write_config,
+)
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 # --- evaluation ----------------------------------------------------------------
 
-def _one(observed, levels, name="r2_median", workflow="probe_timecourse"):
+def _one(observed, levels, name="r2_median", workflow="timecourse"):
     return qc.evaluate(workflow, [qc.observe(name, observed, item="rg 1")],
                        {name: levels} if levels is not None else {})[0]
 
@@ -80,10 +89,10 @@ def test_exit_codes():
 
 def test_thresholds_merge_project_then_workflow_block():
     cfg = {
-        "qc": {"probe_timecourse": {"r2_median": {"warn": 0.9, "fail": 0.5}}},
-        "probe_timecourse": {"qc": {"r2_median": {"warn": 0.95}, "kdeg_max": {"fail": 1.0}}},
+        "qc": {"timecourse": {"r2_median": {"warn": 0.9, "fail": 0.5}}},
+        "timecourse": {"qc": {"r2_median": {"warn": 0.95}, "kdeg_max": {"fail": 1.0}}},
     }
-    assert qc.thresholds_for(cfg, "probe_timecourse") == {
+    assert qc.thresholds_for(cfg, "timecourse") == {
         "r2_median": {"warn": 0.95, "fail": 0.5}, "kdeg_max": {"fail": 1.0},
     }
     assert qc.thresholds_for(cfg, "mut_count") == {}
@@ -97,222 +106,208 @@ def test_thresholds_merge_project_then_workflow_block():
 ])
 def test_malformed_thresholds_are_rejected(block):
     with pytest.raises(qc.QCConfigError):
-        qc.thresholds_for({"probe_timecourse": {"qc": block}}, "probe_timecourse")
+        qc.thresholds_for({"timecourse": {"qc": block}}, "timecourse")
 
 
 def test_check_parameter_is_accepted_only_where_declared():
-    cfg = {"probe_timecourse": {"qc": {"r2_floor_fraction": {"floor": 0.8, "warn": 0.9}}}}
-    assert qc.thresholds_for(cfg, "probe_timecourse")["r2_floor_fraction"]["floor"] == 0.8
+    cfg = {"timecourse": {"qc": {"r2_floor_fraction": {"floor": 0.8, "warn": 0.9}}}}
+    assert qc.thresholds_for(cfg, "timecourse")["r2_floor_fraction"]["floor"] == 0.8
     with pytest.raises(qc.QCConfigError, match="unknown key"):
-        qc.thresholds_for({"probe_timecourse": {"qc": {"r2_median": {"floor": 1}}}},
-                          "probe_timecourse")
+        qc.thresholds_for({"timecourse": {"qc": {"r2_median": {"floor": 1}}}}, "timecourse")
 
 
-def test_project_toml_qc_table_reaches_the_resolved_config(tmp_path):
-    from nerd.configuration import resolve_config, validate_config
-    from nerd.project import ProjectContext
-    from nerd.utils.hashing import config_hash
-
-    (tmp_path / ".nerd").mkdir()
-    (tmp_path / ".nerd" / "project.toml").write_text(
-        '[project]\nname = "qc-test"\n\n[qc.probe_timecourse.r2_median]\nwarn = 0.9\n'
-    )
-    config = tmp_path / "fit.yaml"
-    config.write_text("run:\n  label: fit\nprobe_timecourse:\n  reaction_groups: [1]\n")
-    cfg, project = resolve_config(config, context=ProjectContext(project=tmp_path))
-    assert project.qc == {"probe_timecourse": {"r2_median": {"warn": 0.9}}}
-    assert qc.thresholds_for(cfg, "probe_timecourse") == {"r2_median": {"warn": 0.9}}
-    validate_config(cfg, check_inputs=False)
-
-    # Thresholds judge results; they are not part of the cache identity.
-    with_block = tmp_path / "fit_qc.yaml"
-    with_block.write_text(
-        "run:\n  label: fit\nprobe_timecourse:\n  reaction_groups: [1]\n  qc:\n    kdeg_max:\n      fail: 5\n"
-    )
-    cfg_qc, _ = resolve_config(with_block, context=ProjectContext(project=tmp_path))
-    assert config_hash(cfg_qc, length=64) == config_hash(cfg, length=64)
+def _append_project_toml(root, text):
+    path = Path(root) / ".nerd" / "project.toml"
+    path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
 
 
-def test_project_toml_rejects_unknown_qc_check(tmp_path):
-    from nerd.project import ProjectConfigError, load_project
+def test_project_toml_qc_table_judges_the_run(tmp_path):
+    root, config = nmr_project(tmp_path)
+    _append_project_toml(root, "\n[qc.nmr_kinetic_fit.fit_r2]\nwarn = 1.0\n")
+    assert load_project(root).qc == {"nmr_kinetic_fit": {"fit_r2": {"warn": 1.0}}}
 
-    (tmp_path / ".nerd").mkdir()
-    (tmp_path / ".nerd" / "project.toml").write_text(
-        '[project]\nname = "qc-test"\n\n[qc.mut_count.depth_median]\nwarn = 100\n'
-    )
-    with pytest.raises(ProjectConfigError, match="read_depth_median"):
-        load_project(tmp_path)
+    summary = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc").summary
+
+    assert summary.status == "completed_with_warnings"
+    qc_json = next(Path(a.path) for a in summary.artifacts if a.kind == "qc_json")
+    assert json.loads(qc_json.read_text())["thresholds"] == {"fit_r2": {"warn": 1.0}}
+
+
+@pytest.mark.parametrize(("table", "message"), [
+    ("[qc.mut_count.depth_median]\nwarn = 100\n", "read_depth_median"),
+    ("[qc.probe_timecourse.r2_median]\nwarn = 0.9\n", "renamed `timecourse`"),
+])
+def test_project_toml_rejects_unknown_qc_checks_and_old_workflow_names(tmp_path, table, message):
+    root = new_project(tmp_path)
+    _append_project_toml(root, "\n" + table)
+    with pytest.raises(ProjectConfigError, match=message):
+        load_project(root)
 
 
 # --- statuses through the task lifecycle ------------------------------------------
 
-class _QCTask(Task):
-    """Reports one check; the observed value is set by each test."""
-
-    name = "_qc_task"
-    scope_kind = "global"
-    observed = 0.5
-    check_name = "score"
-
-    def prepare(self, cfg):
-        return {}, {}
-
-    def command(self, ctx, inputs, params):
-        return None
-
-    def consume_outputs(self, ctx, inputs, params, run_dir, task_id=None):
-        return {
-            "counts": {"attempted": 1, "succeeded": 1},
-            "checks": [qc.observe(type(self).check_name, type(self).observed, item="thing",
-                                  comparator=">=", entity=("rg", 1))],
-            "plots": [{"section": "demo", "title": "line", "x_label": "x", "y_label": "y",
-                       "series": [{"name": "data", "kind": "points", "points": [[0, 1], [1, 2]]}]}],
-        }
+def _qc_config(root, name, levels, **block):
+    return write_config(root, name, nmr_fit_config(qc={"fit_r2": levels}, **block))
 
 
-def _cfg(tmp_path, levels=None):
-    cfg = {"run": {"label": "qc", "output_dir": str(tmp_path / "output"), "backend": "local"}}
-    if levels is not None:
-        cfg["_qc_task"] = {"qc": {"score": levels}}
-    return cfg
+def _qc_file(summary):
+    return json.loads(Path(next(a.path for a in summary.artifacts if a.kind == "qc_json")).read_text())
 
 
-@pytest.fixture
-def conn(tmp_path):
-    connection = db_api.connect(tmp_path / "nerd.sqlite")
-    db_api.init_schema(connection)
-    yield connection
-    connection.close()
+def _states(root):
+    return [r["state"] for r in query(results_file(root), "SELECT state FROM core_tasks ORDER BY rowid")]
 
 
-def _states(conn):
-    return [row["state"] for row in conn.execute(
-        "SELECT state FROM core_tasks WHERE task_name='_qc_task' ORDER BY id")]
+def test_no_threshold_stays_completed_and_writes_qc_files(tmp_path):
+    root, config = nmr_project(tmp_path)
 
+    outcome = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc")
 
-def test_no_threshold_stays_completed_and_writes_qc_files(conn, tmp_path):
-    summary = _QCTask().exec(conn, _cfg(tmp_path))
-
+    summary = outcome.summary
     assert summary.status == "completed"
-    assert [c.status for c in summary.checks] == ["not_configured"]
-    kinds = {a.kind: a.path for a in summary.artifacts}
-    payload = json.loads(Path(kinds["qc_json"]).read_text())
-    assert payload["task_id"] == summary.task_id
-    assert payload["checks"][0]["observed"] == 0.5
-    assert payload["entities"] == {"rg": {"1": {"qc_status": "not_configured"}}} or \
-        payload["entities"]["rg"]["1"]["qc_status"] in {"pass", "not_configured"}
-    html = Path(kinds["report_html"]).read_text()
-    assert html.startswith("<!doctype html>") and "<svg" in html
-    assert qc.load_task_qc(conn, summary.task_id)["task_id"] == summary.task_id
+    assert {c.name for c in summary.checks} == {"fit_r2", "k_rel_error", "fit_failures", "missing_trace_failures"}
+    assert {c.status for c in summary.checks} == {"not_configured"}
+    payload = _qc_file(summary)
+    assert (payload["task_id"], payload["status"], payload["thresholds"]) == (outcome.task_id, "completed", {})
+    observed = {c["observed"] for c in payload["checks"] if c["name"] == "fit_r2"}
+    assert len(observed) == 2 and all(0.99 < value < 1.0 for value in observed)
+    reactions = payload["entities"]["nmr_reaction"]
+    assert len(reactions) == 2 and {r["qc_status"] for r in reactions.values()} == {"pass"}
+    report = Path(next(a.path for a in summary.artifacts if a.kind == "report_html"))
+    assert report.read_text().startswith("<!doctype html>")
+    # The task record keeps both files, so `nerd task show` finds them later.
+    session = open_session(root, "ekc")
+    try:
+        artifacts = service.show_task(session, outcome.task_id)["artifacts"]
+    finally:
+        session.close()
+    assert artifacts["qc_json"] == str(Path(outcome.run_dir) / "qc.json")
+    assert artifacts["report_html"] == str(report)
 
 
-def test_warn_check_completes_with_warnings_and_is_reused(conn, tmp_path):
-    first = _QCTask().exec(conn, _cfg(tmp_path, {"warn": 0.9}))
+def test_a_warn_check_completes_with_warnings_and_is_cached(tmp_path):
+    root, _ = nmr_project(tmp_path)
+    config = _qc_config(root, "warn.yaml", {"warn": 1.0})
+
+    first = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc")
     assert first.status == "completed_with_warnings"
-    assert _states(conn) == ["completed_with_warnings"]
+    assert {c.status for c in first.summary.checks if c.name == "fit_r2"} == {"warn"}
+    assert _states(root) == ["completed_with_warnings"]
 
-    cached = _QCTask().exec(conn, _cfg(tmp_path, {"warn": 0.9}))
+    cached = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc")
     assert cached.status == "cached"
-    assert cached.source_task_id == first.task_id
-    assert cached.checks == []
+    assert cached.summary.checks == []
+    reused = {r["result_id"] for r in cached.summary.metrics["results"]}
+    assert reused == {r["result_id"] for r in first.summary.metrics["results"]}
+    assert {r[0] for r in query(results_file(root), "SELECT task_id FROM results")} == {first.task_id}
 
 
-def test_fail_check_is_failed_qc_and_never_a_cache_hit(conn, tmp_path):
-    first = _QCTask().exec(conn, _cfg(tmp_path, {"fail": 0.9}))
+def test_a_fail_check_is_failed_qc_and_cached_until_forced(tmp_path):
+    root, _ = nmr_project(tmp_path)
+    config = _qc_config(root, "fail.yaml", {"fail": 1.0})
+
+    first = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc")
     assert first.status == "failed_qc"
-    second = _QCTask().exec(conn, _cfg(tmp_path, {"fail": 0.9}))
-    assert second.status == "failed_qc"
-    assert _states(conn) == ["failed_qc", "failed_qc"]
+    assert _qc_file(first.summary)["status"] == "failed_qc"
+    assert {r["qc_status"] for r in _qc_file(first.summary)["entities"]["nmr_reaction"].values()} == {"fail"}
+
+    # 0.3 keeps a failed_qc result: only failed results are rerun without force.
+    assert service.run_task("nmr_kinetic_fit", config, project=root, person="ekc").status == "cached"
+
+    forced = service.run_task("nmr_kinetic_fit", _qc_config(root, "forced.yaml", {"fail": 1.0}, force=True),
+                              project=root, person="ekc")
+    assert forced.status == "failed_qc"
+    assert _states(root) == ["failed_qc", "cached", "failed_qc"]
+    rows = query(results_file(root), "SELECT version, status FROM results ORDER BY version")
+    assert [tuple(r) for r in rows] == [(1, "failed_qc"), (1, "failed_qc"), (2, "failed_qc"), (2, "failed_qc")]
 
 
-def test_cli_exit_codes_for_qc_statuses(cli_runner, tmp_path, monkeypatch):
-    monkeypatch.setitem(TASK_REGISTRY, "create", _QCTask)
-    db = str(tmp_path / "nerd.sqlite")
+def test_thresholds_are_not_part_of_the_cache_identity(tmp_path):
+    root, config = nmr_project(tmp_path)
+    first = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc")
+    assert first.status == "completed"
 
-    def run(levels, label):
-        config = tmp_path / ("%s.yaml" % label)
-        block = "create:\n  buffers: [{name: b}]\n"
-        if levels is not None:
-            block += "  qc:\n    group_time_points: %s\n" % json.dumps(levels)
-        config.write_text("run:\n  label: %s\n  output_dir: out\n%s" % (label, block))
-        return cli_runner.invoke(app, ["--db", db, "run", "create", str(config), "--json"])
+    judged = service.run_task("nmr_kinetic_fit", _qc_config(root, "fail.yaml", {"fail": 1.0}),
+                              project=root, person="ekc")
 
-    monkeypatch.setattr(_QCTask, "name", "create")
-    monkeypatch.setattr(_QCTask, "check_name", "group_time_points")
-    assert run(None, "plain").exit_code == 0
-    warned = run({"warn": 0.9}, "warned")
+    assert judged.status == "cached"
+    assert judged.summary.checks == []
+
+
+def test_cli_exit_codes_for_qc_statuses(cli_runner, tmp_path):
+    root, config = nmr_project(tmp_path)
+    as_person("ekc")
+
+    def run(path):
+        return cli_runner.invoke(app, ["--project", str(root), "run", "nmr_kinetic_fit", str(path), "--json"])
+
+    plain = run(config)
+    assert plain.exit_code == 0, plain.output
+    warned = run(_qc_config(root, "warned.yaml", {"warn": 1.0}, force=True))
     assert warned.exit_code == 3, warned.output
     assert json.loads(warned.stdout)["status"] == "completed_with_warnings"
-    assert run({"fail": 0.9}, "failed").exit_code == 1
+    failed = run(_qc_config(root, "failed.yaml", {"fail": 1.0}, force=True))
+    assert failed.exit_code == 1, failed.output
+    assert json.loads(failed.stdout)["status"] == "failed_qc"
+    passed = run(_qc_config(root, "passed.yaml", {"warn": 0.5}, force=True))
+    assert passed.exit_code == 0, passed.output
 
     task_id = json.loads(warned.stdout)["task_id"]
-    shown = cli_runner.invoke(app, ["task", "show", str(task_id), "--db", db, "--json"])
+    shown = cli_runner.invoke(app, ["--project", str(root), "task", "show", task_id, "--json"])
     assert shown.exit_code == 3, shown.output
     payload = json.loads(shown.stdout)
     assert payload["status"] == "completed_with_warnings"
-    assert payload["checks"][0]["status"] == "warn"
+    assert {c["status"] for c in payload["checks"] if c["name"] == "fit_r2"} == {"warn"}
 
 
-def test_detached_in_process_unit_gets_the_same_qc(conn, tmp_path, monkeypatch):
-    monkeypatch.setitem(TASK_REGISTRY, _QCTask.name, _QCTask)
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: qc\n  output_dir: output\n  executor: laptop\n"
-        "executors:\n  laptop:\n    type: local\n"
-        "_qc_task:\n  qc:\n    score:\n      warn: 0.9\n"
-    )
-    row = submit_task(conn, _QCTask.name, config)
+def test_a_detached_in_process_task_gets_the_same_qc(tmp_path):
+    root, _ = nmr_project(tmp_path, executors={"laptop": {"type": "local"}})
+    config = _qc_config(root, "warn.yaml", {"warn": 1.0})
 
-    task_id = int(row["task_id"])
-    assert store.task_record(conn, task_id)["state"] == "completed_with_warnings"
-    payload = qc.load_task_qc(conn, task_id)
+    outcome = service.submit_task("nmr_kinetic_fit", config, project=root, person="ekc", executor="laptop")
+
+    assert outcome.detached and outcome.status == "completed_with_warnings"
+    (task,) = query(results_file(root), "SELECT backend, state FROM core_tasks")
+    assert tuple(task) == ("laptop", "completed_with_warnings")
+    payload = _qc_file(outcome.summary)
     assert payload["status"] == "completed_with_warnings"
-    assert payload["checks"][0]["status"] == "warn"
+    assert {c["status"] for c in payload["checks"] if c["name"] == "fit_r2"} == {"warn"}
 
 
-class _CommandQCTask(_QCTask):
-    name = "_qc_command_task"
+def test_scheduler_collect_applies_qc(tmp_path, monkeypatch):
+    stub_on_path(monkeypatch)
+    root = new_project(tmp_path)
+    import_demo(root, tmp_path)
+    # Each sample's depth warns; the stub's untreated/treated rate ratio (1.0) fails the task.
+    config = write_config(root, "mc.yaml", mut_count_config(["70_3"], qc={
+        "read_depth_median": {"warn": 1e12}, "untreated_to_treated_rate_ratio": {"fail": 0.5}}))
 
-    def command(self, ctx, inputs, params):
-        return "true"
+    outcome = service.submit_task("mut_count", config, project=root, person="ekc", executor="local")
+    assert outcome.status not in ("failed_qc", "completed")  # judged only once the job is collected
+    session = open_session(root, "ekc")
+    try:
+        done = service.wait(session, outcome.task_id, collect_outputs=True, poll_interval=0.05)
+        artifacts = service.show_task(session, outcome.task_id, refresh=False)["artifacts"]
+    finally:
+        session.close()
 
-
-def test_scheduler_collect_applies_qc(conn, tmp_path, monkeypatch):
-    import time
-
-    monkeypatch.setitem(TASK_REGISTRY, _CommandQCTask.name, _CommandQCTask)
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: qc\n  output_dir: output\n  executor: laptop\n"
-        "executors:\n  laptop:\n    type: local\n"
-        "_qc_command_task:\n  qc:\n    score:\n      fail: 0.9\n"
-    )
-    row = submit_task(conn, _CommandQCTask.name, config)
-    task_id = int(row["task_id"])
-    from nerd.scheduler.service import wait_for_task
-    deadline = time.time() + 30
-    row = wait_for_task(conn, task_id, collect=True, poll_interval=0.05)
-    assert time.time() < deadline
-    assert store.task_record(conn, task_id)["state"] == "failed_qc"
-    assert qc.load_task_qc(conn, task_id)["checks"][0]["status"] == "fail"
-
-
-def test_batch_rollup_counts_qc_states(conn):
-    parent = db_api.begin_task(conn, "x", "work_batch", None, "local", "/o", "l", "k")
-    states = ["completed", "completed_with_warnings"]
-    for index, state in enumerate(states):
-        child = db_api.begin_task(conn, "x", "rg", index, "local", "/o", "l", "k%d" % index)
-        store.attach_child(conn, child, parent, "u%d" % index, "u%d" % index, index)
-        db_api.finish_task(conn, child, state)
-    assert store.rollup_parent(conn, parent)["state"] == "completed_with_warnings"
-    extra = db_api.begin_task(conn, "x", "rg", 9, "local", "/o", "l", "k9")
-    store.attach_child(conn, extra, parent, "u9", "u9", 9)
-    db_api.finish_task(conn, extra, "failed_qc")
-    assert store.rollup_parent(conn, parent)["state"] == "partial_success"
+    assert done["task_state"] == "failed_qc"
+    assert done["task_message"].startswith("QC warn: read_depth_median")
+    payload = json.loads(Path(artifacts["qc_json"]).read_text())
+    assert payload["status"] == "failed_qc"
+    by_name = {}
+    for check in payload["checks"]:
+        by_name.setdefault(check["name"], set()).add(check["status"])
+    assert by_name["read_depth_median"] == {"warn"}
+    assert by_name["untreated_to_treated_rate_ratio"] == {"fail"}
+    statuses = {r[0] for r in query(results_file(root), "SELECT status FROM results WHERE step = 'mut_count'")}
+    assert statuses == {"completed_with_warnings"}
+    # The report draws each usable sample's read depth on a log axis.
+    assert "read depth (log)" in Path(artifacts["report_html"]).read_text()
 
 
 def test_every_check_is_documented():
-    text = (Path(__file__).resolve().parents[1] / "docs" / "cli" / "qc.md").read_text()
+    text = (REPO / "docs" / "cli" / "qc.md").read_text()
     for workflow, specs in qc.CHECKS.items():
         for name in specs:
             assert "`%s`" % name in text, (workflow, name)

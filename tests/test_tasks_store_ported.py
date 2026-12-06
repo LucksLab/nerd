@@ -178,9 +178,9 @@ def _nmr_arrhenius(root: Path) -> str:
     fit = write_config(root, "fit.yaml", {"run": {"label": "nmr"}, "nmr_kinetic_fit": {
         "fit_type": "degradation", "plugin": "lmfit_deg", "species": "dms"}})
     assert service.run_task("nmr_kinetic_fit", fit, project=root, person="ekc").status == "completed"
-    series = write_config(root, "tg.yaml", {"run": {"label": "tg"}, "tempgrad_fit": {
+    series = write_config(root, "tg.yaml", {"run": {"label": "tg"}, "tempgrad": {
         "mode": "arrhenius", "data_source": "nmr", "filters": {"reaction_type": "deg"}}})
-    outcome = service.run_task("tempgrad_fit", series, project=root, person="ekc")
+    outcome = service.run_task("tempgrad", series, project=root, person="ekc")
     assert outcome.status in ("completed", "completed_with_warnings")
     return outcome.summary.metrics["results"][0]["result_id"]
 
@@ -193,25 +193,25 @@ def test_initialize_kdeg_arrhenius_seeds_each_group_from_the_fit(synthetic):
                             "ON f.result_id = p.result_id AND f.fit_index = p.fit_index WHERE p.result_id = ? "
                             "AND f.target_label = 'nmr_k|dms'", (seed,))}
     expected = math.exp(params["slope"] / (37.0 + 273.15) + params["intercept"])
-    config = write_config(root, "tc.yaml", {"run": {"label": "tc"}, "probe_timecourse": {
+    config = write_config(root, "tc.yaml", {"run": {"label": "tc"}, "timecourse": {
         "reaction_groups": ["g37"], "engine_options": {"initialize_kdeg_arrhenius": "nmr_k|dms"}}})
-    plan = service.run_task("probe_timecourse", config, project=root, person="ekc", dry_run=True).plan
+    plan = service.run_task("timecourse", config, project=root, person="ekc", dry_run=True).plan
     assert plan["units"][0]["detail"]["initial_kdeg"] == pytest.approx(expected)
 
-    fitted = service.run_task("probe_timecourse", config, project=root, person="ekc")
+    fitted = service.run_task("timecourse", config, project=root, person="ekc")
     assert fitted.summary.counts["attempted"] == 1
     result_id = fitted.summary.metrics["results"][0]["result_id"]
     uses = query(results_file(root), "SELECT used_id FROM result_uses WHERE result_id = ? AND role = 'kdeg_seed'",
                  (result_id,))
     assert [r[0] for r in uses] == [seed]
 
-    by_id = write_config(root, "tc2.yaml", {"run": {"label": "tc"}, "probe_timecourse": {
+    by_id = write_config(root, "tc2.yaml", {"run": {"label": "tc"}, "timecourse": {
         "reaction_groups": ["g37"], "engine_options": {"initialize_kdeg_arrhenius": "%s:nmr_k|dms" % seed}}})
-    assert service.run_task("probe_timecourse", by_id, project=root, person="ekc").status == "cached"
-    missing = write_config(root, "tc3.yaml", {"run": {"label": "tc"}, "probe_timecourse": {
+    assert service.run_task("timecourse", by_id, project=root, person="ekc").status == "cached"
+    missing = write_config(root, "tc3.yaml", {"run": {"label": "tc"}, "timecourse": {
         "reaction_groups": ["g37"], "engine_options": {"initialize_kdeg_arrhenius": "nmr_k|atp"}}})
     with pytest.raises(NerdUserError, match="No completed tempgrad result has an Arrhenius fit named"):
-        service.run_task("probe_timecourse", missing, project=root, person="ekc")
+        service.run_task("timecourse", missing, project=root, person="ekc")
 
 
 def test_done_by_and_rt_protocol_exclude_samples(synthetic):
@@ -221,14 +221,14 @@ def test_done_by_and_rt_protocol_exclude_samples(synthetic):
     conn.execute("UPDATE samples SET done_by = 'SMF' WHERE id = ?", (other,))
     conn.commit()
     conn.close()
-    config = write_config(root, "tc.yaml", {"run": {"label": "tc"}, "probe_timecourse": {
+    config = write_config(root, "tc.yaml", {"run": {"label": "tc"}, "timecourse": {
         "reaction_groups": ["g37", "g45xrt"], "done_by": ["ekc"], "rt_protocol": "MRT"}})
-    plan = service.run_task("probe_timecourse", config, project=root, person="ekc", dry_run=True).plan
+    plan = service.run_task("timecourse", config, project=root, person="ekc", dry_run=True).plan
     assert [u["label"] for u in plan["units"]] == ["g37"]
     assert plan["units"][0]["detail"]["excluded"] == 1
     assert plan["skipped"][0]["label"] == "g45xrt" and "rt_protocol in MRT" in plan["skipped"][0]["reason"]
 
-    fitted = service.run_task("probe_timecourse", config, project=root, person="ekc")
+    fitted = service.run_task("timecourse", config, project=root, person="ekc")
     result_id = fitted.summary.metrics["results"][0]["result_id"]
     excluded = query(results_file(root), "SELECT used_id FROM result_uses WHERE result_id = ? AND role = 'excluded'",
                      (result_id,))
@@ -238,9 +238,9 @@ def test_done_by_and_rt_protocol_exclude_samples(synthetic):
     assert {r["member_id"] for r in members} == {groups[0]["id"], groups[1]["id"]}
 
     # `exclude` does the same by name, and is what 0.2's drop flags become.
-    by_name = write_config(root, "tc2.yaml", {"run": {"label": "tc"}, "probe_timecourse": {
+    by_name = write_config(root, "tc2.yaml", {"run": {"label": "tc"}, "timecourse": {
         "reaction_groups": ["g37"], "exclude": [other]}})
-    assert service.run_task("probe_timecourse", by_name, project=root, person="ekc").status == "cached"
+    assert service.run_task("timecourse", by_name, project=root, person="ekc").status == "cached"
 
 
 @pytest.mark.parametrize("key, value, message", [
@@ -250,7 +250,7 @@ def test_done_by_and_rt_protocol_exclude_samples(synthetic):
 ])
 def test_removed_and_renamed_keys_name_their_replacement(synthetic, key, value, message):
     root, _ = synthetic
-    config = write_config(root, "tc.yaml", {"run": {"label": "tc"}, "probe_timecourse": {
+    config = write_config(root, "tc.yaml", {"run": {"label": "tc"}, "timecourse": {
         "reaction_groups": ["g37"], key: value}})
     with pytest.raises(ConfigError, match=message):
-        service.run_task("probe_timecourse", config, project=root, person="ekc", dry_run=True)
+        service.run_task("timecourse", config, project=root, person="ekc", dry_run=True)

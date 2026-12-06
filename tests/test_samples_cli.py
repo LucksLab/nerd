@@ -45,13 +45,37 @@ def _rows(path: Path):
 
 
 def _project(root: Path) -> Path:
-    (root / ".nerd").mkdir(parents=True)
-    (root / ".nerd" / "project.toml").write_text(
-        '[project]\nname = "t6"\ndefault_executor = "local"\n\n'
-        '[paths]\ndatabase = ".nerd/nerd.sqlite"\noutput = "outputs"\n\n'
-        '[executors.local]\ntype = "local"\n'
-    )
+    """A new project (with its empty inputs store), owned by whoever runs the tests."""
+    from nerd.settings.services import project_new
+
+    project_new(root, name="t6")
     return root
+
+
+META = (
+    "run:\n  label: meta\ncreate:\n"
+    "  constructs:\n    - {family: f, name: WT, version: 1, sequence: ACGU, disp_name: wt}\n"
+    "  buffers:\n    - {name: bis, pH: 6.5, composition: x, disp_name: buf}\n"
+    "  sequencing_runs:\n    - {run_name: r1, date: '240101', sequencer: MiSeq, run_manager: EKC}\n"
+)
+
+
+def _import_meta(cli_runner, root: Path) -> None:
+    """Import one construct (wt), buffer (buf) and sequencing run (r1) into the project."""
+    meta = root / "meta.yaml"
+    meta.write_text(META)
+    result = cli_runner.invoke(app, ["run", "create", str(meta)])
+    assert result.exit_code == 0, result.output
+
+
+def _inputs(root: Path, sql: str):
+    from nerd.store.connect import open_store
+
+    conn = open_store(root / ".nerd" / "inputs.sqlite", "inputs", read_only=True)
+    try:
+        return [tuple(row) for row in conn.execute(sql)]
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------- infer
@@ -240,25 +264,22 @@ def test_check_reports_every_issue(cli_runner, tmp_path):
     assert "No construct named 'mutant'" in human.output
 
 
-def test_check_uses_project_database(tmp_path, monkeypatch, cli_runner):
-    from nerd.db import api as db_api
-
+def test_check_uses_the_project_inputs_store(tmp_path, monkeypatch, cli_runner):
     root = _project(tmp_path / "proj")
-    conn = db_api.connect(root / ".nerd" / "nerd.sqlite")
-    db_api.init_schema(conn)
-    conn.execute("INSERT INTO meta_constructs (family, name, version, sequence, disp_name) "
-                 "VALUES ('f', 'WT', 1, 'ACGU', 'wt')")
-    conn.execute("INSERT INTO meta_buffers (name, pH, composition, disp_name) "
-                 "VALUES ('bis', 6.5, 'x', 'buf')")
-    conn.commit()
-    conn.close()
+    monkeypatch.chdir(root)
+    _import_meta(cli_runner, root)
     sheet = _sheet(root / "s.csv", _good_rows())
     _fq_files(root / "fastq")
-    monkeypatch.chdir(root)
 
     result = cli_runner.invoke(app, ["samples", "check", str(sheet)])
     assert result.exit_code == 0, result.output
-    assert "references: checked against" in result.output
+    assert "references: checked against project %s (inputs store and lab)" % root.resolve() in result.output
+
+    # A construct the inputs store does not hold is an error.
+    bad = _sheet(root / "bad.csv", [_good_rows()[0].replace(",wt,", ",mutant,")])
+    result = cli_runner.invoke(app, ["samples", "check", str(bad)])
+    assert result.exit_code == 1, result.output
+    assert "No construct named 'mutant'" in result.output
 
 
 def test_check_reads_tsv_aliases_and_bom(tmp_path):
@@ -300,38 +321,32 @@ def test_sheet_run_config_defaults_label_to_stem(tmp_path):
 
 
 def test_run_create_accepts_a_csv(cli_runner, tmp_path, monkeypatch):
-    from nerd.db import api as db_api
-
     root = _project(tmp_path / "proj")
-    meta = root / "meta.yaml"
-    meta.write_text(
-        "run:\n  label: meta\ncreate:\n"
-        "  constructs:\n    - {family: f, name: WT, version: 1, sequence: ACGU, disp_name: wt}\n"
-        "  buffers:\n    - {name: bis, pH: 6.5, composition: x, disp_name: buf}\n"
-        "  sequencing_runs:\n    - {run_name: r1, date: '240101', sequencer: MiSeq, run_manager: EKC}\n"
-    )
+    monkeypatch.chdir(root)
+    _import_meta(cli_runner, root)
     header = "sequencing_run_name," + CREATE_HEADER
     sheet = _sheet(root / "sheets" / "plate_7.csv", ["r1," + r for r in _good_rows("../fastq")], header)
     _fq_files(root / "fastq")
-    monkeypatch.chdir(root)
 
-    assert cli_runner.invoke(app, ["run", "create", str(meta)]).exit_code == 0
+    dry = cli_runner.invoke(app, ["run", "create", str(sheet), "--dry-run"])
+    assert dry.exit_code == 0, dry.output
+    assert "create (dry run): nothing was written" in dry.output
+    assert _inputs(root, "SELECT COUNT(*) FROM samples") == [(0,)]
+
     result = cli_runner.invoke(app, ["run", "create", str(sheet), "--json"])
     assert result.exit_code == 0, result.output
     summary = json.loads(result.stdout)
     assert summary["workflow"] == "create" and summary["status"] == "completed"
+    assert summary["task_id"].startswith("tsk_")
 
-    conn = db_api.connect(root / ".nerd" / "nerd.sqlite", read_only=True)
-    try:
-        dirs = {row[0] for row in conn.execute("SELECT fq_dir FROM sequencing_samples")}
-        labels = {row[0] for row in conn.execute("SELECT label FROM core_tasks")}
-    finally:
-        conn.close()
-    assert dirs == {str((root / "fastq").resolve())}
-    assert "plate_7" in labels
+    # fq_dir resolves against the sheet and is kept relative to the project root.
+    assert set(_inputs(root, "SELECT fq_dir FROM samples")) == {("project:fastq",)}
+    labels = {row[0] for row in _inputs(root, "SELECT label FROM core_tasks")}
+    assert {"meta", "plate_7"} <= labels
 
     labelled = cli_runner.invoke(app, ["run", "create", str(sheet), "--label", "again"])
     assert labelled.exit_code == 0, labelled.output
+    assert _inputs(root, "SELECT COUNT(*) FROM samples") == [(2,)]  # nothing imported twice
 
 
 @pytest.mark.parametrize("args, message", [
@@ -361,10 +376,12 @@ def test_config_validate_catches_a_bad_row(cli_runner, tmp_path):
 
     result = cli_runner.invoke(app, ["config", "validate", str(config)])
     assert result.exit_code == 1, result.output
-    assert "Sheet s.csv has 1 error(s): line 3, temperature: temperature must be numeric" in result.output
+    assert ("create inputs have 1 error(s): samples row 3 temperature_c: temperature 'warm' is not a number."
+            in result.output)
+    assert "hint: Run `nerd run create c.yaml --dry-run` to see every issue" in result.output
 
     cfg, _ = resolve_config(config)
-    with pytest.raises(ConfigValidationError, match="must be numeric"):
+    with pytest.raises(ConfigValidationError, match="is not a number"):
         validate_config(cfg)
 
 
@@ -378,8 +395,8 @@ def test_config_validate_missing_fastq_and_bad_entity_sheet(tmp_path):
     with pytest.raises(ConfigValidationError) as info:
         validate_config(cfg)
     message = str(info.value)
-    assert "missing required columns" in message
-    assert "fq_dir 'fastq' resolves to" in message
+    assert "construct WT has no sequence" in message
+    assert "fq_dir" in message and "does not exist" in message
 
 
 def test_config_validate_unknown_references_do_not_fail(tmp_path):

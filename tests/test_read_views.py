@@ -178,7 +178,9 @@ def test_input_views(reader, demo):
 def test_old_view_names_are_kept(reader):
     site_rates = [dict(r) for r in reader.execute("SELECT * FROM v_probe_site_rates")]
     assert len(site_rates) == 48 and {"rg_label", "probe_conc_m", "kobs_per_s", "best_round"} <= set(site_rates[0])
-    modrates = reader.execute("SELECT rg_label, probe_conc_m, fmod FROM v_probe_modrates LIMIT 1").fetchone()
+    # Ordered: row order follows the random IDs, and untreated controls have probe_conc_m 0.
+    modrates = reader.execute(
+        "SELECT rg_label, probe_conc_m, fmod FROM v_probe_modrates ORDER BY probe_conc_m DESC LIMIT 1").fetchone()
     assert modrates["rg_label"] and modrates["probe_conc_m"] > 0
     assert _one(reader, "SELECT COUNT(*) FROM v_probe_modrates") == _one(reader, "SELECT COUNT(*) FROM v_mut_count")
 
@@ -199,6 +201,20 @@ def test_rounds_match_the_timecourse_engine():
     assert views.ROUND_LETTER_NAMES == timecourse_qc.ROUND_NAME
     for kind, (rank, _) in views.ROUNDS.items():
         assert rank == timecourse_qc.ROUND_RANK[timecourse_qc.ROUND_LETTER[kind]]
+
+
+def test_complete_rates_fills_each_form_from_the_other():
+    row = complete_rates({
+        "kobs_per_s": None, "ln_kobs": math.log(0.2), "ln_kobs_err": 0.5, "kobs_err_per_s": None,
+        "kdeg_per_s": 0.1, "ln_kdeg": None, "kappa": float("inf"), "ln_kappa": None, "r2": "nan",
+        "fmod0": None, "ln_fmod0": None,
+    })
+    assert row["kobs_per_s"] == pytest.approx(0.2) and row["kobs_err_per_s"] == pytest.approx(0.1)
+    assert row["ln_kdeg"] == pytest.approx(math.log(0.1))
+    # Non-finite numbers become None and give nothing to derive.
+    assert row["kappa"] is None and row["ln_kappa"] is None and row["r2"] is None
+    assert row["fmod0"] is None and row["ln_fmod0"] is None
+    assert complete_rates({"ln_kdeg": 1e6})["kdeg_per_s"] is None  # exp overflows: no value
 
 
 def test_the_store_tables_are_views_across_files(reader):

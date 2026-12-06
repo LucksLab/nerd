@@ -23,13 +23,20 @@ def test_demo_copies_inputs_but_not_outputs(cli_runner, tmp_path, monkeypatch):
     result = cli_runner.invoke(app, ["demo", str(target)])
 
     assert result.exit_code == 0, result.output
-    assert load_project(target).name == "nerd-demo"
+    # The copy is a new 0.3 project: owned by you, with its own UUID and an empty inputs store.
+    project = load_project(target)
+    assert project.name == "nerd-demo"
+    assert project.owner and project.project_uuid and project.project_uuid.startswith("prj_")
+    assert (target / ".nerd" / "inputs.sqlite").is_file()
+    assert not (target / ".nerd" / "nerd.sqlite").exists()
     assert (target / "02_nmr_kinetics" / "fit_deg.yaml").is_file()
     assert (target / "demo_data" / "probe_data").is_dir()
-    assert not (target / ".nerd" / "nerd.sqlite").exists()
-    assert not (target / "outputs").exists()
+    # Outputs of an earlier run are not copied (the output folder itself is the new project's).
+    assert not (target / "outputs" / "x").exists()
     assert not (target / "02_nmr_kinetics" / "nmr_deg_kinetics").exists()
     assert "nerd run create 01_create_samples/configs/create_meta.yaml" in result.output
+    assert "nerd run timecourse 05_probe_tc_kinetics/config.yaml" in result.output
+    assert "run probe_timecourse" not in result.output and "run tempgrad_fit" not in result.output
 
     again = cli_runner.invoke(app, ["demo", str(target)])
     assert again.exit_code == 1

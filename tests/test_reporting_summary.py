@@ -1,6 +1,8 @@
-"""Semantic tests for the Phase 3 output contract."""
+"""The task summary contract (TaskSummary 2.0) and how `nerd run` and `nerd task list` emit it."""
 
 import json
+
+import pytest
 
 from nerd.cli import app
 from nerd.reporting.summary import (
@@ -10,27 +12,30 @@ from nerd.reporting.summary import (
     render_human,
     render_json,
 )
+from nerd.settings.services import project_new
+from nerd.tasks.service import TaskOutcome
 
 
 EXPECTED_KEYS = [
     "schema_version", "status", "workflow", "task_id", "source_task_id",
     "label", "plugin", "engine", "version", "started_at", "ended_at",
     "duration_seconds", "timings", "counts", "metrics", "warnings",
-    "failures", "checks", "artifacts", "log_path", "database_path", "next_actions",
+    "failures", "checks", "artifacts", "log_path", "store_path", "next_actions",
 ]
 
 
 def test_summary_schema_is_json_native_and_stable(tmp_path):
     summary = TaskSummary(
-        status="completed", workflow="mut_count", task_id=7,
+        status="completed", workflow="mut_count", task_id="tsk_0123",
         counts={"succeeded": 2, "attempted": 2},
         metrics={"rate": 1.0},
         warnings=[TaskIssue("minor", "A warning")],
         artifacts=[ArtifactReference("output", str(tmp_path))],
+        store_path=str(tmp_path / ".nerd" / "results" / "ekc.sqlite"),
     )
     payload = summary.to_dict()
     assert list(payload) == EXPECTED_KEYS
-    assert payload["schema_version"] == "1.1"
+    assert payload["schema_version"] == "2.0" and payload["task_id"] == "tsk_0123"
     assert list(payload["counts"]) == ["attempted", "succeeded"]
     assert json.loads(render_json(summary)) == payload
 
@@ -39,7 +44,7 @@ def test_human_renderer_covers_success_warning_failure_and_cached():
     for status in ("completed", "cached", "skipped"):
         assert status in render_human(TaskSummary(status=status, workflow="create"))
     text = render_human(TaskSummary(
-        status="partial_success", workflow="drop",
+        status="partial_success", workflow="timecourse",
         warnings=[TaskIssue("missing", "one missing")],
         failures=[TaskIssue("update", "one failed")],
     ))
@@ -47,58 +52,64 @@ def test_human_renderer_covers_success_warning_failure_and_cached():
     assert "failure [update]" in text
 
 
-def test_task_list_json_is_machine_readable(cli_runner, tmp_path):
-    from nerd.db import api as db_api
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "project"
+    project_new(root, name="EKC.07.00.000")
+    config = root / "configs" / "create.yaml"
+    config.parent.mkdir()
+    config.write_text("run:\n  label: json-test\ncreate:\n  buffers: [{name: b}]\n")
+    return root, config
 
-    db_path = tmp_path / "nerd.sqlite"
-    conn = db_api.connect(db_path)
-    db_api.init_schema(conn)
-    conn.close()
-    result = cli_runner.invoke(app, ["task", "list", "--db", str(db_path), "--json"])
-    assert result.exit_code == 0
+
+def test_task_list_json_is_machine_readable(cli_runner, project):
+    root, _ = project
+    result = cli_runner.invoke(app, ["--project", str(root), "task", "list", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"schema_version": "2.0", "tasks": []}
+
+
+def _fake_run(monkeypatch, outcome):
+    calls = []
+
+    def run_task(name, config, **kwargs):
+        calls.append((name, kwargs))
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr("nerd.tasks.service.run_task", run_task)
+    return calls
+
+
+def test_run_json_stdout_contains_only_the_summary(cli_runner, project, monkeypatch):
+    root, config = project
+    calls = _fake_run(monkeypatch, TaskOutcome("create", "completed", task_id="tsk_1", summary=TaskSummary(
+        status="completed", workflow="create", task_id="tsk_1")))
+    result = cli_runner.invoke(app, ["--project", str(root), "run", "create", str(config), "--json"])
+    assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert payload == {"schema_version": "1.0", "tasks": []}
+    assert (payload["workflow"], payload["task_id"]) == ("create", "tsk_1")
+    assert payload["log_path"]  # a sync run keeps a run log
+    assert [name for name, _ in calls] == ["create"] and calls[0][1]["dry_run"] is False
 
 
-def test_run_json_stdout_contains_no_progress(cli_runner, tmp_path, monkeypatch):
-    from nerd.pipeline.tasks import TASK_REGISTRY
-
-    config = tmp_path / "config.yaml"
-    config.write_text("run:\n  label: json-test\n  output_dir: out\ncreate:\n  buffers: [{name: b}]\n")
-
-    class JsonTask:
-        def exec(self, conn, cfg, verbose=False):
-            return TaskSummary(status="completed", workflow="create")
-
-    monkeypatch.setitem(TASK_REGISTRY, "create", JsonTask)
-    result = cli_runner.invoke(app, ["--db", str(tmp_path / "nerd.sqlite"), "run", "create", str(config), "--json"])
-    assert result.exit_code == 0
-    assert json.loads(result.stdout)["workflow"] == "create"
-    assert "Database schema" not in result.stdout
+@pytest.mark.parametrize("status, code", [
+    ("partial_success", 2), ("completed_with_warnings", 3), ("failed_qc", 1), ("cached", 0),
+])
+def test_run_exit_codes_follow_the_status(cli_runner, project, monkeypatch, status, code):
+    root, config = project
+    _fake_run(monkeypatch, TaskOutcome("create", status, summary=TaskSummary(status=status, workflow="create")))
+    result = cli_runner.invoke(app, ["--project", str(root), "run", "create", str(config), "--json"])
+    assert result.exit_code == code, result.output
+    assert json.loads(result.stdout)["status"] == status
 
 
-def test_json_failure_and_partial_success_exit_codes(cli_runner, tmp_path, monkeypatch):
-    from nerd.pipeline.tasks import TASK_REGISTRY
-
-    config = tmp_path / "config.yaml"
-    config.write_text("run:\n  label: exit-test\n  output_dir: out\ncreate:\n  buffers: [{name: b}]\n")
-
-    class PartialTask:
-        def exec(self, conn, cfg, verbose=False):
-            return TaskSummary(status="partial_success", workflow="create")
-
-    monkeypatch.setitem(TASK_REGISTRY, "create", PartialTask)
-    partial = cli_runner.invoke(app, ["--db", str(tmp_path / "nerd.sqlite"), "run", "create", str(config), "--json"])
-    assert partial.exit_code == 2
-    assert json.loads(partial.stdout)["status"] == "partial_success"
-
-    class FailedTask:
-        def exec(self, conn, cfg, verbose=False):
-            raise ValueError("invalid scientific configuration")
-
-    monkeypatch.setitem(TASK_REGISTRY, "create", FailedTask)
-    failed = cli_runner.invoke(app, ["--db", str(tmp_path / "nerd.sqlite"), "run", "create", str(config), "--json"])
+def test_a_failed_run_still_emits_one_json_summary(cli_runner, project, monkeypatch):
+    root, config = project
+    _fake_run(monkeypatch, ValueError("invalid scientific configuration"))
+    failed = cli_runner.invoke(app, ["--project", str(root), "run", "create", str(config), "--json"])
     assert failed.exit_code == 1
     payload = json.loads(failed.stdout)
-    assert payload["status"] == "failed"
+    assert payload["status"] == "failed" and payload["workflow"] == "create"
     assert payload["failures"][0]["message"] == "invalid scientific configuration"

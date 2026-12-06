@@ -1,100 +1,74 @@
-import sqlite3
-from types import SimpleNamespace
+"""Which reaction groups a timecourse run fits, and which rounds it keeps.
+
+The demo's groups 70_3 and 75_3 are counted; 70_3 already has a timecourse
+result. include_dropped_samples is removed (tests/test_tasks_store_ported.py::
+test_removed_and_renamed_keys_name_their_replacement); exclusion is
+covered in tests/test_steps_timecourse.py.
+"""
+
+from __future__ import annotations
+
+import dataclasses
 
 import pytest
 
-from nerd.pipeline.tasks.timecourse import ProbeTimecourseTask
+from nerd.errors import SelectionError
+from nerd.pipeline.plugins.timecourse.baseline import BaselinePythonEngine
+from nerd.steps import timecourse as tc
+from tests.helpers_workflows import config, demo_project, group_id, query, run, unit_labels
+from tests.tasks_store_helpers import results_file
 
 
 @pytest.fixture
-def ctx():
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
-    conn.executescript('''
-        CREATE TABLE probe_reaction_groups (rg_id INTEGER, rg_label TEXT);
-        CREATE TABLE probe_tc_fit_runs (rg_id INTEGER);
-        CREATE TABLE probe_reactions (id INTEGER, rg_id INTEGER, s_id INTEGER);
-        CREATE TABLE sequencing_samples (id INTEGER, to_drop INTEGER);
-        CREATE TABLE probe_fmod_values (rxn_id INTEGER);
-        INSERT INTO probe_reaction_groups VALUES (1, 'done'), (2, 'pending'), (3, 'empty'), (4, 'dropped'), (5, 'pending-two');
-        INSERT INTO probe_tc_fit_runs VALUES (1);
-        INSERT INTO sequencing_samples VALUES (1, 0), (2, 0), (4, 1), (5, 0);
-        INSERT INTO probe_reactions VALUES (1, 1, 1), (2, 2, 2), (4, 4, 4), (5, 5, 5);
-        INSERT INTO probe_fmod_values VALUES (1), (2), (4), (5);
-    ''')
-    yield SimpleNamespace(db=conn)
-    conn.close()
+def project(tmp_path, monkeypatch):
+    root = demo_project(tmp_path, monkeypatch, counted=["70_3", "75_3"])
+    fitted = run(root, "timecourse", config("timecourse", {"reaction_groups": ["70_3"]}), name="fitted.yaml")
+    assert fitted.status == "completed", fitted.summary.failures
+    return root
 
 
-def test_automatic_missing_groups_fan_out(ctx):
-    task = ProbeTimecourseTask()
-    cfg = {'probe_timecourse': {'missing_only': True}}
-    inputs, params = task.prepare(cfg)
-    units = task.plan_work_units(ctx, cfg, inputs, params)
-    assert [u.key for u in units] == ['rg-2', 'rg-5']
-    assert units[0].config['probe_timecourse']['reaction_groups'] == [2]
-    assert units[0].scope_id == 2
+def _dry(root, **block):
+    return run(root, "timecourse", config("timecourse", block), dry_run=True)
 
 
-def test_explicit_group_labels_filter_missing(ctx):
-    task = ProbeTimecourseTask()
-    inputs, _ = task.prepare({'probe_timecourse': {
-        'reaction_groups': ['done', 'pending'], 'missing_only': True,
-    }})
-    assert task._resolve_groups(ctx, inputs) == [2]
-    assert task.resolve_scope(ctx, inputs).scope_id == 2
+def test_missing_only_leaves_out_named_groups_that_already_have_a_result(project):
+    outcome = _dry(project, reaction_groups=["70_3", "75_3"], missing_only=True)
+    assert unit_labels(outcome) == ["75_3"]
+    assert outcome.plan["skipped"] == [{"label": "70_3",
+                                        "reason": "Reaction group 70_3 already has a timecourse result."}]
+    # Without missing_only, a fitted group is selected again.
+    assert unit_labels(_dry(project, reaction_groups=["70_3", "75_3"])) == ["70_3", "75_3"]
 
 
-def test_explicit_ids_and_labels_without_missing(ctx):
-    task = ProbeTimecourseTask()
-    inputs, _ = task.prepare({'probe_timecourse': {'reaction_groups': [1, 'pending', 1]}})
-    assert task._resolve_groups(ctx, inputs) == [1, 2]
+def test_nothing_left_to_fit_is_an_empty_selection_that_says_why(project):
+    with pytest.raises(SelectionError, match="timecourse selected no reaction groups to fit") as excinfo:
+        _dry(project, reaction_groups=["70_3"], missing_only=True)
+    assert "already has a timecourse result" in excinfo.value.hint
 
 
-def test_include_dropped_and_no_pending(ctx):
-    task = ProbeTimecourseTask()
-    inputs, _ = task.prepare({'probe_timecourse': {'missing_only': True, 'include_dropped_samples': True}})
-    assert task._resolve_groups(ctx, inputs) == [2, 4, 5]
-    inputs, _ = task.prepare({'probe_timecourse': {'missing_only': True, 'reaction_groups': ['done']}})
-    with pytest.raises(ValueError, match='No eligible'):
-        task._resolve_groups(ctx, inputs)
+def test_a_group_named_by_id_and_label_is_fitted_once(project):
+    gid = group_id(project, "75_3")
+    assert unit_labels(_dry(project, reaction_groups=[gid, "75_3", gid])) == ["75_3"]
 
 
-def test_unknown_group_fails(ctx):
-    task = ProbeTimecourseTask()
-    inputs, _ = task.prepare({'probe_timecourse': {'reaction_groups': ['typo']}})
-    with pytest.raises(ValueError, match='not found'):
-        task._resolve_groups(ctx, inputs)
+def test_an_unknown_group_is_an_error_that_lists_the_known_ones(project):
+    with pytest.raises(SelectionError, match="No reaction group 'typo'") as excinfo:
+        _dry(project, reaction_groups=["typo"])
+    assert excinfo.value.hint.startswith("Known groups: 10_1, 15_1")
 
 
-def test_rounds_filter_drops_unrequested_rounds(tmp_path, monkeypatch):
-    """Filtering out a round rebuilds the TimecourseResult (was a NameError)."""
-    from nerd.pipeline.plugins.timecourse import NucleotideSeries, RoundResult, TimecourseResult
-    from nerd.pipeline.tasks import timecourse as tc_module
+def test_only_the_requested_rounds_are_kept(project, monkeypatch):
+    class EveryRound:
+        """Runs all three rounds, whatever it is asked for."""
 
-    class FakeEngine:
         def run(self, request):
-            return TimecourseResult(
-                engine='fake', engine_version='1',
-                rounds=(RoundResult('round1_free', 'completed'),
-                        RoundResult('round2_global', 'completed')),
-            )
+            return BaselinePythonEngine().run(dataclasses.replace(request, rounds=list(tc.DEFAULT_ROUNDS)))
 
-    task = ProbeTimecourseTask()
-    persisted = []
-    monkeypatch.setattr(tc_module, 'load_timecourse_engine', lambda name, **kw: FakeEngine())
-    monkeypatch.setattr(task, '_resolve_groups', lambda ctx, inputs: [1])
-    monkeypatch.setattr(task, '_ensure_outlier_column', lambda conn: None)
-    monkeypatch.setattr(task, '_apply_outlier_flags', lambda *a, **k: {
-        'applied': 0, 'rg_ids': [], 'missing': [], 'rg_counts': {}, 'rg_specs': {},
-    })
-    series = NucleotideSeries(nt_id=1, timepoints=[0, 1], fmod_values=[0, 1])
-    monkeypatch.setattr(task, '_load_rg_dataset', lambda *a, **k: ([series], {}))
-    monkeypatch.setattr(task, '_write_result_artifact', lambda *a, **k: None)
-    monkeypatch.setattr(task, '_persist_result', lambda conn, result, **k: persisted.append(result))
+    monkeypatch.setattr("nerd.steps.timecourse.load_timecourse_engine", lambda name, **options: EveryRound())
 
-    inputs = {'engine': 'fake', 'rounds': ['round1_free'], 'rg_ids': [1]}
-    summary = task.consume_outputs(SimpleNamespace(db=None), inputs, {}, tmp_path, task_id=7)
+    outcome = run(project, "timecourse", config("timecourse", {"reaction_groups": ["75_3"], "rounds": ["round1_free"]}))
 
-    assert [r.round_id for r in persisted[0].rounds] == ['round1_free']
-    assert summary['counts']['rounds_succeeded'] == 1
+    assert outcome.status == "completed", outcome.summary.failures
+    kinds = query(results_file(project), "SELECT DISTINCT f.fit_kind FROM timecourse_fits f JOIN results r "
+                                         "ON r.id = f.result_id WHERE r.subject_id = ?", (group_id(project, "75_3"),))
+    assert [row[0] for row in kinds] == ["round1_free"]

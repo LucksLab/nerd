@@ -8,11 +8,54 @@ from pathlib import Path
 import pytest
 
 from nerd import ids
-from nerd.db import api as db_api
-from nerd.db import dictionary as old_dictionary
 from nerd.store import dictionary, open_store, read_meta, schema
 
+from tests.helpers_read import LEGACY_FIXTURE
+
 PROJECT = str(uuid.uuid4())
+
+#: 0.2's parameter dictionary, frozen when 0.2's code was deleted: param -> units
+#: (or (units, log_base) for logged params). 0.3 keeps it, with probe_tc renamed timecourse.
+PARAM_UNITS_0_2 = {
+    "timecourse": {
+        "kobs": "1/s", "kobs_err": "1/s", "kdeg": "1/s", "kdeg_err": "1/s", "kappa": "dimensionless",
+        "kappa_err": "dimensionless", "fmod0": "dimensionless", "fmod0_err": "dimensionless",
+        "log_kobs": ("ln(1/s)", "e"), "log_kobs_err": ("ln(1/s)", "e"), "log_kdeg": ("ln(1/s)", "e"),
+        "log_kdeg_err": ("ln(1/s)", "e"), "log_kappa": ("ln(dimensionless)", "e"),
+        "log_kappa_err": ("ln(dimensionless)", "e"), "log_fmod0": ("ln(dimensionless)", "e"),
+        "log_fmod0_err": ("ln(dimensionless)", "e"), "diag:r2": "dimensionless",
+    },
+    "tempgrad.arrhenius": {
+        "slope": "K", "slope_err": "K", "intercept": ("ln(1/s)", "e"), "intercept_err": ("ln(1/s)", "e"),
+        "activation_energy_kcal_per_mol": "kcal/mol", "activation_energy_err_kcal_per_mol": "kcal/mol",
+        "activation_energy_sd_kcal_per_mol": "kcal/mol", "activation_energy_q2_5_kcal_per_mol": "kcal/mol",
+        "activation_energy_q97_5_kcal_per_mol": "kcal/mol", "fixed_activation_energy_kcal_per_mol": "kcal/mol",
+        "diag:r2": "dimensionless",
+    },
+    "tempgrad.two_state_melt": {
+        "a": "K", "a_err": "K", "b": ("ln(1/s)", "e"), "b_err": ("ln(1/s)", "e"), "c": "K", "c_err": "K",
+        "d": ("ln(1/s)", "e"), "d_err": ("ln(1/s)", "e"), "f": "kcal/mol", "f_err": "kcal/mol", "g": "°C",
+        "g_err": "°C",
+    },
+    "nmr.lmfit_deg": {
+        "k_value": "1/s", "k_error": "1/s", "tau": "s", "decay_stderr": "s", "amplitude": None,
+        "r2": "dimensionless", "chisq": None, "aic": None, "bic": None, "species": None, "model": None,
+    },
+    "nmr.ode_lsq_ntp_add": {
+        "k_value": "1/(M·s)", "k_error": "1/(M·s)", "k_deg": "1/s", "S_factor": "dimensionless",
+        "r2": "dimensionless", "chisq": None, "success": None, "message": None, "species": None, "model": None,
+    },
+}
+#: Columns 0.2's later migrations added to the released 0.2 database in tests/data
+#: (v0002: nerd_meta and the dictionaries; v0003: is_best; fit provenance: task_id).
+COLUMNS_ADDED_IN_0_2 = {
+    ("nerd_meta", "key"), ("nerd_meta", "value"), ("nerd_meta", "updated_at"),
+    ("meta_dictionary", "table_name"), ("meta_dictionary", "column_name"), ("meta_dictionary", "meaning"),
+    ("meta_dictionary", "units"), ("meta_dictionary", "allowed_values"),
+    ("meta_param_dictionary", "domain"), ("meta_param_dictionary", "param_name"),
+    ("meta_param_dictionary", "meaning"), ("meta_param_dictionary", "units"), ("meta_param_dictionary", "log_base"),
+    ("probe_tc_fit_runs", "is_best"), ("probe_tc_fit_runs", "task_id"),
+}
 
 
 def _create(tmp_path, role, name=None):
@@ -105,8 +148,10 @@ def test_unit_columns_carry_their_units(tmp_path):
 
 
 def test_param_dictionary_is_the_0_2_dictionary_with_timecourse_renamed():
-    renamed = {("timecourse" if d == "probe_tc" else d): p for d, p in old_dictionary.PARAM_DICTIONARY.items()}
-    assert dictionary.PARAM_DICTIONARY == renamed
+    units = {domain: {name: (spec[1], spec[2]) if spec[2] else spec[1] for name, spec in params.items()}
+             for domain, params in dictionary.PARAM_DICTIONARY.items()}
+    assert units == PARAM_UNITS_0_2
+    assert all(spec[0] for params in dictionary.PARAM_DICTIONARY.values() for spec in params.values())
 
 
 def test_param_dictionary_rows_are_written(tmp_path):
@@ -207,15 +252,14 @@ def _mapping_rows():
     return rows
 
 
-def test_design_doc_maps_every_0_2_column(tmp_path):
-    conn = db_api.connect(tmp_path / "old.sqlite")
-    db_api.init_schema(conn)
+def test_design_doc_maps_every_0_2_column():
+    conn = sqlite3.connect("%s?mode=ro" % LEGACY_FIXTURE.resolve().as_uri(), uri=True)
     old = {
         (table, row[1])
         for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
                                      "AND name NOT LIKE 'sqlite_%'").fetchall()
         for row in conn.execute("PRAGMA table_info(%s)" % table)
-    }
+    } | COLUMNS_ADDED_IN_0_2
     conn.close()
     mapped = {(table, column) for table, column, _ in _mapping_rows()}
     assert old - mapped == set(), "0.2 columns missing from the mapping"

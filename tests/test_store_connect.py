@@ -5,9 +5,10 @@ import uuid
 
 import pytest
 
-from nerd.db import api as db_api
 from nerd.store import LegacyDatabaseError, RoleError, StoreError, open_store, read_meta, roles, schema
 from nerd.store import connect as store_connect
+
+from tests.helpers_read import make_legacy_database
 
 PROJECT = str(uuid.uuid4())
 
@@ -53,13 +54,10 @@ def test_empty_file_is_treated_as_missing(tmp_path):
 
 
 def test_refuses_a_0_2_database_without_touching_it(tmp_path):
-    path = tmp_path / "nerd.sqlite"
-    conn = db_api.connect(path)
-    db_api.init_schema(conn)
-    conn.close()
+    path = make_legacy_database(tmp_path / "nerd.sqlite")
     before = path.read_bytes()
     for read_only in (False, True):
-        with pytest.raises(LegacyDatabaseError, match="nerd 0.2 database.*re-import"):
+        with pytest.raises(LegacyDatabaseError, match="nerd 0.2 database, which this nerd does not read or migrate"):
             open_store(path, "inputs", read_only=read_only)
     with pytest.raises(LegacyDatabaseError):
         open_store(path, "results", create=True, owner="ekc", project_uuid=PROJECT)
@@ -76,16 +74,15 @@ def test_refuses_a_0_2_database_that_predates_nerd_meta(tmp_path):
         open_store(path, "inputs")
 
 
-def test_legacy_error_is_one_line_with_the_fix(tmp_path):
-    path = tmp_path / "nerd.sqlite"
-    conn = db_api.connect(path)
-    db_api.init_schema(conn)
-    conn.close()
+@pytest.mark.parametrize("released", [False, True])
+def test_legacy_error_is_one_line_with_the_fix(tmp_path, released):
+    # released: the 0.2 database shipped in tests/data (before nerd_meta); else one with nerd_meta.
+    path = make_legacy_database(tmp_path / "nerd.sqlite", released=released)
     with pytest.raises(LegacyDatabaseError) as info:
         open_store(path, "inputs")
     message = str(info.value)
-    assert "\n" not in message
-    assert "nerd project new" in message
+    assert "\n" not in message and message.startswith(str(path))
+    assert "nerd project new" in info.value.hint and "re-import" in info.value.hint
 
 
 def test_refuses_other_files(tmp_path):

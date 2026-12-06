@@ -18,12 +18,11 @@ from nerd.containers import (
     shapemapper_container_spec,
 )
 from nerd.cli import app
-from nerd.db import api as db_api
 from nerd.pipeline.plugins.mutcount.shapemapper import ShapeMapperPlugin
-from nerd.pipeline.tasks.mut_count import MutCountTask
-from nerd.scheduler import store
 from nerd.scheduler.profiles import ExecutorProfile
-from nerd.scheduler.service import submit_task
+from nerd.tasks import service
+from tests.helpers_tasks import store_records
+from tests.tasks_store_helpers import import_demo, mut_count_config, new_project, query, results_file, write_config
 
 
 DIGEST = "sha256:" + "a" * 64
@@ -108,7 +107,6 @@ def test_plugin_doctor_inherits_requested_executor_from_project_toml(
         "name = 'test'\n"
         "default_executor = 'local'\n"
         "[paths]\n"
-        "database = '.nerd/nerd.sqlite'\n"
         "output = 'outputs'\n"
         "[executors.local]\n"
         "type = 'local'\n"
@@ -146,22 +144,22 @@ def test_plugin_doctor_inherits_requested_executor_from_project_toml(
     assert "executor: quest (ssh_slurm)" in result.output
 
 
+def _placeholder_config(root, **tool):
+    settings = mut_count_config(["70_3"])
+    settings["mut_count"]["tool"] = dict(
+        {"execution": "container", "container": {"image": SHAPEMAPPER_IMAGE_PLACEHOLDER}}, **tool)
+    return write_config(root, "mc.yaml", settings)
+
+
 def test_submit_rejects_placeholder_before_creating_task_or_run_directory(tmp_path):
-    output = tmp_path / "output"
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: pending-image\n  output_dir: %s\n  executor: linux\n"
-        "executors:\n  linux:\n    type: local\n"
-        "mut_count:\n  plugin: shapemapper\n  samples: [sample1]\n"
-        "  tool:\n    container:\n      image: 'ghcr.io/luckslab/nerd-shapemapper:<release-tag>'\n" % output
-    )
-    conn = db_api.connect(output / "nerd.sqlite")
-    db_api.init_schema(conn)
+    root = new_project(tmp_path, executors={"linux": {"type": "local"}})
+    import_demo(root, tmp_path)
+    config = _placeholder_config(root)
     with pytest.raises(ContainerError, match="not configured/ready"):
-        submit_task(conn, "mut_count", config)
-    assert conn.execute("SELECT count(*) FROM core_tasks").fetchone()[0] == 0
-    assert not (output / "pending-image").exists()
-    conn.close()
+        service.submit_task("mut_count", config, project=root, person="ekc", executor="linux")
+    # Nothing was claimed or recorded, and no run directory was made.
+    assert not results_file(root).exists()
+    assert not any(root.rglob("mut_count_*"))
 
 
 def test_local_linux_like_preinstalled_sif_is_ready_and_smoke_tested():
@@ -175,13 +173,14 @@ def test_local_linux_like_preinstalled_sif_is_ready_and_smoke_tested():
     assert not any(" pull " in command for command, _ in fake.calls)
 
 
-def test_profile_level_preinstalled_sif_allows_placeholder_configuration():
-    inputs = {"plugin": "shapemapper", "tool": {}}
-    profile = ExecutorProfile("quest", "ssh_slurm", {
-        "host": "quest", "remote_base_dir": "/scratch/u/nerd",
-        "container_sif": "/projects/software/tool.sif",
-    })
-    MutCountTask().validate_execution_config(inputs, profile)
+def test_profile_level_preinstalled_sif_allows_placeholder_configuration(tmp_path):
+    root = new_project(tmp_path)
+    task = service.load_task("mut_count", _placeholder_config(root), project=root, person="ekc")
+    options = {"host": "quest", "remote_base_dir": "/scratch/u/nerd"}
+    with pytest.raises(ContainerError, match="not configured/ready"):
+        task.validate_execution(ExecutorProfile("quest", "ssh_slurm", options))
+    task.validate_execution(ExecutorProfile("quest", "ssh_slurm", dict(
+        options, container_sif="/projects/software/tool.sif")))
 
 
 def test_quest_local_slurm_uses_preamble_runtime_override_and_scheduler_check():
@@ -307,10 +306,9 @@ def test_shapemapper_remote_command_uses_remote_workdir_and_relative_staged_path
 
 
 def test_container_provenance_is_persisted_on_controller(tmp_path):
-    conn = db_api.connect(tmp_path / "nerd.sqlite")
-    db_api.init_schema(conn)
-    task_id = db_api.begin_task(conn, "mut_count", "sample", 1, "quest", str(tmp_path),
-                                "run", "cache", tool="shapemapper")
+    records = store_records(tmp_path)
+    task_id = records.begin_task(task_name="mut_count", scope_kind="sample", output_dir=tmp_path, label="run",
+                                 backend="quest", tool="shapemapper")
     payload = {
         "oci_reference": "ghcr.io/luckslab/nerd-shapemapper:v2.3",
         "oci_digest": DIGEST, "sif_path": "/cache/tool.sif", "sif_checksum": "b" * 64,
@@ -319,11 +317,12 @@ def test_container_provenance_is_persisted_on_controller(tmp_path):
         "execution_host": "quest", "executor_profile": "quest", "executor_type": "ssh_slurm",
         "recorded_at": "2026-08-18T00:00:00+00:00",
     }
-    store.record_container_provenance(conn, task_id, payload)
-    row = conn.execute("SELECT * FROM core_container_provenance WHERE task_id=?", (task_id,)).fetchone()
+    records.record_container_provenance(task_id, payload)
+    records.close()
+    row, = query(records.path, "SELECT * FROM core_container_provenance WHERE task_id = ?", (task_id,))
     assert row["runtime_version"] == "apptainer 1.3.6"
+    assert row["executor_type"] == "ssh_slurm"
     assert json.loads(row["provenance_json"])["oci_digest"] == DIGEST
-    conn.close()
 
 
 def _native_config(tmp_path, tool_yaml):

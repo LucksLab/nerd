@@ -1,14 +1,16 @@
-"""Focused tests for canonical probe-timecourse round behavior."""
+"""Timecourse rounds: the baseline engine's free round, and a profiled round run through the task."""
 
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
 
-from nerd.pipeline.plugins.timecourse.baseline import BaselinePythonEngine, ROUND_FREE, _fmod_model
 from nerd.pipeline.plugins.timecourse.base import NucleotideSeries, TimecourseRequest
-from nerd.pipeline.tasks.timecourse import ProbeTimecourseTask
+from nerd.pipeline.plugins.timecourse.baseline import ROUND_FREE, BaselinePythonEngine, _fmod_model
+from tests.helpers_workflows import config, demo_project, query, run
+from tests.tasks_store_helpers import results_file
 
 
 def test_round1_free_fits_each_nucleotide_independently():
@@ -46,19 +48,17 @@ def test_round1_free_fits_each_nucleotide_independently():
         assert math.isclose(fit.params["log_kobs"], fit.params["log_kappa"] + fit.params["log_kdeg"])
 
 
-def test_task_prepare_accepts_profiled_round():
-    task = ProbeTimecourseTask()
-    cfg = {
-        "probe_timecourse": {
-            "engine": "python_baseline",
-            "rounds": ["round1_free", "round2_global_profiled", "round3_constrained"],
-            "reaction_groups": [26],
-            "valtype": "modrate",
-        }
-    }
-    inputs, _ = task.prepare(cfg)
-    assert inputs["rounds"] == [
-        "round1_free",
-        "round2_global_profiled",
-        "round3_constrained",
-    ]
+def test_the_task_runs_the_profiled_global_round_when_asked(tmp_path, monkeypatch):
+    rounds = ["round1_free", "round2_global_profiled", "round3_constrained"]
+    root = demo_project(tmp_path, monkeypatch, counted=["70_3"])
+    cfg = config("timecourse", {"reaction_groups": ["70_3"], "rounds": rounds})
+
+    (unit,) = run(root, "timecourse", cfg, dry_run=True).plan["units"]
+    assert unit["label"] == "70_3"
+    outcome = run(root, "timecourse", cfg)
+
+    assert outcome.status == "completed", outcome.summary.failures
+    stored = query(results_file(root), "SELECT r.settings_json, f.fit_kind FROM results r JOIN timecourse_fits f "
+                                       "ON f.result_id = r.id WHERE r.step = 'timecourse' AND f.site IS NULL")
+    assert sorted(row["fit_kind"] for row in stored) == sorted(rounds)
+    assert json.loads(stored[0]["settings_json"])["rounds"] == rounds

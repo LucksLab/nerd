@@ -1,4 +1,4 @@
-"""Phase 4 project initialization, discovery, and config UX."""
+"""Project initialization, discovery, and config UX."""
 
 from __future__ import annotations
 
@@ -8,14 +8,29 @@ from pathlib import Path
 import pytest
 import yaml
 
-from nerd.cli import RunStep, app
+from nerd import specs
+from nerd.cli import app
 from nerd.configuration import resolve_config
-from nerd.db import api as db_api
 from nerd.project import (
     ContextResolutionError, ProjectConfigError, ProjectContext, load_project,
     validate_project_name,
 )
+from nerd.store.connect import open_store, read_meta
 from nerd.utils.hashing import config_hash
+
+META = (
+    "run:\n  label: analysis-01\ncreate:\n"
+    "  constructs:\n    - {family: f, name: WT, version: 1, sequence: ACGU, disp_name: wt}\n"
+    "  buffers:\n    - {name: bis, pH: 6.5, composition: x, disp_name: buf}\n"
+)
+
+
+def _inputs(root: Path, sql: str):
+    conn = open_store(root / ".nerd" / "inputs.sqlite", "inputs", read_only=True)
+    try:
+        return [tuple(row) for row in conn.execute(sql)]
+    finally:
+        conn.close()
 
 
 @pytest.mark.parametrize("name", ["test", "00.5.01.EKC_test", "project with spaces",
@@ -40,7 +55,13 @@ def test_init_infers_matching_basename_and_refuses_overwrite(cli_runner, tmp_pat
     assert first.exit_code == 0, first.output
     payload = json.loads(first.output)
     assert payload["project_id"] == "EKC.07.00.000"
-    assert Path(payload["database"]).is_file()
+    # nerd init makes the owner's (empty) inputs store; a results file waits for a first task.
+    inputs = Path(payload["inputs_store"])
+    assert inputs == (root / ".nerd" / "inputs.sqlite").resolve() and inputs.is_file()
+    meta = read_meta(open_store(inputs, "inputs", read_only=True))
+    assert meta["owner"] == "ppl_%s" % payload["owner"]
+    assert meta["project_uuid"] == payload["project_uuid"] == load_project(root).project_uuid
+    assert not (root / ".nerd" / "results").exists()
     assert Path(payload["output_directory"]).is_dir()
     before = (root / ".nerd" / "project.toml").read_text()
 
@@ -48,6 +69,14 @@ def test_init_infers_matching_basename_and_refuses_overwrite(cli_runner, tmp_pat
     assert second.exit_code == 1
     assert "refusing to overwrite" in second.output.lower()
     assert (root / ".nerd" / "project.toml").read_text() == before
+
+
+def test_project_new_is_init(cli_runner, tmp_path):
+    root = tmp_path / "EKC.07.00.001"
+    result = cli_runner.invoke(app, ["project", "new", str(root)])
+    assert result.exit_code == 0, result.output
+    assert "inputs_store: %s" % (root / ".nerd" / "inputs.sqlite").resolve() in result.output
+    assert load_project(root).name == "EKC.07.00.001"
 
 
 def test_init_infers_any_basename_and_existing_is_explicit(cli_runner, tmp_path):
@@ -80,15 +109,21 @@ def test_init_rejects_explicit_empty_name(cli_runner, tmp_path):
 def test_project_paths_are_root_relative_and_direct_toml_is_supported(cli_runner, tmp_path):
     root = tmp_path / "project"
     result = cli_runner.invoke(app, [
-        "init", str(root), "--name", "EKC.07.00.000",
-        "--database", "state/controller.sqlite", "--output-dir", "results",
+        "init", str(root), "--name", "EKC.07.00.000", "--output-dir", "results",
     ])
     assert result.exit_code == 0, result.output
     project_file = root / ".nerd" / "project.toml"
     cfg = load_project(project_file)
-    assert cfg.database == (root / "state" / "controller.sqlite").resolve()
     assert cfg.output_dir == (root / "results").resolve()
-    assert ProjectContext(project=project_file).resolve_database() == cfg.database
+    assert cfg.inputs_store == (root / ".nerd" / "inputs.sqlite").resolve()
+    assert cfg.results_dir == (root / ".nerd" / "results").resolve()
+    assert ProjectContext(project=project_file).resolve_project().root == root.resolve()
+
+
+def test_init_no_longer_takes_a_database_path(cli_runner, tmp_path):
+    result = cli_runner.invoke(app, ["init", str(tmp_path / "p"), "--database", "state/x.sqlite"])
+    assert result.exit_code == 2
+    assert not (tmp_path / "p").exists()
 
 
 def test_nested_discovery_beats_environment_and_explicit_beats_discovery(cli_runner, tmp_path, monkeypatch):
@@ -103,8 +138,10 @@ def test_nested_discovery_beats_environment_and_explicit_beats_discovery(cli_run
     nested.mkdir(parents=True)
     monkeypatch.chdir(nested)
     monkeypatch.setenv("NERD_PROJECT", str(environment))
-    assert ProjectContext().resolve_database() == (discovered / ".nerd" / "nerd.sqlite").resolve()
-    assert ProjectContext(project=explicit).resolve_database() == (explicit / ".nerd" / "nerd.sqlite").resolve()
+    assert ProjectContext().resolve_project().root == discovered.resolve()
+    assert ProjectContext(project=explicit).resolve_project().root == explicit.resolve()
+    monkeypatch.chdir(tmp_path)
+    assert ProjectContext().resolve_project().root == environment.resolve()
 
 
 def test_malformed_nearest_project_is_actionable(tmp_path, monkeypatch):
@@ -115,7 +152,7 @@ def test_malformed_nearest_project_is_actionable(tmp_path, monkeypatch):
     (root / ".nerd" / "project.toml").write_text("[project\nname = 'EKC.07.00.000'")
     monkeypatch.chdir(nested)
     with pytest.raises(ContextResolutionError, match="Malformed TOML"):
-        ProjectContext().resolve_database()
+        ProjectContext().resolve_project()
 
 
 def test_yaml_paths_are_config_relative_while_project_paths_are_root_relative(cli_runner, tmp_path, monkeypatch):
@@ -134,7 +171,7 @@ def test_yaml_paths_are_config_relative_while_project_paths_are_root_relative(cl
     cfg, project = resolve_config(source)
     assert cfg["create"]["samples"] == str(samples.resolve())
     assert cfg["run"]["output_dir"] == str((root / "outputs").resolve())
-    assert project.database == (root / ".nerd" / "nerd.sqlite").resolve()
+    assert project.inputs_store == (root / ".nerd" / "inputs.sqlite").resolve()
 
 
 def test_validate_and_show_are_read_only_and_redact_secrets(cli_runner, tmp_path, monkeypatch):
@@ -144,7 +181,7 @@ def test_validate_and_show_are_read_only_and_redact_secrets(cli_runner, tmp_path
     config.write_text(
         "run:\n  label: fit-01\n"
         "executors:\n  local:\n    type: local\n    token: never-print-this\n"
-        "tempgrad_fit:\n  mode: arrhenius\n  engine: arrhenius_python\n  data_source: nmr\n"
+        "tempgrad:\n  mode: arrhenius\n  engine: arrhenius_python\n  data_source: nmr\n"
     )
     monkeypatch.chdir(root)
     validated = cli_runner.invoke(app, ["config", "validate", str(config)])
@@ -165,28 +202,46 @@ def test_unknown_keys_suggest_correction_and_bad_executor_fails(cli_runner, tmp_
     bad = tmp_path / "bad.yaml"
     bad.write_text(
         "run:\n  label: x\n  executor: missing\n"
-        "drop:\n  samples: [EKC.07.00.000_sample_001]\n"
+        "timecourse:\n  reaction_groups: ['70_3']\n"
     )
     result = cli_runner.invoke(app, ["config", "validate", str(bad)])
     assert result.exit_code == 1
     assert "not defined" in result.output
 
 
-@pytest.mark.parametrize("workflow", list(RunStep))
+@pytest.mark.parametrize("old, new", [("probe_timecourse", "timecourse"), ("tempgrad_fit", "tempgrad")])
+def test_a_0_2_block_name_is_an_error_naming_its_replacement(cli_runner, tmp_path, old, new):
+    config = tmp_path / "old.yaml"
+    config.write_text("run:\n  label: x\n%s:\n  mode: arrhenius\n" % old)
+    result = cli_runner.invoke(app, ["config", "validate", str(config)])
+    assert result.exit_code == 1, result.output
+    assert old in result.output and new in result.output
+    assert "Traceback" not in result.output
+
+
+def test_a_drop_block_is_an_error_naming_exclude(cli_runner, tmp_path):
+    config = tmp_path / "drop.yaml"
+    config.write_text("run:\n  label: x\ndrop:\n  samples: [s1]\n")
+    result = cli_runner.invoke(app, ["config", "validate", str(config)])
+    assert result.exit_code == 1, result.output
+    assert "drop" in result.output and "exclude" in result.output
+
+
+@pytest.mark.parametrize("workflow", list(specs.WORKFLOW_SPECS))
 def test_config_templates_parse_and_validate(cli_runner, tmp_path, workflow):
-    output = tmp_path / (workflow.value + ".yaml")
+    output = tmp_path / (workflow + ".yaml")
     generated = cli_runner.invoke(app, [
-        "config", "init", workflow.value, "--output", str(output)
+        "config", "init", workflow, "--output", str(output)
     ])
     assert generated.exit_code == 0, generated.output
     assert isinstance(yaml.safe_load(output.read_text()), dict)
     validated = cli_runner.invoke(app, [
-        "config", "validate", str(output), "--workflow", workflow.value
+        "config", "validate", str(output), "--workflow", workflow
     ])
     assert validated.exit_code == 0, validated.output
 
 
-def test_nested_task_list_uses_initialized_database_without_creating_another(cli_runner, tmp_path, monkeypatch):
+def test_nested_task_list_uses_the_project_without_creating_a_store(cli_runner, tmp_path, monkeypatch):
     root = tmp_path / "project"
     initialized = cli_runner.invoke(app, ["init", str(root), "--name", "EKC.07.00.000"])
     assert initialized.exit_code == 0, initialized.output
@@ -196,46 +251,31 @@ def test_nested_task_list_uses_initialized_database_without_creating_another(cli
     listed = cli_runner.invoke(app, ["task", "list"])
     assert listed.exit_code == 0, listed.output
     assert "No tasks found" in listed.output
-    assert not (nested / "nerd.sqlite").exists()
+    assert not (root / ".nerd" / "results").exists()  # reading makes no results file
+    assert [p.name for p in nested.iterdir()] == []
 
 
-def test_sync_and_detached_runs_share_discovered_project_database(cli_runner, tmp_path, monkeypatch):
-    from nerd.pipeline.tasks import TASK_REGISTRY
-    from nerd.scheduler import service
-
+def test_sync_and_detached_runs_share_the_discovered_project(cli_runner, tmp_path, monkeypatch):
     root = tmp_path / "project"
     initialized = cli_runner.invoke(app, ["init", str(root), "--name", "EKC.07.00.000"])
     assert initialized.exit_code == 0, initialized.output
     config = root / "run.yaml"
-    config.write_text("run:\n  label: analysis-01\ncreate:\n  buffers: [{name: b}]\n")
+    config.write_text(META)
     nested = root / "nested"
     nested.mkdir()
     monkeypatch.chdir(nested)
-    observed = []
 
-    class RecordingTask:
-        def exec(self, conn, cfg, verbose=False):
-            observed.append(Path(conn.execute("PRAGMA database_list").fetchone()[2]).resolve())
-
-    def fake_submit(conn, step, config_path, profile, resolved_config=None):
-        observed.append(Path(conn.execute("PRAGMA database_list").fetchone()[2]).resolve())
-        return {
-            "task_id": 1, "task_name": step, "task_state": "submitted", "try_index": 1,
-            "scheduler_attempt_id": 1, "scheduler_state": "queued",
-            "executor_profile": "local", "executor_type": "local", "scheduler_id": "1",
-            "exit_code": None, "error": None,
-        }
-
-    monkeypatch.setitem(TASK_REGISTRY, "create", RecordingTask)
     synchronous = cli_runner.invoke(app, ["run", "create", str(config)])
     assert synchronous.exit_code == 0, synchronous.output
-    monkeypatch.setattr(service, "submit_task", fake_submit)
-    detached = cli_runner.invoke(app, ["run", "create", str(config), "--detach"])
+    detached = cli_runner.invoke(app, ["run", "create", str(config), "--detach", "--json"])
     assert detached.exit_code == 0, detached.output
-    assert observed == [
-        (root / ".nerd" / "nerd.sqlite").resolve(),
-        (root / ".nerd" / "nerd.sqlite").resolve(),
-    ]
+    assert json.loads(detached.stdout)["task_id"].startswith("tsk_")
+
+    # Both tasks are recorded in the project's inputs store, and nothing is written in cwd.
+    rows = _inputs(root, "SELECT task_name, label FROM core_tasks")
+    assert rows == [("create", "analysis-01"), ("create", "analysis-01")]
+    assert _inputs(root, "SELECT COUNT(*) FROM constructs") == [(1,)]
+    assert [p.name for p in nested.iterdir()] == []
 
 
 def test_project_executor_rejects_credentials_and_unknown_reference(tmp_path):
@@ -243,14 +283,14 @@ def test_project_executor_rejects_credentials_and_unknown_reference(tmp_path):
     marker.parent.mkdir()
     marker.write_text(
         "[project]\nname = 'EKC.07.00.000'\ndefault_executor = 'quest'\n"
-        "[paths]\ndatabase = '.nerd/nerd.sqlite'\noutput = 'outputs'\n"
+        "[paths]\noutput = 'outputs'\n"
         "[executors.quest]\ntype = 'ssh_slurm'\nhost = 'quest'\npassword = 'nope'\n"
     )
     with pytest.raises(ProjectConfigError, match="must not contain credentials"):
         load_project(marker)
     marker.write_text(
         "[project]\nname = 'EKC.07.00.000'\ndefault_executor = 'missing'\n"
-        "[paths]\ndatabase = '.nerd/nerd.sqlite'\noutput = 'outputs'\n"
+        "[paths]\noutput = 'outputs'\n"
     )
     with pytest.raises(ProjectConfigError, match="not defined"):
         load_project(marker)
@@ -265,7 +305,7 @@ def test_project_identity_and_location_do_not_change_scientific_config_hash(cli_
     source = tmp_path / "fit.yaml"
     source.write_text(
         "run:\n  label: fit-01\n"
-        "tempgrad_fit:\n  mode: arrhenius\n  data_source: nmr\n"
+        "tempgrad:\n  mode: arrhenius\n  data_source: nmr\n"
     )
     first, _ = resolve_config(source, context=ProjectContext(project=roots[0]))
     second, _ = resolve_config(source, context=ProjectContext(project=roots[1]))
@@ -280,7 +320,7 @@ def test_analysis_yaml_cannot_redefine_project_identity(cli_runner, tmp_path):
     source = root / "bad.yaml"
     source.write_text(
         "project_name: ABC.01.02.003\nrun:\n  label: fit-01\n"
-        "tempgrad_fit:\n  mode: arrhenius\n"
+        "tempgrad:\n  mode: arrhenius\n"
     )
     result = cli_runner.invoke(app, ["config", "validate", str(source), "--project", str(root)])
     assert result.exit_code == 1

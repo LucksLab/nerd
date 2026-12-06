@@ -1,26 +1,28 @@
-import sqlite3
+"""Executors and the generic task lifecycle (nerd.scheduler) over a results file's task records.
+
+The lifecycle tests drive :mod:`nerd.scheduler.lifecycle` directly with
+plain shell jobs and :class:`tests.helpers_tasks.FileJobHandler`; the step
+side of collection (recording results, claims) is covered by
+tests/test_tasks_store_detached.py.
+"""
+
+import json
 import time
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from nerd.db import api as db_api
-from nerd.pipeline.tasks import TASK_REGISTRY
-from nerd.pipeline.tasks.base import Task, TaskContext, TaskScope, WorkUnit
-from nerd.scheduler import store
+from nerd.scheduler import lifecycle
 from nerd.scheduler.executors import LocalProcessExecutor, SlurmExecutor, SSHSlurmExecutor
-from nerd.scheduler.models import AttemptState, JobSpec
+from nerd.scheduler.models import AttemptState, JobHandle, JobSpec, JobStatus, TaskState
 from nerd.scheduler.profiles import ExecutorProfile, load_executor_profile
-from nerd.scheduler.service import (
-    cancel_task, collect_task, reconcile, retry_task, submit_task, watch_task,
-)
+from nerd.tasks import service
+from nerd.tasks.mut_count import clear_retry_outputs
+from tests.helpers_tasks import FileJobHandler, begin, local_config, store_records
+from tests.tasks_store_helpers import import_demo, mut_count_config, new_project, query, write_config
 
-
-def _db(path: Path) -> sqlite3.Connection:
-    conn = db_api.connect(path)
-    db_api.init_schema(conn)
-    return conn
+LAPTOP = ExecutorProfile("laptop", "local")
 
 
 def test_named_profiles_and_ssh_credentials_are_explicit():
@@ -42,29 +44,24 @@ def test_named_profiles_and_ssh_credentials_are_explicit():
         load_executor_profile(cfg, "quest")
 
 
-def test_scheduler_schema_records_attempt_and_transition_history(tmp_path):
-    conn = _db(tmp_path / "nerd.sqlite")
-    task_id = db_api.begin_task(
-        conn, "example", "global", None, "local", str(tmp_path), "label", "key"
-    )
-    spec = JobSpec("true", tmp_path / "work")
-    row = store.create_attempt(
-        conn, task_id, "local", "local", spec, tmp_path / "config.yaml"
-    )
-    store.transition_attempt(conn, row["scheduler_attempt_id"], AttemptState.SUBMITTING)
-    updated = store.get_attempt(conn, row["scheduler_attempt_id"])
+def test_store_records_keep_attempt_and_transition_history(tmp_path):
+    records = store_records(tmp_path)
+    task_id = begin(records, tmp_path)
+    assert task_id.startswith("tsk_")
+    row = records.create_attempt(task_id, "local", "local", JobSpec("true", tmp_path / "work"),
+                                 tmp_path / "config.yaml")
+    assert row["scheduler_attempt_id"] == "%s/1" % task_id
+    records.transition_attempt(row["scheduler_attempt_id"], AttemptState.SUBMITTING)
+    updated = records.get_attempt(row["scheduler_attempt_id"])
     assert updated["try_index"] == 1
     assert updated["scheduler_state"] == "submitting"
-    history = conn.execute(
-        "SELECT to_state FROM core_state_transitions WHERE entity_kind='attempt' ORDER BY id"
-    ).fetchall()
-    assert [item[0] for item in history] == ["pending", "submitting"]
-    conn.close()
+    history = [t["to_state"] for t in records.transitions(task_id) if t["entity_kind"] == "attempt"]
+    assert history == ["pending", "submitting"]
+    records.close()
 
 
 def test_local_process_submit_is_detached_and_reconciles_result(tmp_path):
-    profile = ExecutorProfile("local", "local")
-    executor = LocalProcessExecutor(profile)
+    executor = LocalProcessExecutor(LAPTOP)
     spec = JobSpec("sleep 0.2; echo finished", tmp_path)
     started = time.monotonic()
     handle = executor.submit(spec)
@@ -135,338 +132,248 @@ def test_ssh_slurm_submits_through_openssh_without_wait(tmp_path, monkeypatch):
     assert rsync[2].endswith(" -T")
 
 
-class _AsyncFileTask(Task):
-    name = "_scheduler_test"
-    scope_kind = "global"
+# ---------------------------------------------------------------------------
+# The lifecycle, on local jobs
+# ---------------------------------------------------------------------------
 
-    def prepare(self, cfg):
-        return {}, {}
-
-    def resolve_scope(self, ctx, inputs):
-        return TaskScope("global")
-
-    def command(self, ctx, inputs, params):
-        return "printf 'scientific output\\n' > result.txt"
-
-    def consume_outputs(self, ctx, inputs, params, run_dir, task_id=None):
-        value = (run_dir / "result.txt").read_text().strip()
-        if value != "scientific output":
-            raise ValueError("invalid output")
-        (run_dir / "validated.txt").write_text(value)
+def _submit(records, tmp_path, command, *, workdir="work", handler=None, task_id=None):
+    task_id = task_id or begin(records, tmp_path)
+    spec = JobSpec(command, tmp_path / workdir)
+    lifecycle.submit_attempt(records, task_id, spec, LAPTOP, local_config(tmp_path), handler=handler)
+    return task_id
 
 
-class _SlowTask(_AsyncFileTask):
-    name = "_scheduler_slow_test"
-
-    def command(self, ctx, inputs, params):
-        return "sleep 30"
-
-
-class _MissingOutputTask(_AsyncFileTask):
-    name = "_scheduler_missing_output_test"
-
-    def command(self, ctx, inputs, params):
-        return "true"
-
-
-class _FanoutTask(_AsyncFileTask):
-    name = "_scheduler_fanout_test"
-
-    def plan_work_units(self, ctx, cfg, inputs, params):
-        units = []
-        for index in range(2):
-            unit_cfg = dict(cfg)
-            unit_cfg[self.name] = {"unit": index}
-            units.append(WorkUnit(
-                key="unit-%s" % index, label="unit %s" % index,
-                config=unit_cfg, scope_kind="unit", scope_id=index,
-            ))
-        return units
-
-    def prepare(self, cfg):
-        return dict(cfg.get(self.name) or {}), {}
-
-
-def test_scientific_task_is_only_completed_after_collection(tmp_path, monkeypatch):
-    monkeypatch.setitem(TASK_REGISTRY, _AsyncFileTask.name, _AsyncFileTask)
-    output = tmp_path / "output"
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: async\n  output_dir: output\n  executor: laptop\n"
-        "executors:\n  laptop:\n    type: local\n"
-    )
-    invocation_dir = tmp_path / "invocation"
-    invocation_dir.mkdir()
-    monkeypatch.chdir(invocation_dir)
-    conn = _db(output / "nerd.sqlite")
-    submitted = submit_task(conn, _AsyncFileTask.name, config)
-    snapshot = Path(submitted["config_path"])
-    assert str(output.resolve()) in snapshot.read_text()
-    collection_dir = tmp_path / "collection"
-    collection_dir.mkdir()
-    monkeypatch.chdir(collection_dir)
-    task_id = submitted["task_id"]
-    assert submitted["task_state"] == "submitted"
-    deadline = time.monotonic() + 5
-    row = reconcile(conn, task_id)
+def _until_scheduler_done(records, task_id, handler=None):
+    deadline = time.monotonic() + 10
+    row = lifecycle.reconcile(records, task_id, handler=handler)
     while row["scheduler_state"] not in {"scheduler_completed", "scheduler_failed"}:
         assert time.monotonic() < deadline
         time.sleep(0.05)
-        row = reconcile(conn, task_id)
+        row = lifecycle.reconcile(records, task_id, handler=handler)
+    return row
+
+
+def test_a_job_is_only_completed_after_collection(tmp_path):
+    records = store_records(tmp_path)
+    handler = FileJobHandler()
+    task_id = _submit(records, tmp_path, "printf 'scientific output\\n' > result.txt", handler=handler)
+    assert records.task_record(task_id)["state"] == "submitted"
+
+    row = _until_scheduler_done(records, task_id, handler)
     assert row["task_state"] == "awaiting_collection"
-    collected = collect_task(conn, task_id)
+    collected = lifecycle.collect(records, task_id, handler)
     assert collected["scheduler_state"] == "completed"
     assert collected["task_state"] == "completed"
-    assert (store.job_spec(collected).workdir / "validated.txt").is_file()
-    conn.close()
+    assert (records.job_spec(collected).workdir / "validated.txt").is_file()
+    records.close()
 
 
-def test_scheduler_success_with_missing_scientific_output_fails_validation(tmp_path, monkeypatch):
-    monkeypatch.setitem(TASK_REGISTRY, _MissingOutputTask.name, _MissingOutputTask)
-    output = tmp_path / "output"
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: missing\n  output_dir: %s\n  executor: laptop\n"
-        "executors:\n  laptop:\n    type: local\n" % output
-    )
-    conn = _db(output / "nerd.sqlite")
-    submitted = submit_task(conn, _MissingOutputTask.name, config)
-    deadline = time.monotonic() + 5
-    row = reconcile(conn, submitted["task_id"])
-    while row["scheduler_state"] != "scheduler_completed":
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
-        row = reconcile(conn, submitted["task_id"])
+def test_scheduler_success_with_missing_output_fails_validation(tmp_path):
+    records = store_records(tmp_path)
+    handler = FileJobHandler()
+    task_id = _submit(records, tmp_path, "true", handler=handler)
+    _until_scheduler_done(records, task_id, handler)
     with pytest.raises(FileNotFoundError):
-        collect_task(conn, submitted["task_id"])
-    failed = store.latest_attempt_for_task(conn, submitted["task_id"])
+        lifecycle.collect(records, task_id, handler)
+    failed = records.latest_attempt_for_task(task_id)
     assert failed["scheduler_state"] == "validation_failed"
     assert failed["task_state"] == "failed"
-    conn.close()
+    assert failed["task_message"].startswith("Output validation failed:")
+    # The handler is told, so the task's claims are released at once.
+    assert [item[0] for item in handler.abandoned] == [task_id]
+    records.close()
 
 
-def test_cancel_and_retry_are_attempt_aware(tmp_path, monkeypatch):
-    monkeypatch.setitem(TASK_REGISTRY, _SlowTask.name, _SlowTask)
-    output = tmp_path / "output"
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: retry\n  output_dir: %s\n  executor: laptop\n"
-        "executors:\n  laptop:\n    type: local\n" % output
-    )
-    conn = _db(output / "nerd.sqlite")
-    first = submit_task(conn, _SlowTask.name, config)
-    cancelled = cancel_task(conn, first["task_id"])
+def test_cancel_and_retry_are_attempt_aware(tmp_path):
+    records = store_records(tmp_path)
+    handler = FileJobHandler()
+    task_id = _submit(records, tmp_path, "sleep 30", handler=handler)
+    cancelled = lifecycle.cancel(records, task_id, handler=handler)
     assert cancelled["scheduler_state"] == "cancelled"
     assert cancelled["task_state"] == "cancelled"
-    second = retry_task(conn, first["task_id"])
+    second = lifecycle.retry(records, task_id, handler=handler)
     assert second["try_index"] == 2
     assert second["task_state"] == "submitted"
-    cancel_task(conn, first["task_id"])
-    conn.close()
+    assert handler.retried == [task_id]
+    lifecycle.cancel(records, task_id, handler=handler)
+    with pytest.raises(ValueError, match="already in terminal attempt state"):
+        lifecycle.cancel(records, task_id, handler=handler)
+    records.close()
 
 
-def test_mut_count_retry_clears_only_generated_work_unit_outputs(tmp_path, monkeypatch):
-    from nerd.scheduler import service
-    from nerd.scheduler.models import JobHandle, JobStatus, TaskState
+def test_a_local_job_gone_without_a_result_file_fails(tmp_path, monkeypatch):
+    records = store_records(tmp_path)
+    task_id = begin(records, tmp_path)
+    row = records.create_attempt(task_id, "laptop", "local", JobSpec("true", tmp_path / "work"),
+                                 local_config(tmp_path))
+    records.transition_attempt(row["scheduler_attempt_id"], AttemptState.QUEUED, handle=JobHandle("999999"))
+    monkeypatch.setattr(lifecycle, "executor_for", lambda profile: Mock(
+        status=lambda handle, spec: JobStatus(AttemptState.UNKNOWN, message="process gone")))
+    after = lifecycle.reconcile(records, task_id)
+    assert after["task_state"] == "failed"
+    assert records.task_record(task_id)["message"] == "process gone"
+    records.close()
 
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: retry-mut-count\n  executor: quest\n"
-        "executors:\n  quest:\n    type: ssh_slurm\n"
-        "    host: quest\n    remote_base_dir: /scratch/nerd-runs\n"
-    )
-    conn = _db(tmp_path / "nerd.sqlite")
-    task_id = db_api.begin_task(
-        conn, "mut_count", "reaction_group", 9, "quest", str(tmp_path),
-        "retry-mut-count", "key",
-    )
+
+def test_mut_count_retry_clears_only_generated_outputs(tmp_path):
     workdir = tmp_path / "rg-9"
     (workdir / "artifacts" / "sample").mkdir(parents=True)
     (workdir / "artifacts" / "sample" / "partial.txt").write_text("partial")
     (workdir / "shapemapper_temp").mkdir()
     (workdir / "shapemapper_temp" / "collision.txt").write_text("stale")
     (workdir / "keep.txt").write_text("keep")
-    spec = JobSpec(
-        "shapemapper --name sample", workdir,
-        remote_workdir="/scratch/nerd-runs/batch/rg-9",
-    )
-    attempt = store.create_attempt(conn, task_id, "quest", "ssh_slurm", spec, config)
-    store.transition_attempt(
-        conn, attempt["scheduler_attempt_id"], AttemptState.SCHEDULER_FAILED,
-        status=JobStatus(AttemptState.SCHEDULER_FAILED, exit_code=1),
-    )
-    store.transition_task(conn, task_id, TaskState.FAILED)
+    spec = JobSpec("shapemapper --name sample", workdir, remote_workdir="/scratch/nerd-runs/batch/rg-9")
 
-    submitted_specs = []
+    cleared = clear_retry_outputs(spec)
 
-    class CapturingExecutor:
-        def submit(self, received_spec):
-            submitted_specs.append(received_spec)
-            return JobHandle("456")
-
-    monkeypatch.setattr(service, "executor_for", lambda profile: CapturingExecutor())
-    retried = retry_task(conn, task_id)
-
-    assert retried["try_index"] == 2
     assert not (workdir / "artifacts").exists()
     assert not (workdir / "shapemapper_temp").exists()
     assert (workdir / "keep.txt").read_text() == "keep"
-    assert submitted_specs[0].command.startswith(
-        "rm -rf -- artifacts shapemapper_temp\n"
-    )
-    assert submitted_specs[0].command.endswith("shapemapper --name sample")
-    conn.close()
+    assert cleared.command.startswith("rm -rf -- artifacts shapemapper_temp\n")
+    assert cleared.command.endswith("shapemapper --name sample")
+    # A second retry does not stack the cleanup.
+    assert clear_retry_outputs(cleared).command.count("rm -rf") == 1
 
 
-def test_wait_for_task_can_collect_when_scheduler_finishes(monkeypatch):
-    from nerd.scheduler import service
-
-    states = iter([
-        {"task_state": "running"},
-        {"task_state": "awaiting_collection"},
-    ])
+def test_wait_collects_when_the_scheduler_finishes(monkeypatch):
+    states = iter([{"task_state": "running"}, {"task_state": "awaiting_collection"}])
     sleeps = []
     collected = {"task_state": "completed", "scheduler_state": "completed"}
+    records = Mock(is_parent_task=lambda task_id: False)
 
-    monkeypatch.setattr(service, "reconcile", lambda conn, task_id: next(states))
-    monkeypatch.setattr(service, "collect_task", lambda conn, task_id: collected)
-    monkeypatch.setattr(service.time, "sleep", lambda interval: sleeps.append(interval))
+    monkeypatch.setattr(lifecycle, "reconcile", lambda records, task_id, handler=None: next(states))
+    monkeypatch.setattr(lifecycle, "collect", lambda records, task_id, handler: collected)
 
-    assert service.wait_for_task(object(), 17, collect=True, poll_interval=0.25) is collected
+    row = lifecycle.wait(records, "tsk_x", handler=object(), collect_outputs=True, poll_interval=0.25,
+                         sleep=sleeps.append)
+    assert row is collected
     assert sleeps == [0.25]
+    with pytest.raises(ValueError, match="greater than zero"):
+        lifecycle.wait(records, "tsk_x", poll_interval=0)
 
 
-def test_fanout_parent_watches_and_collects_independent_units(tmp_path, monkeypatch):
-    monkeypatch.setitem(TASK_REGISTRY, _FanoutTask.name, _FanoutTask)
-    output = tmp_path / "output"
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: fanout\n  output_dir: %s\n  executor: laptop\n"
-        "executors:\n  laptop:\n    type: local\n%s:\n  enabled: true\n"
-        % (output, _FanoutTask.name)
-    )
-    conn = _db(output / "nerd.sqlite")
-    submitted = submit_task(conn, _FanoutTask.name, config)
-    assert submitted["is_parent"] is True
-    assert submitted["total_units"] == 2
-    assert len(store.child_task_ids(conn, submitted["task_id"])) == 2
+def test_a_batch_is_watched_and_its_units_collected_independently(tmp_path):
+    records = store_records(tmp_path)
+    handler = FileJobHandler()
+    parent = begin(records, tmp_path, label="fanout")
+    for index in range(2):
+        child = records.begin_task(task_name="example", scope_kind="unit", output_dir=tmp_path, label="fanout",
+                                   parent_task_id=parent, unit_key="unit-%d" % index, unit_label="unit %d" % index,
+                                   unit_index=index)
+        _submit(records, tmp_path, "printf 'scientific output\\n' > result.txt", workdir="unit-%d" % index,
+                handler=handler, task_id=child)
+    records.transition_task(parent, TaskState.SUBMITTED)
+    assert len(records.child_task_ids(parent)) == 2
+    assert records.task_overview(parent)["total_units"] == 2
 
-    finished = watch_task(
-        conn, submitted["task_id"], collect=True, poll_interval=0.02
-    )
+    seen = []
+    finished = lifecycle.watch(records, parent, handler=handler, collect_outputs=True, poll_interval=0.02,
+                               on_update=seen.append)
     assert finished["task_state"] == "completed"
     assert finished["counts"] == {"completed": 2}
-    conn.close()
+    assert seen and seen[-1]["task_state"] == "completed"
+    records.close()
+
+
+def test_a_batch_rolls_up_its_units_qc_states(tmp_path):
+    records = store_records(tmp_path)
+    parent = begin(records, tmp_path)
+
+    def unit(index, state):
+        child = records.begin_task(task_name="example", scope_kind="unit", output_dir=tmp_path, label="l",
+                                   parent_task_id=parent, unit_key="u%d" % index, unit_label="u%d" % index,
+                                   unit_index=index)
+        records.transition_task(child, state)
+
+    unit(0, "completed")
+    unit(1, "completed_with_warnings")
+    assert records.rollup_parent(parent)["state"] == "completed_with_warnings"
+    unit(2, "cached")  # a unit whose results were all cache hits is done
+    assert records.rollup_parent(parent)["state"] == "completed_with_warnings"
+    unit(3, "failed_qc")
+    assert records.rollup_parent(parent)["state"] == "partial_success"
+    records.close()
 
 
 def test_reconcile_failed_job_syncs_diagnostics_locally(tmp_path, monkeypatch):
-    from nerd.scheduler import service
-    from nerd.scheduler.models import JobHandle, JobStatus
-
-    conn = _db(tmp_path / "nerd.sqlite")
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "run:\n  label: failed\n  executor: laptop\n"
-        "executors:\n  laptop:\n    type: local\n"
-    )
-    task_id = db_api.begin_task(
-        conn, "example", "global", None, "laptop", str(tmp_path), "failed", "key"
-    )
+    records = store_records(tmp_path)
+    task_id = begin(records, tmp_path)
     spec = JobSpec("false", tmp_path / "work")
-    attempt = store.create_attempt(conn, task_id, "laptop", "local", spec, config)
-    store.transition_attempt(
-        conn, attempt["scheduler_attempt_id"], AttemptState.QUEUED,
-        handle=JobHandle("123"),
-    )
+    row = records.create_attempt(task_id, "laptop", "local", spec, local_config(tmp_path))
+    records.transition_attempt(row["scheduler_attempt_id"], AttemptState.QUEUED, handle=JobHandle("123"))
 
     class FailedExecutor:
         def status(self, handle, received_spec):
-            return JobStatus(
-                AttemptState.SCHEDULER_FAILED, exit_code=9, message="FAILED"
-            )
+            return JobStatus(AttemptState.SCHEDULER_FAILED, exit_code=9, message="FAILED")
 
         def collect_diagnostics(self, handle, received_spec):
             received_spec.workdir.mkdir(parents=True, exist_ok=True)
             (received_spec.workdir / "command.log").write_text("shape failed\n")
 
-    monkeypatch.setattr(service, "executor_for", lambda profile: FailedExecutor())
-    failed = reconcile(conn, task_id)
+    monkeypatch.setattr(lifecycle, "executor_for", lambda profile: FailedExecutor())
+    failed = lifecycle.reconcile(records, task_id)
     assert failed["task_state"] == "failed"
     assert failed["exit_code"] == 9
     assert (spec.workdir / "command.log").read_text() == "shape failed\n"
-    payload = __import__("json").loads((spec.workdir / "failure.json").read_text())
+    payload = json.loads((spec.workdir / "failure.json").read_text())
     assert payload["slurm_state"] == "FAILED"
-    conn.close()
+    assert payload["task_id"] == task_id
+    # Synced once: a second look does not fetch the diagnostics again.
+    assert (spec.workdir / ".nerd-diagnostics-synced").is_file()
+    records.close()
 
 
-def test_mut_count_plans_one_unit_per_reaction_group_without_duplicate_samples(
-    tmp_path, monkeypatch
-):
-    from nerd.pipeline.tasks.mut_count import MutCountTask
+# ---------------------------------------------------------------------------
+# mut_count's work units
+# ---------------------------------------------------------------------------
 
-    task = MutCountTask()
-    groups = {
-        "first": (11, "first", [(1, "sample-a"), (2, "sample-b")]),
-        "second": (12, "second", [(3, "sample-c")]),
-    }
-    monkeypatch.setattr(task, "_fetch_reaction_group_info", lambda ctx, value: groups[value])
-    cfg = {
-        "run": {"label": "fanout", "output_dir": str(tmp_path)},
-        "mut_count": {
-            "plugin": "shapemapper", "reaction_groups": ["first", "second"],
-            "samples": ["sample-a", "standalone"],
-        },
-    }
-    ctx = TaskContext(
-        db=object(), backend="ssh_slurm", workdir=tmp_path, threads=1,
-        mem_gb=1, time="00:10:00", label="fanout", output_dir=str(tmp_path),
-        executor_profile="quest",
-    )
-    prepared, params = task.prepare(cfg)
-    units = task.plan_work_units(ctx, cfg, prepared, params)
-    assert [unit.key for unit in units] == ["rg-11", "rg-12", "ungrouped"]
-    assert units[0].config["mut_count"]["reaction_groups"] == [11]
-    assert units[1].config["mut_count"]["reaction_groups"] == [12]
-    assert units[2].config["mut_count"]["samples"] == ["standalone"]
-    assert "reaction_groups" not in units[2].config["mut_count"]
+@pytest.fixture
+def demo(tmp_path):
+    root = new_project(tmp_path)
+    import_demo(root, tmp_path)
+    return root
 
 
-def test_mut_count_consume_outputs_resolves_reaction_group_samples(tmp_path, monkeypatch):
-    from nerd.pipeline.tasks.mut_count import MutCountTask
-
-    task = MutCountTask()
-    inputs = {"plugin": "shapemapper", "samples": [], "reaction_groups": [11]}
-    ctx = TaskContext(
-        db=object(), backend="ssh_slurm", workdir=tmp_path, threads=1,
-        mem_gb=1, time="00:10:00", label="fanout", output_dir=str(tmp_path),
-        executor_profile="quest",
-    )
-    resolved = []
-
-    def resolve(received_ctx, received_inputs):
-        resolved.append((received_ctx, received_inputs))
-        received_inputs["samples"] = ["sample-a"]
-        return ["sample-a"], {11: "group-a"}
-
-    monkeypatch.setattr(task, "_resolve_sample_names", resolve)
-
-    with pytest.raises(ValueError, match=r"profiles were found for 0/1 samples"):
-        task.consume_outputs(ctx, inputs, {}, tmp_path)
-
-    assert resolved == [(ctx, inputs)]
+def _members(root, label):
+    return [r[0] for r in query(root / ".nerd" / "inputs.sqlite",
+                                "SELECT s.sample_name FROM samples s JOIN reaction_group_members m "
+                                "ON m.sample_id = s.id JOIN reaction_groups g ON g.id = m.group_id "
+                                "WHERE g.label = ? ORDER BY s.sample_name", (label,))]
 
 
-def test_mut_count_consume_outputs_rejects_empty_sample_resolution(tmp_path, monkeypatch):
-    from nerd.pipeline.tasks.mut_count import MutCountTask
+def test_mut_count_plans_one_unit_per_reaction_group_without_duplicate_samples(demo):
+    in_group, elsewhere = _members(demo, "75_3")[0], _members(demo, "70_3")[0]
+    config = write_config(demo, "mc.yaml", mut_count_config(["75_3", "80_3"], samples=[in_group, elsewhere]))
+    task = service.load_task("mut_count", config, project=demo, person="ekc")
+    units = task.select(task.session.workspace())
+    assert len(units) == len({unit.subject_id for unit in units}) == 15
 
-    task = MutCountTask()
-    inputs = {"plugin": "shapemapper", "samples": [], "reaction_groups": [11]}
-    ctx = TaskContext(
-        db=object(), backend="ssh_slurm", workdir=tmp_path, threads=1,
-        mem_gb=1, time="00:10:00", label="fanout", output_dir=str(tmp_path),
-        executor_profile="quest",
-    )
-    monkeypatch.setattr(task, "_resolve_sample_names", lambda ctx, inputs: ([], {}))
+    partitions = task.partitions(units)
+    assert [(key, label, len(items)) for key, label, items in partitions] == [
+        ("rg-75_3", "75_3", 7), ("rg-80_3", "80_3", 7), ("samples", "named samples", 1)]
+    assert [unit.label for unit in partitions[2][2]] == [elsewhere]
 
-    with pytest.raises(ValueError, match="resolved no samples"):
-        task.consume_outputs(ctx, inputs, {}, tmp_path)
+
+def test_mut_count_refuses_a_selection_with_no_samples_left(demo):
+    config = write_config(demo, "mc.yaml", mut_count_config(["70_3"], exclude=_members(demo, "70_3")))
+    with pytest.raises(Exception, match="mut_count selected no samples to count") as excinfo:
+        service.run_task("mut_count", config, project=demo, person="ekc", dry_run=True)
+    assert "is excluded" in excinfo.value.hint
+    assert not (demo / ".nerd" / "results").exists()
+
+
+def test_a_job_that_wrote_no_profiles_fails_each_sample_on_collection(demo, tmp_path, monkeypatch):
+    silent = tmp_path / "silent"
+    silent.mkdir()
+    (silent / "shapemapper").write_text("#!/usr/bin/env bash\necho 'nothing written'\nexit 0\n")
+    (silent / "shapemapper").chmod(0o755)
+    monkeypatch.setenv("PATH", "%s:%s" % (silent, __import__("os").environ["PATH"]))
+    config = write_config(demo, "mc.yaml", mut_count_config(["70_3"]))
+    outcome = service.submit_task("mut_count", config, project=demo, person="ekc", executor="local")
+    session = service.load_task("mut_count", config, project=demo, person="ekc").session
+
+    done = service.wait(session, outcome.task_id, collect_outputs=True, poll_interval=0.05)
+    assert done["task_state"] == "failed"
+    assert "No profile for sample" in done["task_message"] and "(and 6 more)" in done["task_message"]
+    messages = [r[0] for r in query(Path(outcome.store), "SELECT message FROM results WHERE step = 'mut_count'")]
+    assert len(messages) == 7 and all(m.startswith("No profile for sample") for m in messages)

@@ -1,33 +1,21 @@
 """A failing shell command must surface the tail of its command.log."""
 
+import json
+import os
+import sqlite3
 import time
 
-import pytest
+import yaml
 
-from nerd.cli import _failure_summary
-from nerd.db import api as db_api
-from nerd.pipeline.tasks.base import CommandFailedError, Task
+from nerd.cli import app
 from nerd.scheduler.executors import LocalProcessExecutor
 from nerd.scheduler.models import AttemptState, JobSpec
 from nerd.scheduler.profiles import ExecutorProfile
 from nerd.utils.io import tail_lines
+from tests.helpers_cli import cli_project, write, write_create_config
 
 
 FAILING = "echo preparing; echo 'ERROR: reference fasta not found' >&2; exit 3"
-
-
-class _FailingCommandTask(Task):
-    name = "_failing_command"
-    scope_kind = "global"
-
-    def prepare(self, cfg):
-        return {}, {}
-
-    def command(self, ctx, inputs, params):
-        return FAILING
-
-    def consume_outputs(self, ctx, inputs, params, run_dir, task_id=None):
-        raise AssertionError("outputs must not be consumed after a failed command")
 
 
 def test_tail_lines(tmp_path):
@@ -39,29 +27,43 @@ def test_tail_lines(tmp_path):
     assert tail_lines(str(path), 10) == "a\nb\nc"
 
 
-def test_sync_command_failure_reports_command_log_tail(tmp_path):
-    conn = db_api.connect(tmp_path / "nerd.sqlite")
-    db_api.init_schema(conn)
-    cfg = {"run": {"label": "fail", "output_dir": str(tmp_path / "output"), "backend": "local"}}
+def test_sync_command_failure_reports_command_log_tail(cli_runner, tmp_path, monkeypatch):
+    root = cli_project(tmp_path / "proj")
+    created = cli_runner.invoke(app, ["run", "create", str(write_create_config(root))])
+    assert created.exit_code == 0, created.output
+    # A ShapeMapper that fails the way a missing reference would.
+    shapemapper = write(tmp_path / "bin" / "shapemapper", "#!/bin/sh\n%s\n" % FAILING)
+    shapemapper.chmod(0o755)
+    monkeypatch.setenv("PATH", "%s:%s" % (shapemapper.parent, os.environ["PATH"]))
+    config = write(root / "mut_count.yaml", yaml.safe_dump({"run": {"label": "fail"}, "mut_count": {
+        "plugin": "shapemapper", "tool": {"bin": "shapemapper", "execution": "native", "version": "2.3"},
+        "reaction_groups": ["rg_1"], "params": {"dms_mode": True, "amplicon": True, "n_proc": 1}}}))
 
-    with pytest.raises(SystemExit) as excinfo:
-        _FailingCommandTask().exec(conn, cfg)
+    result = cli_runner.invoke(app, ["run", "mut_count", str(config), "--json"])
 
-    exc = excinfo.value
-    assert isinstance(exc, CommandFailedError)
-    assert exc.code == 3
-    assert exc.log_path.endswith("command.log")
-    assert "ERROR: reference fasta not found" in exc.log_tail
-    assert str(exc).startswith("Command returned non-zero exit code: 3. Last lines of ")
-    message = conn.execute("SELECT message FROM core_tasks").fetchone()["message"]
-    assert "ERROR: reference fasta not found" in message
-    assert exc.log_path in message
+    assert result.exit_code == 1, result.output
+    summary = json.loads(result.stdout)
+    assert summary["status"] == "failed"
+    job = next(failure for failure in summary["failures"] if failure["code"] == "job_failed")
+    assert job["message"] == "The job exited with code 3: ERROR: reference fasta not found"
+    assert job["details"]["exit_code"] == 3
+    assert {failure["item"] for failure in summary["failures"] if failure["code"] == "result_failed"} == {
+        "sample_1", "sample_2"}
+    run_dir = next(a["path"] for a in summary["artifacts"] if a["kind"] == "output_directory")
+    assert "ERROR: reference fasta not found" in tail_lines("%s/command.log" % run_dir, 5)
 
-    failure = _failure_summary("_failing_command", exc, started=time.monotonic()).failures[0]
-    assert failure.details["exit_code"] == 3
-    assert failure.details["log_path"] == exc.log_path
-    assert "ERROR: reference fasta not found" in failure.details["log_tail"]
-    conn.close()
+    # The task and its results are recorded as failed in the person's results file.
+    conn = sqlite3.connect(summary["store_path"])
+    try:
+        assert conn.execute("SELECT state FROM core_tasks WHERE id = ?",
+                            (summary["task_id"],)).fetchone() == ("failed",)
+        assert conn.execute("SELECT status, COUNT(*) FROM results GROUP BY status").fetchall() == [("failed", 2)]
+    finally:
+        conn.close()
+
+    human = cli_runner.invoke(app, ["run", "mut_count", str(config)])
+    assert human.exit_code == 1
+    assert "failure [job_failed]: The job exited with code 3: ERROR: reference fasta not found" in human.stdout
 
 
 def test_scheduler_local_process_failure_message_has_log_cause(tmp_path):

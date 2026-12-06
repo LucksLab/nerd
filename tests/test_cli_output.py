@@ -3,39 +3,17 @@
 import pytest
 from typer.main import get_command
 
-from nerd.cli import _show_scheduler_row, app
+from nerd import specs
+from nerd.cli import _show_task_row, app
+from tests.helpers_cli import TASK_ID, cli_project, task_row, words
 
 
 TOP_LEVEL_COMMANDS = {
-    "run",
-    "init",
-    "demo",
-    "config",
-    "task",
-    "plugin",
-    "image",
-    "db",
-    "submit",
-    "status", "describe",
-    "logs",
-    "cancel",
-    "collect",
-    "retry",
-    "doctor",
-    "prepare-image",
-    "ls",
-    "webui",
-    "export",
-    "query",
-    "samples",
-    "describe",
-    "setup", "lab", "project", "executor",
-}
-
-PUBLIC_COMMANDS = {
     "run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export", "query",
     "status", "samples", "doctor", "describe", "setup", "lab", "project", "executor",
 }
+#: 0.2's top-level wrappers: `nerd run --detach` and `nerd task ...` replace them.
+REMOVED_WRAPPERS = {"submit", "logs", "cancel", "collect", "retry", "prepare-image", "ls"}
 
 
 def test_top_level_help_and_command_inventory(cli_runner):
@@ -44,47 +22,53 @@ def test_top_level_help_and_command_inventory(cli_runner):
 
     assert result.exit_code == 0
     assert set(root.commands) == TOP_LEVEL_COMMANDS
-    normalized_help = " ".join(result.output.split())
+    assert not any(getattr(command, "hidden", False) for command in root.commands.values())
+    normalized_help = words(result.output)
     assert "NERD: A toolkit for quantitative analysis of RNA reactivity, energetics, and kinetics" in normalized_help
-    for command_name in PUBLIC_COMMANDS:
+    for command_name in TOP_LEVEL_COMMANDS:
         assert command_name in normalized_help
-    for hidden_wrapper in TOP_LEVEL_COMMANDS - PUBLIC_COMMANDS:
-        assert "│ %s " % hidden_wrapper not in result.output
+    for removed in REMOVED_WRAPPERS:
+        assert cli_runner.invoke(app, [removed]).exit_code == 2
 
 
 @pytest.mark.parametrize(
     ("command_name", "semantic_help"),
     [
-        ("run", "scientific workflow synchronously"),
-        ("task", "manage durable tasks"),
+        ("run", "Run a workflow synchronously or submit it with --detach"),
+        ("task", "manage your durable tasks"),
         ("plugin", "plugin maintenance"),
         ("image", "immutable tool images"),
-        ("db", "project database"),
-        ("export", "scientific results as CSV"),
+        ("db", "project's store files (read-only)"),
+        ("export", "Export results as CSV"),
     ],
 )
-def test_relevant_subcommand_help_remains_available(
-    cli_runner, command_name, semantic_help
-):
+def test_relevant_subcommand_help_remains_available(cli_runner, command_name, semantic_help):
     result = cli_runner.invoke(app, [command_name, "--help"])
 
     assert result.exit_code == 0
-    normalized_help = " ".join(result.output.split())
+    normalized_help = words(result.output)
     assert "Usage" in normalized_help
     assert semantic_help in normalized_help
 
 
-def test_bare_run_guides_instead_of_erroring(cli_runner):
-    from nerd.cli import RunStep
+def test_hidden_removed_subcommands_stay_out_of_help(cli_runner):
+    db_help = cli_runner.invoke(app, ["db", "--help"]).output
+    export_help = cli_runner.invoke(app, ["export", "--help"]).output
+    assert "migrate" not in db_help
+    assert "probe_timecourse" not in export_help
+    assert {"info", "schema", "summary", "check"} <= set(words(db_help).split())
+    assert {"mut_count", "timecourse", "tempgrad", "nmr_kinetic_fit"} <= set(words(export_help).split())
 
+
+def test_bare_run_guides_instead_of_erroring(cli_runner):
     result = cli_runner.invoke(app, ["run"])
 
     assert result.exit_code == 0, result.output
-    normalized_help = " ".join(result.output.split())
+    normalized_help = words(result.output)
     assert "Error" not in result.output
-    assert "scientific workflow synchronously" in normalized_help
-    for step in RunStep:
-        assert step.value in normalized_help
+    assert "Run a workflow synchronously" in normalized_help
+    for name in specs.WORKFLOW_SPECS:
+        assert name in normalized_help
 
 
 def test_incomplete_run_guides_with_nonzero_exit(cli_runner):
@@ -92,101 +76,92 @@ def test_incomplete_run_guides_with_nonzero_exit(cli_runner):
 
     assert result.exit_code == 2
     assert "Error" not in result.output
-    assert "Usage" in " ".join(result.output.split())
+    assert "Usage" in words(result.output)
 
 
-def test_scheduler_row_output_exposes_durable_identifiers(cli_runner, tmp_path, monkeypatch):
-    from nerd.scheduler import service
+def test_detached_run_output_exposes_durable_identifiers(cli_runner, tmp_path, monkeypatch):
+    from nerd.tasks import service
 
-    config_path = tmp_path / "config.yaml"
+    root = cli_project(tmp_path / "proj")
+    config_path = root / "config.yaml"
     config_path.write_text(
         "run:\n  label: submit-test\n"
         "executors:\n  quest:\n    type: local\n  laptop:\n    type: local\n"
         "create:\n  buffers: [{name: b}]\n"
     )
 
-    def fake_submit_task(conn, step, received_config_path, profile):
-        return {
-            "task_id": 41,
-            "task_name": step,
-            "task_state": "submitted",
-            "try_index": 1,
-            "scheduler_state": "queued",
-            "executor_profile": profile,
-            "scheduler_id": "fake-41",
-            "exit_code": None,
-            "error": None,
-        }
+    def fake_submit_task(workflow, config, *, executor=None, project=None, task_kwargs=None):
+        return service.TaskOutcome(workflow, "submitted", TASK_ID, detached=True)
+
+    def fake_show_task(session, task_id, *, refresh=True):
+        return task_row(task_id, task_name="create", executor_type="local")
 
     monkeypatch.setattr(service, "submit_task", fake_submit_task)
-    result = cli_runner.invoke(
-        app,
-        [
-            "--db",
-            str(tmp_path / "controller.sqlite"),
-            "submit",
-            "create",
-            str(config_path),
-            "--profile",
-            "quest",
-        ],
-    )
+    monkeypatch.setattr(service, "show_task", fake_show_task)
+    result = cli_runner.invoke(app, ["run", "create", str(config_path), "--detach", "--profile", "quest"])
 
     assert result.exit_code == 0, result.output
-    normalized = " ".join(result.output.split())
+    normalized = words(result.output)
     for semantic_field in (
-        "Task 41 · create",
+        "Task %s · create" % TASK_ID,
         "Status submitted",
         "Executor quest · job fake-41",
         "Attempt 1",
         "Next",
-        "nerd task logs 41",
-        "nerd task watch 41",
+        "nerd task logs %s" % TASK_ID,
+        "nerd task watch %s" % TASK_ID,
+        "nerd task cancel %s" % TASK_ID,
     ):
         assert semantic_field in normalized
     assert "Attempt ID" not in normalized
 
 
 def test_remote_task_output_hides_internal_paths_until_requested(capsys):
-    row = {
-        "task_id": 45,
-        "task_name": "mut_count",
-        "task_state": "running",
-        "try_index": 3,
-        "scheduler_attempt_id": 42,
-        "scheduler_state": "running",
-        "executor_profile": "quest",
-        "executor_type": "ssh_slurm",
-        "scheduler_id": "3675949",
-        "exit_code": None,
-        "error": None,
-        "task_message": "RUNNING",
-        "unit_label": "HIV_U4_1_HIV_U4",
-        "output_dir": "/local/output",
-        "remote_workdir": "/scratch/remote-run",
-        "log_path": "/local/output/command.log",
-    }
+    row = task_row(
+        task_name="mut_count", task_state="running", try_index=3, scheduler_attempt_id=TASK_ID + "/3",
+        scheduler_state="running", scheduler_id="3675949", task_message="RUNNING",
+        unit_label="HIV_U4_1_HIV_U4", output_dir="/local/output", remote_workdir="/scratch/remote-run",
+        log_path="/local/output/command.log", store="/proj/.nerd/results/ekc.sqlite",
+    )
 
-    _show_scheduler_row(row, no_color=True)
-    concise = " ".join(capsys.readouterr().out.split())
-    assert "Task 45 · mut_count" in concise
+    _show_task_row(row, no_color=True)
+    concise = words(capsys.readouterr().out)
+    assert "Task %s · mut_count" % TASK_ID in concise
     assert "quest · Slurm job 3675949" in concise
-    assert "Message RUNNING" not in concise
+    assert "Work unit HIV_U4_1_HIV_U4" in concise
+    assert "Message RUNNING" not in concise  # the same as the state
     assert "Attempt ID" not in concise
     assert "/local/output" not in concise
     assert "/scratch/remote-run" not in concise
+    assert ".sqlite" not in concise
 
-    _show_scheduler_row(row, detailed=True, no_color=True)
-    detailed = " ".join(capsys.readouterr().out.split())
-    assert "Attempt ID 42" in detailed
+    _show_task_row(row, detailed=True, no_color=True)
+    detailed = words(capsys.readouterr().out)
+    assert "Attempt ID %s/3" % TASK_ID in detailed
+    assert "Executor type ssh_slurm" in detailed
     assert "Remote work /scratch/remote-run" in detailed
     assert "Log /local/output/command.log" in detailed
+    assert "Store /proj/.nerd/results/ekc.sqlite" in detailed
+
+
+def test_controller_task_names_its_process_and_offers_retry_when_failed(capsys):
+    row = task_row(task_name="timecourse", task_state="failed", executor_profile="controller",
+                   executor_type="controller", scheduler_id="host:4242", scheduler_state="validation_failed",
+                   exit_code=1, task_message="ValueError: no sites")
+    _show_task_row(row, no_color=True)
+    output = words(capsys.readouterr().out)
+    assert "Executor controller · process host:4242" in output
+    assert "Exit code 1" in output
+    assert "Message ValueError: no sites" in output
+    assert "nerd task retry %s" % TASK_ID in output
+    assert "nerd task watch" not in output
 
 
 def test_remote_batch_table_omits_per_unit_log_paths(capsys):
+    child = "tsk_" + "0" * 30 + "%d"
     row = {
         "is_parent": True,
-        "task_id": 36,
+        "task_id": TASK_ID,
         "task_name": "mut_count",
         "task_state": "running",
         "counts": {"completed": 1, "running": 1},
@@ -194,27 +169,17 @@ def test_remote_batch_table_omits_per_unit_log_paths(capsys):
         "output_dir": "/local/output",
         "scheduler_state": "batch",
         "children": [
-            {
-                "unit_label": "HIV_A27C_1",
-                "task_state": "completed",
-                "task_id": 37,
-                "scheduler_id": "3673074",
-                "log_path": "/local/output/rg-1/command.log",
-            },
-            {
-                "unit_label": "HIV_U4_1_HIV_U4",
-                "task_state": "running",
-                "task_id": 45,
-                "scheduler_id": "3673228",
-                "log_path": "/local/output/rg-9/command.log",
-            },
+            {"unit_label": "HIV_A27C_1", "task_state": "completed", "task_id": child % 37,
+             "scheduler_id": "3673074", "log_path": "/local/output/rg-1/command.log"},
+            {"unit_label": "HIV_U4_1_HIV_U4", "task_state": "running", "task_id": child % 45,
+             "scheduler_id": "3673228", "log_path": "/local/output/rg-9/command.log"},
         ],
     }
 
-    _show_scheduler_row(row, no_color=True)
-    output = " ".join(capsys.readouterr().out.split())
+    _show_task_row(row, no_color=True)
+    output = words(capsys.readouterr().out)
     assert "Progress 1/2 complete · 0 failed" in output
     assert "UNIT STATE TASK SCHEDULER JOB" in output
-    assert "HIV_U4_1_HIV_U4 running 45 3673228" in output
+    assert "HIV_U4_1_HIV_U4 running %s 3673228" % (child % 45) in output
     assert "LOG" not in output
     assert "command.log" not in output

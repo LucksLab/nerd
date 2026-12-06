@@ -9,7 +9,7 @@ import pytest
 from nerd.errors import NerdUserError
 from nerd.scheduler import lifecycle
 from nerd.scheduler.models import AttemptState, JobHandle, JobSpec, TaskState
-from nerd.scheduler.records import LegacyTaskRecords, TaskRecords
+from nerd.scheduler.records import TaskRecords
 from nerd.steps.common import claim
 from nerd.tasks import reap_stale_claims, service
 from nerd.tasks.records import StoreTaskRecords
@@ -137,9 +137,9 @@ def test_each_person_records_tasks_and_results_in_their_own_file(nmr_project):
         assert {r[0] for r in query(path, "SELECT DISTINCT owner FROM core_tasks")} == {"ppl_%s" % person}
 
     # smf's Arrhenius fit uses the NMR fits from anyone (the most recent), and is smf's own result.
-    series = write_config(root, "tg.yaml", {"run": {"label": "tg"}, "tempgrad_fit": {
+    series = write_config(root, "tg.yaml", {"run": {"label": "tg"}, "tempgrad": {
         "mode": "arrhenius", "data_source": "nmr", "filters": {"reaction_type": "deg"}}})
-    fitted = service.run_task("tempgrad_fit", series, project=root, person="smf")
+    fitted = service.run_task("tempgrad", series, project=root, person="smf")
     assert fitted.status in ("completed", "completed_with_warnings")
     assert query(results_file(root, "ekc"), "SELECT COUNT(*) FROM results WHERE step = 'tempgrad'")[0][0] == 0
     smf_session = open_session(root, "smf")
@@ -186,25 +186,18 @@ def test_create_qc_and_its_dry_run(tmp_path):
     assert (done.run_dir / "qc.json").is_file() and (done.run_dir / "report.html").is_file()
 
 
-def test_both_records_backends_implement_the_interface(tmp_path):
-    from nerd.db import api as db_api
-
-    conn = db_api.connect(tmp_path / "nerd.sqlite")
-    db_api.init_schema(conn)
-    legacy = LegacyTaskRecords(conn)
+def test_the_store_records_implement_the_interface(tmp_path):
     store = StoreTaskRecords(tmp_path / "results" / "ekc.sqlite", "results", "ekc", "prj_" + "0" * 31 + "1")
-    assert isinstance(legacy, TaskRecords) and isinstance(store, TaskRecords)
+    assert isinstance(store, TaskRecords)
 
     config = tmp_path / "config.yaml"
     config.write_text("run:\n  label: x\n  executor: laptop\nexecutors:\n  laptop:\n    type: local\n")
-    legacy_id = db_api.begin_task(conn, "example", "global", None, "laptop", str(tmp_path), "x", "key")
-    store_id = store.begin_task(task_name="example", scope_kind="global", output_dir=tmp_path, label="x")
-    for records, task_id in ((legacy, legacy_id), (store, store_id)):
-        spec = JobSpec("true", tmp_path / ("work-%s" % task_id))
-        row = records.create_attempt(task_id, "laptop", "local", spec, config)
-        records.transition_attempt(row["scheduler_attempt_id"], AttemptState.QUEUED, handle=JobHandle(str(dead_pid())))
-        # A local process gone without a result file fails the task (0.2 left it unknown).
-        after = lifecycle.reconcile(records, task_id)
-        assert after["task_state"] == "failed"
-    conn.close()
+    task_id = store.begin_task(task_name="example", scope_kind="global", output_dir=tmp_path, label="x")
+    assert task_id.startswith("tsk_")
+    spec = JobSpec("true", tmp_path / ("work-%s" % task_id))
+    row = store.create_attempt(task_id, "laptop", "local", spec, config)
+    store.transition_attempt(row["scheduler_attempt_id"], AttemptState.QUEUED, handle=JobHandle(str(dead_pid())))
+    # A local process gone without a result file fails the task (0.2 left it unknown).
+    after = lifecycle.reconcile(store, task_id)
+    assert after["task_state"] == "failed"
     store.close()

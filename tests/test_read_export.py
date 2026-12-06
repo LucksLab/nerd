@@ -5,13 +5,20 @@ import io
 
 import pytest
 
-from nerd.exporting import MUT_COUNT_COLUMNS as OLD_MUT_COUNT_COLUMNS
-from nerd.exporting import PROBE_TIMECOURSE_COLUMNS as OLD_TIMECOURSE_COLUMNS
 from nerd.read import export as ex
 from nerd.read import open_project_reader
 from nerd.read.select import ReadError
 
+from tests.helpers_read import CONSTRAINED, FREE, GLOBAL, GROUP, RoundResult, fit_project, record_rounds, site_fit
 from tests.read_helpers import FIT_SITES, demo_project
+
+#: 0.2's ``nerd export mut_count|probe_timecourse`` columns, in order: a 0.2
+#: script reading these CSVs by position keeps working.
+OLD_MUT_COUNT_COLUMNS = ["sample", "site", "base", "valtype", "mutation_rate", "read_depth"]
+OLD_TIMECOURSE_COLUMNS = [
+    "site", "base", "construct", "temp", "rep", "buffer", "kappa", "kappa_err", "kobs", "kobs_err",
+    "kdeg", "kdeg_err", "r2", "chisq", "best_fit_kind", "best_round", "reached_constrained", "round_note",
+]
 
 
 @pytest.fixture(scope="module")
@@ -96,10 +103,58 @@ def test_selectors_are_exclusive_and_checked(reader):
 
 
 def test_csv_files_and_stdout(reader, tmp_path):
-    path, count = ex.export_csv(reader, "probe_timecourse", tmp_path / "out" / "tc.csv", all_groups=True)
+    path, count = ex.export_csv(reader, "timecourse", tmp_path / "out" / "tc.csv", all_groups=True)
     with path.open(newline="") as handle:
         rows = list(csv.DictReader(handle))
     assert count == len(rows) == 48 and list(rows[0]) == ex.TIMECOURSE_COLUMNS
     out = io.StringIO()
     assert ex.export_csv(reader, "nmr_kinetic_fit", stdout=out, all_reactions=True) == (None, 3)
     assert out.getvalue().splitlines()[0] == ",".join(ex.NMR_COLUMNS)
+
+
+@pytest.fixture
+def fitted(tmp_path):
+    """The small fit project with one result: site 1 constrained, with every error a fit stores."""
+    project = fit_project(tmp_path)
+    project["fit"] = record_rounds(project["root"], [
+        RoundResult(FREE, "completed", per_nt=(site_fit(1, kobs=0.1),)),
+        RoundResult(GLOBAL, "completed", global_params={"kdeg": 0.2, "kdeg_err": 0.05}),
+        RoundResult(CONSTRAINED, "completed", per_nt=(site_fit(
+            1, kobs=0.4, kobs_err=0.04, kappa=2.0, kappa_err=0.16, diagnostics={"r2": 0.98, "chisq": 0.03}),)),
+    ]).result_id
+    return project
+
+
+def test_timecourse_export_maps_each_column(fitted):
+    conn = open_project_reader(fitted["root"])
+    try:
+        (row,) = ex.timecourse_rows(conn, groups=[GROUP])
+    finally:
+        conn.close()
+    assert list(row) == ex.TIMECOURSE_COLUMNS
+    assert row == {
+        "site": 1, "base": "A", "construct": "tiny", "temp": 25.0, "rep": 1, "buffer": "pH6.5_A",
+        "kappa": pytest.approx(2.0), "kappa_err": pytest.approx(0.16), "kobs": pytest.approx(0.4),
+        "kobs_err": pytest.approx(0.04), "kdeg": pytest.approx(0.2), "kdeg_err": pytest.approx(0.05),
+        "r2": pytest.approx(0.98), "chisq": pytest.approx(0.03), "best_fit_kind": CONSTRAINED,
+        "best_round": "constrained", "reached_constrained": 1, "round_note": None, "rg_label": GROUP,
+        "owner": "ppl_ekc", "version": 1, "result_id": fitted["fit"],
+    }
+
+
+def test_export_cli_writes_csv_to_a_file_or_stdout(fitted, cli_runner, tmp_path):
+    from nerd.cli import app
+
+    out = tmp_path / "out" / "tc.csv"
+    result = cli_runner.invoke(app, ["--project", str(fitted["root"]), "export", "timecourse", GROUP, "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    with out.open(newline="") as handle:
+        reader = csv.DictReader(handle)
+        rows = list(reader)
+    assert reader.fieldnames == ex.TIMECOURSE_COLUMNS
+    assert [(r["site"], r["kobs"], r["result_id"]) for r in rows] == [("1", "0.4", fitted["fit"])]
+    stdout = cli_runner.invoke(app, ["--project", str(fitted["root"]), "export", "mut_count", "time-30"])
+    assert stdout.exit_code == 0, stdout.output
+    lines = stdout.output.splitlines()
+    assert lines[0] == ",".join(ex.MUT_COUNT_COLUMNS) and len(lines) == 1 + 12
+    assert lines[1].startswith("time-30,1,A,modrate,")

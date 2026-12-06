@@ -1,15 +1,20 @@
-"""Characterize current config/path resolution before project-aware resolution."""
+"""Config and path resolution: config-relative paths, and which project a config runs in."""
 
-from pathlib import Path
+import json
 
 import pytest
 
-from nerd.cli import _scheduler_connection, app
+from nerd.cli import app
 from nerd.configuration import resolve_config
 from nerd.project import ContextResolutionError, ProjectContext
-from nerd.pipeline.tasks import TASK_REGISTRY
+from nerd.tasks.session import open_session
 from nerd.utils.config import load_config
 from nerd.utils.hashing import config_hash
+
+META = (
+    "run:\n  label: relative\n  output_dir: relative-output\ncreate:\n"
+    "  buffers:\n    - {name: bis, pH: 6.5, composition: x, disp_name: buf}\n"
+)
 
 
 def test_load_config_resolves_paths_relative_to_source(tmp_path):
@@ -33,68 +38,53 @@ def test_load_config_resolves_paths_relative_to_source(tmp_path):
     )
 
 
-def test_run_outside_a_project_is_refused_without_db(cli_runner, tmp_path, monkeypatch):
+def test_run_outside_a_project_is_refused(cli_runner, tmp_path, monkeypatch):
     config_dir = tmp_path / "configs"
     config_dir.mkdir()
     config_path = config_dir / "config.yaml"
-    config_path.write_text(
-        "run:\n  label: relative\n  output_dir: relative-output\ncreate:\n  buffers: [{name: b}]\n"
-    )
+    config_path.write_text(META)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NERD_PROJECT", raising=False)
 
-    for extra in ([], ["--detach"]):
+    for extra in (["--detach"], ["--dry-run"], []):
         result = cli_runner.invoke(app, ["run", "create", str(config_path), *extra])
         assert result.exit_code == 1, result.output
-        assert (
-            "No nerd project found for %s; run `nerd init` or pass --db." % config_path.resolve()
-        ) in result.output
-    assert not (config_dir / "relative-output").exists()
+        assert "No NERD project found" in result.output
+        assert "--project" in result.output
+        assert "Traceback" not in result.output
+        if extra:
+            assert not (config_dir / "relative-output").exists()
     assert not list(tmp_path.rglob("*.sqlite"))
 
 
-def test_run_with_db_outside_a_project_resolves_output_from_config(
-    cli_runner, tmp_path, monkeypatch
-):
-    invocation_dir = tmp_path / "invocation"
-    config_dir = tmp_path / "configs"
-    invocation_dir.mkdir()
+def test_run_output_dir_resolves_against_the_config_not_the_cwd(cli_runner, tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    assert cli_runner.invoke(app, ["init", str(root)]).exit_code == 0
+    config_dir = root / "configs"
     config_dir.mkdir()
     config_path = config_dir / "config.yaml"
-    config_path.write_text(
-        "run:\n  label: relative\n  output_dir: relative-output\n"
-        "create:\n  buffers: [{name: b}]\n"
-    )
-    observed = {}
-
-    class RecordingTask:
-        def exec(self, conn, cfg, verbose=False):
-            observed["db"] = Path(
-                conn.execute("PRAGMA database_list").fetchone()[2]
-            ).resolve()
-            observed["output_dir"] = cfg["run"]["output_dir"]
-
-    monkeypatch.setitem(TASK_REGISTRY, "create", RecordingTask)
+    config_path.write_text(META)
+    invocation_dir = tmp_path / "invocation"
+    invocation_dir.mkdir()
     monkeypatch.chdir(invocation_dir)
-    db_path = tmp_path / "state" / "explicit.sqlite"
 
-    result = cli_runner.invoke(app, ["--db", str(db_path), "run", "create", str(config_path)])
+    result = cli_runner.invoke(app, ["run", "create", str(config_path), "--json"])
 
-    config_output = config_dir / "relative-output"
     assert result.exit_code == 0, result.output
-    assert observed == {
-        "db": db_path.resolve(),
-        "output_dir": str(config_output.resolve()),
-    }
+    config_output = config_dir / "relative-output"
     assert (config_output / "run_logs").is_dir()
+    assert json.loads(result.stdout)["log_path"].startswith(str(config_output.resolve()))
     assert not (invocation_dir / "relative-output").exists()
+    assert list(invocation_dir.iterdir()) == []
 
 
-def test_scheduler_connection_for_config_outside_project_is_refused(tmp_path, monkeypatch):
+def test_a_session_for_a_config_outside_a_project_is_refused(tmp_path, monkeypatch):
     config_path = tmp_path / "config.yaml"
     config_path.write_text("run:\n  output_dir: scheduler-output\n")
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(ContextResolutionError, match="No nerd project found for"):
-        _scheduler_connection(config_path)
+    monkeypatch.delenv("NERD_PROJECT", raising=False)
+    with pytest.raises(ContextResolutionError, match="No NERD project found"):
+        open_session(config_path=config_path)
     assert not (tmp_path / "scheduler-output").exists()
 
 
@@ -108,12 +98,14 @@ def test_config_inside_project_selects_that_project_from_any_cwd(cli_runner, tmp
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
 
-    assert ProjectContext().resolve_database(config_path=config_path) == (
-        root / ".nerd" / "nerd.sqlite"
-    ).resolve()
+    assert ProjectContext().resolve_project(config_path=config_path).root == root.resolve()
     cfg, project = resolve_config(config_path)
     assert project.root == root.resolve()
     assert cfg["run"]["output_dir"] == str((root / "outputs").resolve())
+    session = open_session(config_path=config_path)
+    assert session.root == root.resolve()
+    assert session.inputs_store == (root / ".nerd" / "inputs.sqlite").resolve()
+    session.close()
 
 
 def test_config_project_and_cwd_project_must_agree(cli_runner, tmp_path, monkeypatch):
@@ -125,19 +117,15 @@ def test_config_project_and_cwd_project_must_agree(cli_runner, tmp_path, monkeyp
     monkeypatch.chdir(second)
 
     with pytest.raises(ContextResolutionError, match="belongs to project 'first'.*project 'second'"):
-        ProjectContext().resolve_database(config_path=config_path)
+        ProjectContext().resolve_project(config_path=config_path)
     result = cli_runner.invoke(app, ["run", "create", str(config_path)])
     assert result.exit_code == 1
     assert "belongs to project 'first'" in result.output
     # An explicit --project settles the choice.
-    assert ProjectContext(project=first).resolve_database(config_path=config_path) == (
-        first / ".nerd" / "nerd.sqlite"
-    ).resolve()
+    assert ProjectContext(project=first).resolve_project(config_path=config_path).root == first.resolve()
 
 
 def test_config_show_resolved_lists_yaml_sheet_and_trace_paths(cli_runner, tmp_path, monkeypatch):
-    import json
-
     configs = tmp_path / "configs"
     sheets = configs / "to_import"
     sheets.mkdir(parents=True)
@@ -146,7 +134,6 @@ def test_config_show_resolved_lists_yaml_sheet_and_trace_paths(cli_runner, tmp_p
         "reaction_time,probe,probe_concentration,rt_protocol,treated,buffer,construct,done_by\n"
         "s1,../../fastq,a.fq,b.fq,rg,25,1,30,dms,0.01,MRT,1,buf,wt,EKC\n"
     )
-    # config validation now checks the sheet's rows, so its FASTQs must exist.
     (tmp_path / "fastq").mkdir()
     for name in ("a.fq", "b.fq"):
         (tmp_path / "fastq" / name).write_text("")
@@ -159,18 +146,34 @@ def test_config_show_resolved_lists_yaml_sheet_and_trace_paths(cli_runner, tmp_p
         "        peak_trace:\n          path: ../data/b.csv\n"
     )
     monkeypatch.chdir(tmp_path)  # outside any project: show still works
+    monkeypatch.delenv("NERD_PROJECT", raising=False)
 
     result = cli_runner.invoke(app, ["config", "show", str(create), "--resolved", "--json"])
     assert result.exit_code == 0, result.output
-    paths = json.loads(result.output)["resolved_input_paths"]
+    payload = json.loads(result.output)
+    paths = payload["resolved_input_paths"]
     assert paths["create.samples"] == str((sheets / "samples.csv").resolve())
+    # A sheet's fq_dir resolves against the sheet (two levels up here), not the YAML or the cwd.
     assert paths["create.samples[samples.csv row 2].fq_dir"] == str((tmp_path / "fastq").resolve())
+    assert payload["inputs_store"] is None  # no project, so no store
 
     loaded = load_config(nmr)
     from nerd.configuration import _collect_paths
     paths = _collect_paths(loaded, "nmr_create")
     assert paths["nmr_create.reactions[0].trace_files.decay_trace"] == str((tmp_path / "data/a.csv").resolve())
     assert paths["nmr_create.reactions[0].trace_files.peak_trace.path"] == str((tmp_path / "data/b.csv").resolve())
+
+
+def test_config_show_resolved_names_the_store_files_in_a_project(cli_runner, tmp_path):
+    root = tmp_path / "proj"
+    assert cli_runner.invoke(app, ["init", str(root)]).exit_code == 0
+    config = root / "fit.yaml"
+    config.write_text("run:\n  label: x\ntempgrad:\n  mode: arrhenius\n  data_source: nmr\n")
+    result = cli_runner.invoke(app, ["config", "show", str(config), "--resolved"])
+    assert result.exit_code == 0, result.output
+    assert "inputs_store: %s" % (root / ".nerd" / "inputs.sqlite").resolve() in result.output
+    assert "results_file: %s" % (root / ".nerd" / "results").resolve() in result.output
+    assert "workflow: tempgrad" in result.output
 
 
 def test_config_validate_outside_a_project_reports_search_roots(cli_runner, tmp_path, monkeypatch):

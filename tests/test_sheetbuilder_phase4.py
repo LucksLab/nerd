@@ -1,4 +1,4 @@
-"""Integration coverage between the sample-input helper and Phase 4 projects."""
+"""The sample-input helper (nerd.sheetbuilder) and the web UI in a 0.3 project."""
 
 from __future__ import annotations
 
@@ -26,11 +26,9 @@ from nerd.sheetbuilder.model import Sheet
 from nerd.sheetbuilder.session import Session
 
 
-def _init_project(cli_runner, root: Path, *, database: str = ".nerd/nerd.sqlite",
-                  output: str = "outputs"):
+def _init_project(cli_runner, root: Path, *, output: str = "outputs"):
     result = cli_runner.invoke(app, [
-        "init", str(root), "--name", "EKC.07.00.000",
-        "--database", database, "--output-dir", output,
+        "init", str(root), "--name", "EKC.07.00.000", "--output-dir", output,
     ])
     assert result.exit_code == 0, result.output
     return load_project(root)
@@ -216,57 +214,48 @@ def test_timepoint_index_does_not_infer_undelimited_tp_text():
     assert timepoint_index(row) is None
 
 
-def test_session_uses_phase4_database_output_and_draft_location(cli_runner, tmp_path):
+def test_session_uses_the_project_inputs_store_output_and_draft_location(cli_runner, tmp_path):
     root = tmp_path / "project"
-    project = _init_project(
-        cli_runner, root, database="state/controller.sqlite", output="results"
-    )
+    project = _init_project(cli_runner, root, output="results")
 
     session = Session()
-    info = session.connect(str(root), None, "import-01")
+    info = session.connect(str(root), "import-01")
 
     assert session.project_config == project
     assert session.project_dir == root.resolve()
-    assert session.db_path == (root / "state" / "controller.sqlite").resolve()
+    assert session.inputs_store == (root / ".nerd" / "inputs.sqlite").resolve()
     assert session.output_dir == (root / "results").resolve()
     assert session.draft_path == (root / ".nerd" / "sample-draft.json").resolve()
     assert info["project_id"] == "EKC.07.00.000"
-    assert not (root / "nerd.sqlite").exists()
+    assert info["inputs_store"] == str(session.inputs_store) and info["is_new_store"] is False
+    assert info["db_entity_counts"] == {"construct": 0, "buffer": 0, "sequencing_run": 0}
+    assert not list(root.rglob("nerd.sqlite"))
 
 
-def test_session_accepts_project_toml_and_project_relative_db_override(cli_runner, tmp_path):
+def test_session_accepts_project_toml(cli_runner, tmp_path):
     root = tmp_path / "project"
     project = _init_project(cli_runner, root)
     session = Session()
 
-    session.connect(str(project.source_path), "scratch/helper.sqlite", "import-01")
+    session.connect(str(project.source_path), "import-01")
 
     assert session.project_dir == root.resolve()
     assert session.project_config == project
-    assert session.db_path == (root / "scratch" / "helper.sqlite").resolve()
-    assert session.db_path.is_file()
 
 
-def test_legacy_session_keeps_legacy_database_and_draft_locations(tmp_path):
-    root = tmp_path / "legacy"
-    session = Session()
-
-    session.connect(str(root), None, "import-01")
-
-    assert session.project_config is None
-    assert session.db_path == (root / "nerd.sqlite").resolve()
-    assert session.output_dir == root.resolve()
-    assert session.draft_path == (root / ".nerd_sample_draft.json").resolve()
+def test_session_needs_a_project(tmp_path):
+    folder = tmp_path / "not-a-project"
+    folder.mkdir()
+    with pytest.raises(ValueError, match="No nerd project at .*nerd project new"):
+        Session().connect(str(folder), "import-01")
+    assert list(folder.iterdir()) == []
 
 
-def test_phase4_export_inherits_project_defaults_and_quotes_commands(cli_runner, tmp_path):
+def test_project_export_inherits_project_defaults_and_quotes_commands(cli_runner, tmp_path):
     root = tmp_path / "project with spaces"
     project = _init_project(cli_runner, root, output="analysis outputs")
 
-    result = export(
-        Sheet(), EntityCatalog(), str(root), "sample-import",
-        db_path=str(project.database), project_config=project,
-    )
+    result = export(Sheet(), EntityCatalog(), str(root), "sample-import", project_config=project)
     config_path = root / "configs" / "create_probing_samples.yaml"
     authored = yaml.safe_load(config_path.read_text())
     resolved, selected_project = resolve_config(
@@ -277,47 +266,27 @@ def test_phase4_export_inherits_project_defaults_and_quotes_commands(cli_runner,
     assert resolved["run"]["output_dir"] == str(project.output_dir)
     assert resolved["run"]["executor"] == project.default_executor
     assert selected_project == project
-    assert validate_config(resolved, workflow="create") == "create"
+    assert validate_config(resolved, workflow="create", check_inputs=False) == "create"
+    assert result["configs"] == [str(config_path)]
     assert "'" in result["commands"][-1]
     assert "--project" in result["commands"][-1]
     assert "--db" not in result["commands"][-1]
 
 
-def test_phase4_export_preserves_explicit_database_override(cli_runner, tmp_path):
-    root = tmp_path / "project"
-    project = _init_project(cli_runner, root)
-    override = root / "scratch" / "helper.sqlite"
-
-    result = export(
-        Sheet(), EntityCatalog(), str(root), "sample-import",
-        db_path=str(override), project_config=project,
-    )
-
-    command = result["commands"][-1]
-    assert "--project" in command
-    assert "--db" in command
-    assert str(override) in command
-
-
-def test_legacy_export_remains_self_contained_and_quotes_database(tmp_path):
-    root = tmp_path / "legacy project"
+def test_export_without_a_project_is_self_contained_and_quoted(tmp_path):
+    root = tmp_path / "loose folder"
     root.mkdir()
-    database = root / "legacy database.sqlite"
 
-    result = export(
-        Sheet(), EntityCatalog(), str(root), "sample-import", db_path=str(database)
-    )
-    authored = yaml.safe_load(
-        (root / "configs" / "create_probing_samples.yaml").read_text()
-    )
+    result = export(Sheet(), EntityCatalog(), str(root), "sample-import")
+    authored = yaml.safe_load((root / "configs" / "create_probing_samples.yaml").read_text())
 
     assert authored["run"]["output_dir"] == ".."
-    assert "--db" in result["commands"][-1]
+    assert "--project" not in result["commands"][-1]
     assert "'" in result["commands"][-1]
 
 
 @pytest.mark.parametrize("mode", ["create", "edit", "view", "analyze"])
-def test_webui_modes_use_global_phase4_project_context(
+def test_webui_modes_use_global_project_context(
     cli_runner, tmp_path, monkeypatch, mode,
 ):
     root = tmp_path / "project"
@@ -328,7 +297,7 @@ def test_webui_modes_use_global_phase4_project_context(
     ])
 
     assert result.exit_code == 0, result.output
-    assert "database: %s" % project.database in result.output
+    assert "inputs_store: %s" % project.inputs_store in result.output
     assert "output_directory: %s" % project.output_dir in result.output
     assert observed["host"] == "127.0.0.1"
     assert observed["port"] == WEBUI_DEFAULT_PORTS[mode]
@@ -337,13 +306,13 @@ def test_webui_modes_use_global_phase4_project_context(
     from nerd.webui.app import session
     import nerd.webui.app as webui_module
     assert session.project_config == project
-    assert session.db_path == project.database
-    assert webui_module._state(save=False)["mode"] == mode
-    if mode in {"view", "analyze"}:
-        assert session.conn.execute("PRAGMA query_only").fetchone()[0] == 1
+    assert session.inputs_store == project.inputs_store
+    state = webui_module._state(save=False)
+    assert state["mode"] == mode and state["inputs_store"] == str(project.inputs_store)
+    assert "db_path" not in state
 
 
-def test_webui_create_discovers_phase4_project_from_nested_directory(
+def test_webui_create_discovers_project_from_nested_directory(
     cli_runner, tmp_path, monkeypatch,
 ):
     root = tmp_path / "project"
@@ -357,7 +326,7 @@ def test_webui_create_discovers_phase4_project_from_nested_directory(
 
     assert result.exit_code == 0, result.output
     assert "project: %s" % root.resolve() in result.output
-    assert "database: %s" % project.database in result.output
+    assert "inputs_store: %s" % project.inputs_store in result.output
 
 
 def test_webui_explicit_port_override_is_preserved(cli_runner, tmp_path, monkeypatch):
@@ -406,273 +375,183 @@ def test_webui_serve_command_is_removed(cli_runner):
     assert result.exit_code != 0
 
 
-def test_webui_construct_region_edit_preserves_ids(cli_runner, tmp_path):
+# ---------------------------------------------------------------- web UI endpoints
+# Called as plain functions: FastAPI's TestClient needs httpx, which nerd does not install.
+
+@pytest.fixture
+def webui():
     import nerd.webui.app as webui_module
 
+    yield webui_module
+    webui_module.set_mode("create")
+    webui_module.session.last_export = None
+
+
+def _middleware_status(webui_module, method, path):
+    """What the workspace-mode middleware answers for a request (200 when it lets it through)."""
+    request = SimpleNamespace(method=method, url=SimpleNamespace(path=path))
+
+    async def call_next(_request):
+        return SimpleNamespace(status_code=200, headers={})
+
+    response = asyncio.run(webui_module.enforce_workspace_mode(request, call_next))
+    return response.status_code, getattr(response, "body", b"").decode()
+
+
+@pytest.mark.parametrize("mode", ["edit", "view", "analyze"])
+def test_only_the_create_workspace_writes(webui, mode):
+    webui.set_mode(mode)
+    for method, path in [("POST", "/api/rows/add"), ("POST", "/api/import"), ("PATCH", "/api/database/probe-samples"),
+                         ("DELETE", "/api/tokens/x")]:
+        status, body = _middleware_status(webui, method, path)
+        assert status == 403 and ("Web UI %s mode is read-only." % mode) in body
+    for path in ("/api/session/connect", "/api/shutdown"):
+        assert _middleware_status(webui, "POST", path)[0] == 200
+    assert _middleware_status(webui, "GET", "/api/database/entities")[0] == 200
+    webui.set_mode("create")
+    assert _middleware_status(webui, "POST", "/api/import")[0] == 200
+
+
+def test_the_edit_workspace_says_editing_returns_later(webui):
+    webui.set_mode("edit")
+    status, body = _middleware_status(webui, "PATCH", "/api/database/probe-samples")
+    assert status == 403 and "Editing inputs returns in a later release" in body
+
+
+def test_the_0_2_write_endpoints_are_gone(webui):
+    routes = {(method, route.path) for route in webui.app.routes for method in getattr(route, "methods", ())}
+    assert not {path for method, path in routes if method in {"PATCH", "PUT"}}
+    for path in ("/api/database/probe-samples", "/api/database/probe-samples/bulk",
+                 "/api/database/constructs/base-regions"):
+        assert not any(p == path for _, p in routes)
+    for name in ("ProbeSampleUpdate", "update_probe_sample", "update_construct_base_regions"):
+        assert not hasattr(webui, name)
+    assert ("POST", "/api/import") in routes
+
+
+@pytest.mark.parametrize("mode", ["view", "edit"])
+def test_browse_workspaces_read_the_project_inputs(webui, tmp_path, mode):
+    from tests.helpers_read import GROUP, fit_project
+
+    project = fit_project(tmp_path)
+    webui.set_mode(mode)
+    info = webui.connect(webui.ConnectRequest(project_dir=str(project["root"])))
+    assert info["is_new_store"] is False and info["db_entity_counts"]["construct"] == 2
+
+    browsed = webui.database_entities()
+    assert browsed["mode"] == mode
+    assert {c["disp_name"] for c in browsed["entities"]["construct"]} == {"4U_wt", "tiny"}
+    assert sorted(s["sample_name"] for s in browsed["entities"]["probe_sample"]) == ["control", "time-30", "time-60"]
+    assert [g["rg_label"] for g in browsed["reaction_groups"]] == [GROUP]
+
+    rows = webui.nt_rows(construct_id=project["construct_id"])
+    assert rows["source"] == "database"
+    assert [(r["site"], r["base"]) for r in rows["nt_rows"]][:3] == [(1, "A"), (2, "A"), (3, "C")]
+    with pytest.raises(HTTPException) as missing:
+        webui.nt_rows(construct_id="con_missing")
+    assert missing.value.status_code == 404
+
+
+def test_analyze_endpoints_read_through_the_project_reader(webui, tmp_path):
+    from tests.helpers_read import fit_project
+
+    project = fit_project(tmp_path)
+    webui.set_mode("analyze")
+    webui.connect(webui.ConnectRequest(project_dir=str(project["root"])))
+    catalog = webui.get_analysis_catalog()
+    (group,) = catalog["reaction_groups"]
+    run = catalog["fmod_runs"][0]
+    rates = webui.get_modification_rates([run["fmod_run_id"]], "modrate")
+    assert len(rates["values"]) == 12
+    assert webui.get_timecourse_options(group["rg_id"])["sites"][0]["site_base"] == "1A"
+    assert webui.get_kinetic_rates([group["rg_id"]], "modrate")["values"] == []  # no timecourse result yet
+    with pytest.raises(HTTPException) as unknown:
+        webui.get_kinetic_rates([999], "modrate")
+    assert unknown.value.status_code == 400 and "reload the page" in unknown.value.detail
+
+
+def test_import_needs_a_generated_sheet_first(webui, cli_runner, tmp_path):
     root = tmp_path / "project"
-    project = _init_project(cli_runner, root)
-    webui_module.set_mode("edit")
-    webui_module.session.connect(str(root), None, "sample_import")
-    conn = webui_module.session.conn
-    with conn:
-        cursor = conn.execute(
-            "INSERT INTO meta_constructs (family, name, version, sequence, disp_name) "
-            "VALUES (?, ?, ?, ?, ?)",
-            ("switch", "WT", "v1", "ACGU", "switch_WT_v1"),
-        )
-        construct_id = cursor.lastrowid
-        conn.executemany(
-            "INSERT INTO meta_nucleotides (construct_id, site, base, base_region) "
-            "VALUES (?, ?, ?, ?)",
-            [
-                (construct_id, 1, "A", "0"),
-                (construct_id, 2, "C", "0"),
-                (construct_id, 3, "G", "1"),
-                (construct_id, 4, "U", "1"),
-            ],
-        )
-    before = conn.execute(
-        "SELECT id, site FROM meta_nucleotides WHERE construct_id = ? ORDER BY site",
-        (construct_id,),
-    ).fetchall()
-
-    request = webui_module.BaseRegionUpdate(
-        construct_id=construct_id,
-        rows=[
-            {"site": 1, "base_region": "0"},
-            {"site": 2, "base_region": "1"},
-            {"site": 3, "base_region": "1"},
-            {"site": 4, "base_region": "2"},
-        ],
-    )
-    result = webui_module.update_construct_base_regions(request)
-    after = conn.execute(
-        "SELECT id, site, base_region FROM meta_nucleotides "
-        "WHERE construct_id = ? ORDER BY site",
-        (construct_id,),
-    ).fetchall()
-
-    assert result["changed"] == 2
-    assert [(row["id"], row["site"]) for row in before] == [
-        (row["id"], row["site"]) for row in after
-    ]
-    assert [row["base_region"] for row in after] == ["0", "1", "1", "2"]
-    assert (root / ".nerd" / "maintenance.jsonl").is_file()
+    _init_project(cli_runner, root)
+    webui.set_mode("create")
+    webui.connect(webui.ConnectRequest(project_dir=str(root)))
+    with pytest.raises(HTTPException) as info:
+        webui.import_generated()
+    assert info.value.status_code == 400 and "Generate the sheet first" in info.value.detail
 
 
-def test_webui_construct_region_edit_rejects_invalid_annotation_atomically(
-    cli_runner, tmp_path,
-):
-    import nerd.webui.app as webui_module
+def _fill_sheet(session, root):
+    """A staged construct, buffer and sequencing run, and one time axis of three samples."""
+    session.catalog.stage("construct", {
+        "family": "fam", "name": "WT", "version": "1", "sequence": "aCGu", "disp_name": "wt",
+        "nt_rows": [{"site": i, "base": b, "base_region": "1"} for i, b in enumerate("ACGU", start=1)]})
+    session.catalog.stage("buffer", {"name": "hepes", "disp_name": "HEPES_7.5", "pH": 7.5, "composition": "50 mM HEPES"})
+    session.catalog.stage("sequencing_run", {"run_name": "run1", "date": "260101", "sequencer": "MiSeq",
+                                             "run_manager": "EKC"})
+    fastq = root / "fastq"
+    fastq.mkdir()
+    for name, time_s, treated in (("s0", 0, 0), ("s30", 30, 1), ("s60", 60, 1)):
+        for read in ("R1", "R2"):
+            (fastq / ("%s_%s.fastq.gz" % (name, read))).write_text("@r\nA\n+\nI\n")
+        session.sheet.add_row({
+            "sequencing_run_name": "run1", "sample_name": name, "fq_source": "local", "fq_dir": "../../fastq",
+            "r1_file": "%s_R1.fastq.gz" % name, "r2_file": "%s_R2.fastq.gz" % name, "reaction_group": "g25",
+            "temperature": 25, "replicate": 1, "reaction_time": time_s, "probe": "dms",
+            "probe_concentration": 0.0158 if treated else 0, "RT": "MRT", "treated": treated,
+            "buffer": "HEPES_7.5", "construct": "wt", "done_by": "EKC"})
+
+
+def test_generate_then_import_runs_the_create_task(webui, cli_runner, tmp_path):
+    from nerd.read import open_project_reader
 
     root = tmp_path / "project"
     _init_project(cli_runner, root)
-    webui_module.set_mode("edit")
-    webui_module.session.connect(str(root), None, "sample_import")
-    conn = webui_module.session.conn
-    with conn:
-        cursor = conn.execute(
-            "INSERT INTO meta_constructs (family, name, version, sequence, disp_name) "
-            "VALUES (?, ?, ?, ?, ?)",
-            ("switch", "WT", "v1", "AC", "switch_WT_v1"),
-        )
-        construct_id = cursor.lastrowid
-        conn.executemany(
-            "INSERT INTO meta_nucleotides (construct_id, site, base, base_region) "
-            "VALUES (?, ?, ?, ?)",
-            [(construct_id, 1, "A", "1"), (construct_id, 2, "C", "2")],
-        )
+    webui.set_mode("create")
+    webui.connect(webui.ConnectRequest(project_dir=str(root), label="webui-import"))
+    _fill_sheet(webui.session, root)
 
-    request = webui_module.BaseRegionUpdate(
-        construct_id=construct_id,
-        rows=[
-            {"site": 1, "base_region": "1"},
-            {"site": 2, "base_region": "1"},
-        ],
-    )
-    with pytest.raises(HTTPException, match="cannot consist entirely of 1s"):
-        webui_module.update_construct_base_regions(request)
+    generated = webui.generate(webui.GenerateRequest())
+    assert generated["validation"]["ok"] and len(generated["result"]["configs"]) == 2
+    imported = webui.import_generated()
 
-    saved = conn.execute(
-        "SELECT base_region FROM meta_nucleotides WHERE construct_id = ? ORDER BY site",
-        (construct_id,),
-    ).fetchall()
-    assert [row["base_region"] for row in saved] == ["1", "2"]
+    assert imported["ok"] is True
+    meta, samples = imported["outcomes"]
+    assert (meta["config"], meta["status"], samples["config"], samples["status"]) == (
+        "create_meta.yaml", "completed", "create_probing_samples.yaml", "completed")
+    assert meta["task_id"].startswith("tsk_") and samples["task_id"].startswith("tsk_")
+    assert meta["counts"]["sequencing_runs"] == 1
+    assert (samples["counts"]["samples"], samples["counts"]["reaction_groups"]) == (3, 1)
+    assert any("No lab is joined" in issue["line"] for issue in meta["issues"])
+    assert all(issue["severity"] == "warning" for o in imported["outcomes"] for issue in o["issues"])
+    # The catalog now comes from the store: the staged entities resolve to stored rows.
+    assert imported["state"]["db_entity_counts"] == {"construct": 1, "buffer": 1, "sequencing_run": 1}
+    conn = open_project_reader(root)
+    try:
+        assert [r[0] for r in conn.execute("SELECT sample_name FROM samples ORDER BY sample_name")] == [
+            "s0", "s30", "s60"]
+        assert conn.execute("SELECT COUNT(*) FROM core_tasks").fetchone()[0] == 2
+    finally:
+        conn.close()
 
 
-def test_webui_edit_can_correct_probe_sample_creation_fields(cli_runner, tmp_path):
-    import nerd.webui.app as webui_module
-
+def test_a_failed_import_stops_before_the_samples(webui, cli_runner, tmp_path):
     root = tmp_path / "project"
     _init_project(cli_runner, root)
-    webui_module.set_mode("edit")
-    webui_module.session.connect(str(root), None, "sample_import")
-    conn = webui_module.session.conn
-    with conn:
-        construct_id = conn.execute(
-            "INSERT INTO meta_constructs (family, name, version, sequence, disp_name) "
-            "VALUES ('switch', 'WT', 'v1', 'AC', 'switch_WT')"
-        ).lastrowid
-        buffer_id = conn.execute(
-            "INSERT INTO meta_buffers (name, pH, composition, disp_name) "
-            "VALUES ('fold', 7.0, 'salt', 'folding')"
-        ).lastrowid
-        seqrun_id = conn.execute(
-            "INSERT INTO sequencing_runs (run_name, date, sequencer, run_manager) "
-            "VALUES ('run-1', '2026-08-21', 'NovaSeq', 'EKC')"
-        ).lastrowid
-        sample_id = conn.execute(
-            "INSERT INTO sequencing_samples "
-            "(seqrun_id, sample_name, fq_source, fq_dir, r1_file, r2_file) "
-            "VALUES (?, 'sample_q', 'local', '/reads', 'r1.fastq.gz', 'r2.fastq.gz')",
-            (seqrun_id,),
-        ).lastrowid
-        conn.execute(
-            "INSERT INTO probe_reaction_groups (rg_id, rg_label) VALUES (1, 'group-1')"
-        )
-        reaction_id = conn.execute(
-            "INSERT INTO probe_reactions "
-            "(rg_id, s_id, construct_id, buffer_id, temperature, replicate, "
-            "reaction_time, probe_concentration, probe, rt_protocol, done_by, treated) "
-            "VALUES (1, ?, ?, ?, 25, 1, 30, 0.01, 'DMS', 'MRT', 'EKC', 'q')",
-            (sample_id, construct_id, buffer_id),
-        ).lastrowid
+    webui.set_mode("create")
+    webui.connect(webui.ConnectRequest(project_dir=str(root)))
+    _fill_sheet(webui.session, root)
+    # nt_info bases that disagree with the sequence: the meta import refuses the construct.
+    webui.session.catalog.staged["construct"][0]["sequence"] = "aCGg"
+    webui.generate(webui.GenerateRequest(ignore_errors=True))
 
-    catalog = webui_module.database_entities()
-    record = catalog["entities"]["probe_sample"][0]
-    assert record["sample_name"] == "sample_q"
-    assert record["treated"] == "q"
-    assert catalog["reaction_groups"] == [{"rg_id": 1, "rg_label": "group-1"}]
+    imported = webui.import_generated()
 
-    request = webui_module.ProbeSampleUpdate(**{
-        **record,
-        "sample_name": "sample_corrected",
-        "treated": 1,
-        "reaction_time": 45,
-    })
-    result = webui_module.update_probe_sample(request)
-
-    assert result["record"]["sample_name"] == "sample_corrected"
-    assert result["record"]["treated"] == 1
-    assert result["record"]["reaction_time"] == 45
-    assert result["record"]["sample_id"] == sample_id
-    assert result["record"]["reaction_id"] == reaction_id
-    assert conn.execute(
-        "SELECT sample_name FROM sequencing_samples WHERE id = ?", (sample_id,)
-    ).fetchone()[0] == "sample_corrected"
-    assert conn.execute(
-        "SELECT treated FROM probe_reactions WHERE id = ?", (reaction_id,)
-    ).fetchone()[0] == 1
-
-
-def test_webui_probe_sample_edit_rejects_invalid_treated_atomically(cli_runner, tmp_path):
-    import nerd.webui.app as webui_module
-
-    root = tmp_path / "project"
-    _init_project(cli_runner, root)
-    webui_module.set_mode("edit")
-    webui_module.session.connect(str(root), None, "sample_import")
-    conn = webui_module.session.conn
-    with conn:
-        construct_id = conn.execute(
-            "INSERT INTO meta_constructs (family, name, version, sequence, disp_name) "
-            "VALUES ('switch', 'WT', 'v1', 'AC', 'switch_WT')"
-        ).lastrowid
-        buffer_id = conn.execute(
-            "INSERT INTO meta_buffers (name, pH, composition, disp_name) "
-            "VALUES ('fold', 7.0, 'salt', 'folding')"
-        ).lastrowid
-        seqrun_id = conn.execute(
-            "INSERT INTO sequencing_runs (run_name, date, sequencer, run_manager) "
-            "VALUES ('run-1', '2026-08-21', 'NovaSeq', 'EKC')"
-        ).lastrowid
-        sample_id = conn.execute(
-            "INSERT INTO sequencing_samples "
-            "(seqrun_id, sample_name, fq_source, fq_dir, r1_file, r2_file) "
-            "VALUES (?, 'sample', 'local', '/reads', 'r1.fastq.gz', 'r2.fastq.gz')",
-            (seqrun_id,),
-        ).lastrowid
-        conn.execute("INSERT INTO probe_reaction_groups (rg_id, rg_label) VALUES (1, 'group-1')")
-        conn.execute(
-            "INSERT INTO probe_reactions "
-            "(rg_id, s_id, construct_id, buffer_id, temperature, replicate, "
-            "reaction_time, probe_concentration, probe, rt_protocol, done_by, treated) "
-            "VALUES (1, ?, ?, ?, 25, 1, 30, 0.01, 'DMS', 'MRT', 'EKC', 1)",
-            (sample_id, construct_id, buffer_id),
-        )
-
-    record = webui_module.database_entities()["entities"]["probe_sample"][0]
-    request = webui_module.ProbeSampleUpdate(**{**record, "sample_name": "changed", "treated": 9})
-    with pytest.raises(HTTPException, match="treated must be"):
-        webui_module.update_probe_sample(request)
-    assert conn.execute(
-        "SELECT sample_name FROM sequencing_samples WHERE id = ?", (sample_id,)
-    ).fetchone()[0] == "sample"
-
-
-def test_webui_probe_sample_spreadsheet_bulk_save_is_atomic(cli_runner, tmp_path):
-    import nerd.webui.app as webui_module
-
-    root = tmp_path / "project"
-    _init_project(cli_runner, root)
-    webui_module.set_mode("edit")
-    webui_module.session.connect(str(root), None, "sample_import")
-    conn = webui_module.session.conn
-    with conn:
-        construct_id = conn.execute(
-            "INSERT INTO meta_constructs (family, name, version, sequence, disp_name) "
-            "VALUES ('switch', 'WT', 'v1', 'AC', 'switch_WT')"
-        ).lastrowid
-        buffer_id = conn.execute(
-            "INSERT INTO meta_buffers (name, pH, composition, disp_name) "
-            "VALUES ('fold', 7.0, 'salt', 'folding')"
-        ).lastrowid
-        seqrun_id = conn.execute(
-            "INSERT INTO sequencing_runs (run_name, date, sequencer, run_manager) "
-            "VALUES ('run-1', '2026-08-21', 'NovaSeq', 'EKC')"
-        ).lastrowid
-        conn.execute("INSERT INTO probe_reaction_groups (rg_id, rg_label) VALUES (1, 'group-1')")
-        for index in (1, 2):
-            sample_id = conn.execute(
-                "INSERT INTO sequencing_samples "
-                "(seqrun_id, sample_name, fq_source, fq_dir, r1_file, r2_file) "
-                "VALUES (?, ?, 'local', '/reads', ?, ?)",
-                (seqrun_id, "sample-%s" % index, "r%s-1.fastq.gz" % index,
-                 "r%s-2.fastq.gz" % index),
-            ).lastrowid
-            conn.execute(
-                "INSERT INTO probe_reactions "
-                "(rg_id, s_id, construct_id, buffer_id, temperature, replicate, "
-                "reaction_time, probe_concentration, probe, rt_protocol, done_by, treated) "
-                "VALUES (1, ?, ?, ?, 25, ?, 30, 0.01, 'DMS', 'MRT', 'EKC', 1)",
-                (sample_id, construct_id, buffer_id, index),
-            )
-
-    records = webui_module.database_entities()["entities"]["probe_sample"]
-    requests = [
-        webui_module.ProbeSampleUpdate(**{
-            **records[0], "sample_name": "changed-1", "reaction_time": 45,
-        }),
-        webui_module.ProbeSampleUpdate(**{
-            **records[1], "sample_name": "changed-2", "treated": 9,
-        }),
-    ]
-    with pytest.raises(HTTPException, match="treated must be"):
-        webui_module.update_probe_samples_bulk(
-            webui_module.ProbeSampleBulkUpdate(records=requests)
-        )
-    assert [row[0] for row in conn.execute(
-        "SELECT sample_name FROM sequencing_samples ORDER BY id"
-    ).fetchall()] == ["sample-1", "sample-2"]
-
-    requests[1].treated = 0
-    result = webui_module.update_probe_samples_bulk(
-        webui_module.ProbeSampleBulkUpdate(records=requests)
-    )
-    assert result["changed_records"] == 2
-    assert [row[0] for row in conn.execute(
-        "SELECT sample_name FROM sequencing_samples ORDER BY id"
-    ).fetchall()] == ["changed-1", "changed-2"]
+    assert imported["ok"] is False
+    (meta,) = imported["outcomes"]  # the samples config needs the meta config's rows
+    assert meta["config"] == "create_meta.yaml" and meta["status"] == "failed"
+    errors = [issue["line"] for issue in meta["issues"] if issue["severity"] == "error"]
+    assert errors == ["constructs row 1: construct WT: nt_info base 4 is U but the sequence has G there."]
+    assert meta["counts"]["samples"] == 0
 
 
 def test_webui_create_table_applies_pasted_cells_as_one_batch(cli_runner, tmp_path):
@@ -681,7 +560,7 @@ def test_webui_create_table_applies_pasted_cells_as_one_batch(cli_runner, tmp_pa
     root = tmp_path / "project"
     _init_project(cli_runner, root)
     webui_module.set_mode("create")
-    webui_module.session.connect(str(root), None, "sample_import")
+    webui_module.session.connect(str(root), "sample_import")
     first = webui_module.session.sheet.add_row({"sample_name": "sample-1"})
     second = webui_module.session.sheet.add_row({"sample_name": "sample-2"})
 

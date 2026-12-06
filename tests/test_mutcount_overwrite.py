@@ -1,66 +1,46 @@
-"""Regression coverage for replacing mutation-count values during collection."""
-import sqlite3
-from types import SimpleNamespace
+"""Rerunning mut_count with ``force`` (0.2's overwrite) never loses the counts it would replace.
 
-import pytest
+0.2 deleted a sample's old values when the new ones imported cleanly. 0.3
+keeps every version: a forced rerun is a new version, and a failed one
+leaves the previous version the one later steps read.
+"""
 
-from nerd.db import schema
-from nerd.pipeline.tasks.mut_count import MutCountTask
+from nerd.read import open_project_reader, select_rows
+from tests.helpers_workflows import demo_project, mut_count_config, query, run
+from tests.tasks_store_helpers import results_file
 
 
-@pytest.mark.parametrize('overwrite,valid,ga_valid', [
-    (True, True, True), (False, True, True), (True, False, True),
-    (True, True, False), (True, False, False),
-])
-def test_overwrite_retires_only_successfully_replaced_sample(
-    tmp_path, monkeypatch, overwrite, valid, ga_valid,
-):
-    db = sqlite3.connect(':memory:')
-    db.row_factory = sqlite3.Row
-    for sql in (schema.CREATE_PROBE_FMOD_RUNS, schema.CREATE_PROBE_FMOD_VALUES,
-                schema.CREATE_PROBE_TC_FIT_RUNS):
-        db.executescript(sql)
-    db.executescript('''
-        CREATE TABLE probe_reactions (id INTEGER, s_id INTEGER, construct_id INTEGER, treated INTEGER);
-        CREATE TABLE meta_nucleotides (id INTEGER, construct_id INTEGER, site INTEGER, base TEXT, base_region TEXT);
-        INSERT INTO probe_reactions VALUES (1, 1, 1, 1);
-        INSERT INTO meta_nucleotides VALUES (1, 1, 1, 'A', 'test');
-        INSERT INTO probe_fmod_runs VALUES (1, 'old', '', '', 'old', 'old1', 1);
-        INSERT INTO probe_fmod_runs VALUES (2, 'old', '', '', 'old', 'old2', 1);
-        INSERT INTO probe_fmod_runs VALUES (3, 'old', '', '', 'old', 'other', 2);
-        INSERT INTO probe_tc_fit_runs (id, fit_kind, fmod_run_id) VALUES (1, 'free', 1);
-        INSERT INTO probe_fmod_values (nt_id, fmod_run_id, rxn_id, valtype, fmod_val, read_depth)
-        VALUES (1, 1, 1, 'modrate', .1, 100), (1, 2, 1, 'GAmodrate', .2, 100),
-               (1, 3, 2, 'modrate', .3, 100);
-    ''')
-    sample_dir = tmp_path / 'artifacts' / 'sample'
-    sample_dir.mkdir(parents=True)
-    (sample_dir / 'sample_profile.txt').touch()
-    (sample_dir / 'sample_profile.txtga').touch()
-    def parse(path):
-        ok = ga_valid if str(path).endswith('txtga') else valid
-        return [{'Sequence': 'A' if ok else 'C', 'Modified_rate': '.9',
-                 'Modified_read_depth': '200'}]
-    monkeypatch.setattr('nerd.pipeline.plugins.mutcount.load_mutcount_plugin',
-                        lambda *a, **kw: SimpleNamespace(parse_profile=parse))
-    task = MutCountTask()
-    monkeypatch.setattr(task, '_resolve_sample_names', lambda *a: (['sample'], {}))
-    monkeypatch.setattr(task, '_sample_row_for_name', lambda *a: {'id': 1})
-    inputs = {'plugin': 'shapemapper', 'overwrite': overwrite}
-    if not valid and not ga_valid:
-        with pytest.raises(ValueError):
-            task.consume_outputs(SimpleNamespace(db=db), inputs, {}, tmp_path)
-    else:
-        task.consume_outputs(SimpleNamespace(db=db), inputs, {}, tmp_path)
-    replaced = overwrite and valid and ga_valid
-    old_values = db.execute('SELECT count(*) FROM probe_fmod_values WHERE fmod_run_id IN (1, 2)').fetchone()[0]
-    assert old_values == (0 if replaced else 2)
-    assert db.execute('SELECT count(*) FROM probe_fmod_values WHERE fmod_run_id = 3').fetchone()[0] == 1
-    assert db.execute('SELECT fmod_run_id FROM probe_tc_fit_runs').fetchone()[0] == 1
-    assert db.execute('SELECT count(*) FROM probe_fmod_runs WHERE id = 2').fetchone()[0] == (0 if replaced else 1)
-    if replaced:
-        task.consume_outputs(SimpleNamespace(db=db), inputs, {}, tmp_path)
-        assert db.execute(
-            "SELECT count(*) FROM probe_fmod_values v JOIN probe_fmod_runs r "
-            "ON r.id = v.fmod_run_id WHERE r.s_id = 1"
-        ).fetchone()[0] == 2
+def _read_versions(root):
+    conn = open_project_reader(root)
+    try:
+        return {(row["version"], row["status"]) for row in select_rows(conn, "v_mut_count")}
+    finally:
+        conn.close()
+
+
+def _versions(root):
+    return [tuple(r) for r in query(results_file(root), "SELECT version, status, COUNT(*) FROM results "
+                                                        "WHERE step = 'mut_count' GROUP BY version, status "
+                                                        "ORDER BY version")]
+
+
+def test_a_failed_forced_rerun_keeps_the_previous_counts_and_a_good_one_replaces_them(tmp_path, monkeypatch):
+    root = demo_project(tmp_path, monkeypatch, counted=["70_3"])
+    broken = tmp_path / "broken_shapemapper"  # exits cleanly and writes no profile
+    broken.write_text("#!/bin/sh\nexit 0\n")
+    broken.chmod(0o755)
+    cfg = mut_count_config(["70_3"], force=True)
+    cfg["mut_count"]["tool"] = dict(cfg["mut_count"]["tool"], bin=str(broken))
+
+    failed = run(root, "mut_count", cfg, name="broken.yaml")
+
+    assert failed.status == "failed"
+    assert all("No profile for sample" in item.message for item in failed.summary.failures)
+    assert _versions(root) == [(1, "completed", 7), (2, "failed", 7)]
+    assert _read_versions(root) == {(1, "completed")}  # later steps still read the first counts
+
+    replaced = run(root, "mut_count", mut_count_config(["70_3"], force=True), name="again.yaml")
+
+    assert replaced.status == "completed"
+    assert _versions(root) == [(1, "completed", 7), (2, "failed", 7), (3, "completed", 7)]
+    assert _read_versions(root) == {(3, "completed")}

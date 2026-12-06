@@ -1,69 +1,50 @@
-"""A tempgrad filter naming something absent must fail, not widen the fit."""
+"""A tempgrad filter naming something absent must fail, not widen the fit.
+
+The demo's inputs: construct WT (disp_name 4U_wt), buffer Schwalbe_bistris
+(pH6.5_A), probe dms, eleven time-axis groups and the NMR deg reactions.
+"""
 
 import pytest
 
-from nerd.db import api as db_api
-from nerd.pipeline.tasks.base import TaskContext
-from nerd.pipeline.tasks.tempgrad_fit import TempgradFitTask
+from nerd.errors import SelectionError
+from tests.helpers_workflows import config, demo_project, run, unit_labels
 
 
 @pytest.fixture
-def ctx(tmp_path):
-    conn = db_api.connect(tmp_path / "nerd.sqlite")
-    db_api.init_schema(conn)
-    conn.execute(
-        "INSERT INTO meta_buffers (name, pH, composition, disp_name) VALUES (?, ?, ?, ?)",
-        ("Schwalbe_bistris", 6.5, "150 mM bis-tris", "pH6.5_A"),
-    )
-    conn.execute(
-        "INSERT INTO meta_constructs (family, name, version, sequence, disp_name) "
-        "VALUES (?, ?, ?, ?, ?)",
-        ("Salm_4U_thermometer", "WT", "2", "ACGU", "4U_wt"),
-    )
-    conn.commit()
-    yield TaskContext(
-        db=conn, backend="local", workdir=tmp_path, threads=1, mem_gb=1,
-        time="00:10:00", label="tempgrad", output_dir=str(tmp_path),
-    )
-    conn.close()
+def project(tmp_path, monkeypatch):
+    return demo_project(tmp_path, monkeypatch, nmr=True)
 
 
-def test_known_names_resolve_by_name_or_display_name(ctx):
-    assert TempgradFitTask._resolve_buffer_ids(ctx.db, "schwalbe_bistris") == [1]
-    assert TempgradFitTask._resolve_buffer_ids(ctx.db, ["pH6.5_A"]) == [1]
-    assert TempgradFitTask._resolve_construct_ids(ctx.db, "4u_WT") == [1]
-    assert TempgradFitTask._resolve_buffer_ids(ctx.db, None) is None
+def _dry(root, data_source="timecourse", **filters):
+    cfg = config("tempgrad", {"data_source": data_source, "mode": "arrhenius", "filters": filters})
+    return run(root, "tempgrad", cfg, dry_run=True)
 
 
-@pytest.mark.parametrize("resolver, kind, known", [
-    (TempgradFitTask._resolve_buffer_ids, "buffer", "pH6.5_A"),
-    (TempgradFitTask._resolve_construct_ids, "construct", "4U_wt"),
-])
-def test_unknown_probe_filter_name_is_rejected(ctx, resolver, kind, known):
-    with pytest.raises(ValueError) as excinfo:
-        resolver(ctx.db, ["NOPE"])
+def test_known_names_resolve_by_name_display_name_or_id(tmp_path, monkeypatch):
+    root = demo_project(tmp_path, monkeypatch, counted=["70_3", "75_3"])
+    fitted = run(root, "timecourse", config("timecourse", {"reaction_groups": ["70_3", "75_3"]}), name="fitted.yaml")
+    assert fitted.status == "completed", fitted.summary.failures
 
-    message = str(excinfo.value)
-    assert "filter '%s'" % kind in message
-    assert "'NOPE'" in message
-    assert known in message
-
-
-def test_one_unknown_name_in_a_list_is_rejected(ctx):
-    with pytest.raises(ValueError, match="'NOPE'"):
-        TempgradFitTask._resolve_buffer_ids(ctx.db, ["pH6.5_A", "NOPE"])
+    for filters in ({"construct": "4U_wt", "buffer": "pH6.5_A", "probe": "dms"},
+                    {"construct": ["WT"], "buffer": "Schwalbe_bistris", "probe": "prb_dms"}):
+        (label,) = unit_labels(_dry(root, **filters))
+        assert label.startswith("timecourse|4U_wt=con_") and label.endswith("|70,75C")
+    # A known name that matches no group narrows the selection to nothing.
+    with pytest.raises(SelectionError, match="tempgrad selected no series"):
+        _dry(root, probe="etoh")
 
 
-def test_unknown_buffer_in_nmr_arrhenius_filters_is_rejected(ctx):
-    inputs = {
-        "data_source": "nmr",
-        "filters": {"reaction_type": "deg", "buffer": "NOPE", "species": "dms"},
-    }
+@pytest.mark.parametrize("kind", ["buffer", "construct", "probe"])
+def test_an_unknown_filter_name_is_rejected(project, kind):
+    with pytest.raises(SelectionError, match="No %s 'NOPE' in the inputs" % kind):
+        _dry(project, **{kind: "NOPE"})
 
-    with pytest.raises(ValueError) as excinfo:
-        TempgradFitTask()._series_from_db_arrhenius(ctx, inputs)
 
-    message = str(excinfo.value)
-    assert "filter 'buffer'" in message
-    assert "'NOPE'" in message
-    assert "Schwalbe_bistris" in message
+def test_one_unknown_name_in_a_list_is_rejected(project):
+    with pytest.raises(SelectionError, match="No construct 'NOPE'"):
+        _dry(project, construct=["4U_wt", "NOPE"])
+
+
+def test_an_unknown_buffer_in_nmr_filters_is_rejected(project):
+    with pytest.raises(SelectionError, match="No buffer 'NOPE'"):
+        _dry(project, data_source="nmr", reaction_type="deg", buffer="NOPE")

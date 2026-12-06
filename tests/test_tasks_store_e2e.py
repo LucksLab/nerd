@@ -63,22 +63,22 @@ def test_probing_chain_from_the_demo_sheet(demo):
     assert again.status == "cached" and again.summary.counts["cached"] == 21
     assert statuses(root, "mut_count") == {"completed": 21}
 
-    tc_cfg = write_config(root, "timecourse.yaml", {"run": {"label": "tc"}, "probe_timecourse": {
+    tc_cfg = write_config(root, "timecourse.yaml", {"run": {"label": "tc"}, "timecourse": {
         "reaction_groups": MELTED, "engine_options": {"initial_kdeg": 0.0025}}})
-    fitted = service.run_task("probe_timecourse", tc_cfg, project=root, person="ekc")
+    fitted = service.run_task("timecourse", tc_cfg, project=root, person="ekc")
     assert fitted.status in ("completed", "completed_with_warnings") and fitted.summary.counts["succeeded"] == 3
     _check_run_files(fitted)
 
-    tg_cfg = write_config(root, "tempgrad.yaml", {"run": {"label": "tg"}, "tempgrad_fit": {
+    tg_cfg = write_config(root, "tempgrad.yaml", {"run": {"label": "tg"}, "tempgrad": {
         "mode": "arrhenius", "data_source": "probe_tc", "reaction_groups": MELTED}})
-    series = service.run_task("tempgrad_fit", tg_cfg, project=root, person="ekc")
+    series = service.run_task("tempgrad", tg_cfg, project=root, person="ekc")
     assert series.summary.counts["attempted"] == 1
     _check_run_files(series)
     (row,) = query(results_file(root), "SELECT subject_kind, task_id FROM results WHERE step = 'tempgrad'")
     assert (row["subject_kind"], row["task_id"]) == ("series", series.task_id)
 
     tasks = query(results_file(root), "SELECT task_name, state, owner FROM core_tasks ORDER BY id")
-    assert [r["task_name"] for r in tasks] == ["mut_count", "mut_count", "probe_timecourse", "tempgrad_fit"]
+    assert [r["task_name"] for r in tasks] == ["mut_count", "mut_count", "timecourse", "tempgrad"]
     assert {r["owner"] for r in tasks} == {"ppl_ekc"}
     # Every result points at the task that recorded it.
     orphans = query(results_file(root), "SELECT COUNT(*) FROM results WHERE task_id NOT IN "
@@ -98,9 +98,9 @@ def test_nmr_degradation_fit_and_its_arrhenius(demo):
     _check_run_files(fits)
     assert {c.name for c in fits.summary.checks} >= {"fit_r2", "fit_failures", "missing_trace_failures"}
 
-    tg_cfg = write_config(root, "tempgrad_deg.yaml", {"run": {"label": "arrhenius"}, "tempgrad_fit": {
+    tg_cfg = write_config(root, "tempgrad_deg.yaml", {"run": {"label": "arrhenius"}, "tempgrad": {
         "mode": "arrhenius", "data_source": "nmr", "filters": {"reaction_type": "deg", "buffer": "Schwalbe_bistris"}}})
-    series = service.run_task("tempgrad_fit", tg_cfg, project=root, person="ekc")
+    series = service.run_task("tempgrad", tg_cfg, project=root, person="ekc")
     assert series.status in ("completed", "completed_with_warnings")
     _check_run_files(series)
     rows = query(results_file(root), "SELECT DISTINCT r.id FROM results r JOIN tempgrad_fits f "

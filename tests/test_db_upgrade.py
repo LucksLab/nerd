@@ -1,147 +1,70 @@
-"""Automatic upgrades with backup, read-only opens and `nerd db migrate`."""
+"""nerd 0.3 neither reads nor migrates a 0.2 database: every command refuses it in one line and a hint.
 
-import json
-import shutil
-import sqlite3
-from pathlib import Path
+0.2's upgrade path (``nerd db migrate``, backups, read-only warnings) is gone
+with its database; these tests pin what replaced it.
+"""
+
+from __future__ import annotations
 
 import pytest
 
 from nerd.cli import app
-from nerd.db import api as db_api
-from nerd.db.migrations import LATEST_VERSION, schema_version
+from nerd.read import open_project_reader
+from nerd.sheetbuilder.session import Session
+from nerd.store import LegacyDatabaseError
 
-LEGACY_FIXTURE = Path(__file__).parent / "data" / "legacy_v0.sqlite"
+from tests.helpers_read import make_legacy_database, write_project_toml
 
-
-@pytest.fixture
-def legacy_db(tmp_path):
-    target = tmp_path / "nerd.sqlite"
-    shutil.copy(LEGACY_FIXTURE, target)
-    return target
+HINT = "hint: Create a new project with 'nerd project new' and re-import its samples with 'nerd run create'."
 
 
-def _backups(path):
-    return sorted(path.parent.glob(path.name + ".bak-*"))
+@pytest.fixture(params=[True, False], ids=["released", "with_nerd_meta"])
+def old_project(tmp_path, request):
+    """A 0.2 project: its project.toml and .nerd/nerd.sqlite, and no inputs store."""
+    root = tmp_path / "old"
+    write_project_toml(root, owner=None)
+    database = make_legacy_database(root / ".nerd" / "nerd.sqlite", released=request.param)
+    return root, database, database.read_bytes()
 
 
-def _version(path):
-    conn = sqlite3.connect(path)
-    try:
-        return schema_version(conn)
-    finally:
-        conn.close()
+def _untouched(root, database, before):
+    assert database.read_bytes() == before
+    assert sorted(p.name for p in (root / ".nerd").iterdir()) == ["nerd.sqlite", "project.toml"]
 
 
-def test_upgrade_backs_up_the_old_database(legacy_db):
-    conn = db_api.connect(legacy_db)
-    report = db_api.migrate(conn)
-    conn.close()
-    backups = _backups(legacy_db)
-    assert len(backups) == 1
-    assert backups[0] == report.backup_path
-    assert backups[0].name.startswith("nerd.sqlite.bak-v0-")
-    assert _version(backups[0]) == 0
-    backup = sqlite3.connect(backups[0])
-    assert "task_id" not in {r[1] for r in backup.execute("PRAGMA table_info(probe_tc_fit_runs)")}
-    backup.close()
-    assert _version(legacy_db) == LATEST_VERSION
-
-
-def test_no_backup_for_new_or_current_database(tmp_path):
-    path = tmp_path / "nerd.sqlite"
-    conn = db_api.connect(path)
-    assert db_api.migrate(conn).backup_path is None  # brand-new file
-    assert db_api.migrate(conn).backup_path is None  # already current
-    conn.close()
-    assert _backups(path) == []
-
-
-def test_backup_can_be_skipped(legacy_db):
-    conn = db_api.connect(legacy_db)
-    db_api.init_schema(conn, backup=False)
-    conn.close()
-    assert _backups(legacy_db) == []
-
-
-def _capture_warnings(monkeypatch):
-    messages = []
-    monkeypatch.setattr(
-        db_api.log, "warning", lambda msg, *args: messages.append(msg % args)
-    )
-    return messages
-
-
-def test_read_only_open_does_not_migrate_and_warns(legacy_db, monkeypatch):
-    warnings = _capture_warnings(monkeypatch)
-    conn = db_api.connect(legacy_db, read_only=True)
-    conn.close()
-    assert any("nerd db migrate" in w for w in warnings)
-    assert _version(legacy_db) == 0
-    assert _backups(legacy_db) == []
-
-
-def test_read_only_open_of_current_database_is_quiet(tmp_path, monkeypatch):
-    path = tmp_path / "nerd.sqlite"
-    conn = db_api.connect(path)
-    db_api.init_schema(conn)
-    conn.close()
-    warnings = _capture_warnings(monkeypatch)
-    db_api.connect(path, read_only=True).close()
-    assert warnings == []
-
-
-def test_read_only_open_of_newer_database_warns(tmp_path, monkeypatch):
-    path = tmp_path / "nerd.sqlite"
-    conn = db_api.connect(path)
-    db_api.init_schema(conn)
-    conn.execute("PRAGMA user_version = %d" % (LATEST_VERSION + 1))
-    conn.close()
-    warnings = _capture_warnings(monkeypatch)
-    db_api.connect(path, read_only=True).close()
-    assert any("upgrade nerd" in w for w in warnings)
-
-
-def test_dry_run_writes_nothing(legacy_db):
-    conn = db_api.connect(legacy_db, read_only=True)
-    report = db_api.migrate(conn, dry_run=True)
-    conn.close()
-    assert report.from_version == 0
-    assert [p["version"] for p in report.pending] == list(range(1, LATEST_VERSION + 1))
-    assert report.applied == []
-    assert report.backup_path is not None and not report.backup_path.exists()
-    assert _version(legacy_db) == 0
-
-
-def test_cli_migrate_dry_run_then_apply(cli_runner, legacy_db):
-    result = cli_runner.invoke(app, ["db", "migrate", "--db", str(legacy_db), "--dry-run", "--json"])
-    assert result.exit_code == 0, result.output
-    payload = json.loads(result.stdout)
-    assert payload["dry_run"] is True
-    assert payload["from_version"] == 0
-    assert payload["applied"] == []
-    assert _version(legacy_db) == 0
-
-    result = cli_runner.invoke(app, ["db", "migrate", "--db", str(legacy_db)])
-    assert result.exit_code == 0, result.output
-    assert "schema_version: 0 -> %s" % LATEST_VERSION in result.output
-    assert "backup:" in result.output
-    assert _version(legacy_db) == LATEST_VERSION
-    assert len(_backups(legacy_db)) == 1
-
-    result = cli_runner.invoke(app, ["db", "migrate", "--db", str(legacy_db)])
-    assert result.exit_code == 0, result.output
-    assert "up to date" in result.output
-    assert len(_backups(legacy_db)) == 1
-
-
-def test_cli_migrate_refuses_newer_database(cli_runner, tmp_path):
-    path = tmp_path / "nerd.sqlite"
-    conn = db_api.connect(path)
-    db_api.init_schema(conn)
-    conn.execute("PRAGMA user_version = %d" % (LATEST_VERSION + 1))
-    conn.close()
-    result = cli_runner.invoke(app, ["db", "migrate", "--db", str(path)])
+@pytest.mark.parametrize("args, failure", [
+    (["status"], "Status failed"),
+    (["query", "SELECT 1"], "Query failed"),
+    (["db", "info"], "Store inspection failed"),
+    (["db", "summary"], "Summary failed"),
+    (["db", "check"], "Check failed"),
+    (["export", "mut_count", "--all"], "Export failed"),
+    (["task", "list"], "List failed"),
+])
+def test_commands_refuse_a_0_2_project_in_one_line_and_a_hint(cli_runner, old_project, args, failure):
+    root, database, before = old_project
+    result = cli_runner.invoke(app, ["--project", str(root)] + args)
     assert result.exit_code == 1
-    assert "newer than this nerd supports" in result.output
-    assert _version(path) == LATEST_VERSION + 1
+    assert result.output.splitlines() == [
+        "%s: %s is a nerd 0.2 database, which this nerd does not read or migrate." % (failure, database), HINT]
+    _untouched(root, database, before)
+
+
+def test_db_migrate_is_removed_and_says_what_to_do(cli_runner, old_project, tmp_path):
+    root, database, before = old_project
+    for args in (["--project", str(root), "db", "migrate"], ["db", "migrate"]):
+        result = cli_runner.invoke(app, args)
+        assert result.exit_code == 1
+        assert result.output.splitlines() == [
+            "Error: `nerd db migrate` was removed: nerd 0.3 does not read or migrate 0.2 databases.", HINT]
+    _untouched(root, database, before)
+
+
+def test_the_reader_and_the_web_ui_refuse_a_0_2_project(old_project):
+    root, database, before = old_project
+    with pytest.raises(LegacyDatabaseError, match="nerd 0.2 database") as info:
+        open_project_reader(root)
+    assert "nerd project new" in info.value.hint
+    with pytest.raises(LegacyDatabaseError, match="nerd 0.2 database"):
+        Session().connect(str(root), "sample_import")
+    _untouched(root, database, before)

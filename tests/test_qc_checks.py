@@ -1,16 +1,26 @@
 """Per-workflow QC observations computed from data nerd already has."""
 
+import json
 import math
+from pathlib import Path
 
 import pytest
 
 from nerd import qc
-from nerd.db import api as db_api
+from nerd.pipeline.plugins.mutcount.outputs import read_depth_observations
+from nerd.pipeline.plugins.nmr_fit_kinetics.base import FitResult
+from nerd.pipeline.plugins.nmr_fit_kinetics.qc import fit_observations
+from nerd.pipeline.plugins.tempgrad.base import SeriesFitResult, TempgradResult, TempgradSeries
+from nerd.pipeline.plugins.tempgrad.qc import series_qc
 from nerd.pipeline.plugins.timecourse import base as tc_base
 from nerd.pipeline.plugins.timecourse.base import (
     NucleotideSeries, PerNucleotideFit, RoundResult, TimecourseEngine, TimecourseResult,
 )
-from nerd.pipeline.tasks.timecourse import ProbeTimecourseTask
+from nerd.pipeline.plugins.timecourse.qc import group_qc
+from nerd.steps import nmr_kinetic_fit as nmr_step
+from nerd.tasks import service
+from tests.helpers_tasks import nmr_project, timecourse_project
+from tests.tasks_store_helpers import write_config
 
 
 def _by_name(observations, name):
@@ -39,10 +49,8 @@ def test_timecourse_group_qc_counts_sites_by_reached_round():
         RoundResult("round3_constrained", "completed",
                     per_nt=(_fit(1, 0.3), _fit(2, float("nan")), _fit(3, None))),
     ))
-    task = ProbeTimecourseTask()
-    task._min_points_skips = {7: 4}
-    observations, _, entity, plots = task._group_qc(
-        7, "rgA", [_series(1), _series(2), _series(3)], result)
+    observations, _, entity, plots = group_qc(
+        7, "rgA", [_series(1), _series(2), _series(3)], result, floor=None, min_points_skipped=4)
 
     before, = _by_name(observations, "sites_best_before_constrained")
     assert before["observed"] == 2
@@ -62,11 +70,10 @@ def test_timecourse_group_qc_counts_sites_by_reached_round():
     assert plots  # fits over data for the plotted sites
 
     # Without thresholds nothing is flagged.
-    checks = qc.evaluate("probe_timecourse", observations, {})
+    checks = qc.evaluate("timecourse", observations, {})
     assert {check.status for check in checks} == {"not_configured"}
     # With a threshold the round counts become a warning.
-    checks = qc.evaluate("probe_timecourse", observations,
-                         {"sites_best_before_constrained": {"warn": 0}})
+    checks = qc.evaluate("timecourse", observations, {"sites_best_before_constrained": {"warn": 0}})
     assert [c.status for c in checks if c.name == "sites_best_before_constrained"] == ["warn"]
 
 
@@ -75,10 +82,8 @@ def test_r2_floor_fraction_uses_the_configured_floor():
         RoundResult("round1_free", "completed",
                     per_nt=(_fit(1, 0.1, r2=0.95), _fit(2, 0.2, r2=0.5))),
     ))
-    task = ProbeTimecourseTask()
-    task.qc_thresholds = {"r2_floor_fraction": {"floor": 0.9}}
-    task._min_points_skips = {}
-    observations, _, entity, _ = task._group_qc(1, "1", [_series(1), _series(2)], result)
+    observations, _, entity, _ = group_qc(1, "1", [_series(1), _series(2)], result, floor=0.9,
+                                          min_points_skipped=0)
     assert _by_name(observations, "r2_floor_fraction")[0]["observed"] == 0.5
     assert entity["round_letter"] == "F"
 
@@ -89,9 +94,7 @@ def test_profiled_kdeg_on_its_search_bound_is_observed():
                     global_params={"log_kdeg": -10.0, "kdeg": math.exp(-10.0), "log_kdeg_err": 0.1},
                     qc_metrics={"bounds_lo": -10.0, "bounds_hi": 5.0, "r2": 0.9}),
     ))
-    task = ProbeTimecourseTask()
-    task._min_points_skips = {}
-    observations, _, entity, _ = task._group_qc(1, "1", [_series(1)], result)
+    observations, _, entity, _ = group_qc(1, "1", [_series(1)], result, floor=None, min_points_skipped=0)
     at_bound, = _by_name(observations, "profiled_kdeg_at_bound")
     assert at_bound["observed"] == 1 and "search bound" in at_bound["message"]
     assert _by_name(observations, "kdeg_rel_error")[0]["observed"] == 0.1
@@ -99,96 +102,88 @@ def test_profiled_kdeg_on_its_search_bound_is_observed():
 
 
 class _FlakyEngine(TimecourseEngine):
+    """Fits every site in round 1, except for the reaction group labelled ``cold``."""
+
     name = "_flaky"
 
     def run(self, request):
-        if request.rg_id == 2:
+        if request.global_metadata.get("rg_label") == "cold":
             raise RuntimeError("did not converge")
         return TimecourseResult(engine=self.name, engine_version="0", metadata={"rg_id": request.rg_id},
                                 rounds=(RoundResult("round1_free", "completed",
-                                                    per_nt=(_fit(1, 0.1),)),))
+                                                    per_nt=tuple(_fit(s.nt_id, 0.1) for s in request.nucleotides)),))
 
 
-@pytest.fixture
-def conn(tmp_path):
-    connection = db_api.connect(tmp_path / "nerd.sqlite")
-    db_api.init_schema(connection)
-    yield connection
-    connection.close()
-
-
-def test_one_failing_reaction_group_gives_partial_success(conn, tmp_path, monkeypatch):
+def test_one_failing_reaction_group_gives_partial_success(tmp_path, monkeypatch):
     monkeypatch.setitem(tc_base._REGISTRY, _FlakyEngine.name, _FlakyEngine)
-    conn.execute("INSERT INTO probe_reaction_groups (rg_id, rg_label) VALUES (1, 'one'), (2, 'two')")
-    conn.commit()
-    monkeypatch.setattr(ProbeTimecourseTask, "_load_rg_dataset",
-                        lambda self, *a, **k: ([_series(1)], {}))
-    monkeypatch.setattr(ProbeTimecourseTask, "_persist_result", lambda self, *a, **k: None)
-    cfg = {"run": {"label": "tc", "output_dir": str(tmp_path / "out"), "backend": "local"},
-           "probe_timecourse": {"engine": _FlakyEngine.name, "reaction_groups": [1, 2],
-                                "rounds": ["round1_free"]}}
+    root, groups = timecourse_project(tmp_path)
+    config = write_config(root, "tc.yaml", {"run": {"label": "tc"}, "timecourse": {
+        "engine": _FlakyEngine.name, "reaction_groups": ["warm", "cold"], "rounds": ["round1_free"]}})
 
-    summary = ProbeTimecourseTask().exec(conn, cfg)
+    summary = service.run_task("timecourse", config, project=root, person="ekc").summary
 
     assert summary.status == "partial_success"
-    assert summary.counts["engine_failures"] == 1
-    assert summary.failures[0].item == "rg two"
+    assert (summary.counts["succeeded"], summary.counts["failed"]) == (1, 1)
+    failure, = summary.failures
+    assert (failure.item, failure.message) == ("cold", "RuntimeError: did not converge")
     engine_check, = [c for c in summary.checks if c.name == "engine_failures"]
     assert engine_check.observed == 1 and engine_check.status == "not_configured"
-    payload = qc.load_task_qc(conn, summary.task_id)
-    assert payload["entities"]["rg"]["2"]["qc_status"] == "fail"
-    assert payload["entities"]["rg"]["1"]["round_letter"] == "F"
+    # The failed group has no result-level checks; the fitted one has its own.
+    assert {c.item for c in summary.checks if c.item and c.item.startswith("rg ")} == {
+        "rg warm", "rg warm · round1_free"}
+    qc_json = next(Path(a.path) for a in summary.artifacts if a.kind == "qc_json")
+    entities = json.loads(qc_json.read_text())["entities"]["reaction_group"]
+    assert entities[groups["cold"]["id"]]["qc_status"] == "fail"
+    assert entities[groups["cold"]["id"]]["status"] == "failed"
+    assert entities[groups["warm"]["id"]]["qc_status"] == "pass"
+    assert entities[groups["warm"]["id"]]["status"] == "completed"
+    # The report plots the fitted group's sites over their data.
+    report = next(Path(a.path) for a in summary.artifacts if a.kind == "report_html").read_text()
+    assert report.startswith("<!doctype html>") and "<svg" in report
 
 
-def test_nmr_fit_failure_is_recorded_and_the_rest_still_fit(tmp_path):
-    from nerd.pipeline.tasks import _nmr_common
-    from nerd.pipeline.tasks.nmr_kinetic_fit import NmrKineticFitTask
-    from nerd.pipeline.plugins.nmr_fit_kinetics.base import FitResult
+def test_nmr_fit_failures_are_counted_and_the_rest_still_fit(tmp_path, monkeypatch):
+    real = nmr_step.run_nmr_fit
 
-    ctx_db = db_api.connect(tmp_path / "nerd.sqlite")
-    db_api.init_schema(ctx_db)
+    def flaky(unit, work):
+        if unit.data.temperature_c == 30:
+            raise FileNotFoundError("dms_30C.csv")
+        if unit.data.temperature_c == 37:
+            raise RuntimeError("diverged")
+        return real(unit, work)
 
-    class Ctx:
-        db = ctx_db
+    monkeypatch.setattr(nmr_step, "run_nmr_fit", flaky)
+    root, config = nmr_project(tmp_path, temperatures=(25, 30, 37))
 
-    outcomes = [
-        _nmr_common.ReactionOutcome(1, "a", "completed",
-                                    result=FitResult(k_value=2.0, k_error=0.2, r2=0.99, chisq=1.0),
-                                    temperature=25.0),
-        _nmr_common.ReactionOutcome(2, "b", "failed", "missing_trace", "no file"),
-        _nmr_common.ReactionOutcome(3, "c", "failed", "fit_error", "diverged"),
-    ]
+    summary = service.run_task("nmr_kinetic_fit", config, project=root, person="ekc").summary
 
-    class Delegate:
-        def consume_outputs(self, *args, **kwargs):
-            return {"outcomes": outcomes}
+    assert summary.status == "partial_success"
+    assert (summary.counts["succeeded"], summary.counts["failed"]) == (1, 2)
+    task_level = {c.name: c.observed for c in summary.checks if c.item == "task"}
+    assert task_level == {"fit_failures": 1, "missing_trace_failures": 1}
+    assert sorted(f.message for f in summary.failures) == ["Missing trace: dms_30C.csv", "RuntimeError: diverged"]
+    assert {c.name for c in summary.checks if c.item != "task"} == {"fit_r2", "k_rel_error"}
 
-    task = NmrKineticFitTask()
-    task._delegate = lambda fit_type: Delegate()
-    result = task.consume_outputs(Ctx(), {"fit_type": "degradation"}, {}, tmp_path, task_id=None)
 
-    assert result["counts"]["missing_trace_failures"] == 1
-    assert result["counts"]["convergence_failures"] == 1
-    assert result["counts"]["succeeded"] == 1 and result["counts"]["failed"] == 2
-    rel, = _by_name(result["checks"], "k_rel_error")
-    assert rel["observed"] == pytest.approx(0.1)
-    assert _by_name(result["checks"], "fit_r2")[0]["observed"] == 0.99
-    assert {f.code for f in result["failures"]} == {"missing_trace", "fit_error"}
-    ctx_db.close()
+def test_nmr_fit_observations():
+    observations = fit_observations(FitResult(k_value=2.0, k_error=0.2, r2=0.99, chisq=1.0),
+                                    item="reaction a", entity=("nmr_reaction", "a"))
+    assert _by_name(observations, "k_rel_error")[0]["observed"] == pytest.approx(0.1)
+    assert _by_name(observations, "fit_r2")[0]["observed"] == 0.99
+
+    no_error, = _by_name(fit_observations(FitResult(k_value=2.0, k_error=None, r2=0.99, chisq=1.0),
+                                          item="reaction b", entity=None), "k_rel_error")
+    assert no_error["observed"] is None and "no k error" in no_error["message"]
 
 
 def test_tempgrad_checks_rmse_key_and_tm_range():
-    from nerd.pipeline.plugins.tempgrad.base import SeriesFitResult, TempgradResult, TempgradSeries
-    from nerd.pipeline.tasks.tempgrad_fit import TempgradFitTask
-
-    task = TempgradFitTask()
     arr_series = TempgradSeries("s1", [20.0, 30.0, 40.0], [0.1, 0.2, 0.4],
                                 metadata={"temperature_unit": "c", "rg_ids": [3, 4]})
     arr_result = TempgradResult("arrhenius_python", "0", series_results=(SeriesFitResult(
         "s1", params={"activation_energy_kcal_per_mol": 10.0,
                       "activation_energy_err_kcal_per_mol": 0.5, "slope": -5000.0, "intercept": 15.0},
         diagnostics={"r2": 0.98, "rmse_log_k": 0.05}),))
-    observations, entities, plots = task._qc_observations("arrhenius", [arr_series], arr_result)
+    observations, entities, plots = series_qc("arrhenius", [arr_series], arr_result)
     assert _by_name(observations, "ea_rel_error")[0]["observed"] == pytest.approx(0.05)
     fit_r2, = _by_name(observations, "fit_r2")
     assert ["rg", "3"] in fit_r2["entities"] and ["rg", "4"] in fit_r2["entities"]
@@ -199,29 +194,18 @@ def test_tempgrad_checks_rmse_key_and_tm_range():
                                  metadata={"temperature_unit": "c"})
     melt_result = TempgradResult("two_state_melt", "0", series_results=(SeriesFitResult(
         "m1", params={"a": 0.0, "b": -1.0, "c": 0.0, "d": -3.0, "f": 50.0, "g": 75.0}),))
-    observations, _, _ = task._qc_observations("two_state_melt", [melt_series], melt_result)
+    observations, _, _ = series_qc("two_state_melt", [melt_series], melt_result)
     tm, = _by_name(observations, "tm_outside_range_c")
     assert tm["observed"] == pytest.approx(15.0)
 
 
-def test_mut_count_read_depth_and_count_checks(tmp_path):
-    from nerd.pipeline.tasks.mut_count import MutCountTask
-
-    ctx_db = db_api.connect(tmp_path / "nerd.sqlite")
-    db_api.init_schema(ctx_db)
-
-    class Ctx:
-        db = ctx_db
-
-    task = MutCountTask()
-    task.qc_thresholds = {"below_depth_floor_fraction": {"floor": 150}}
-    observations, distributions, _, plots = task._qc_observations(
-        Ctx(), {"s1": [(1, 0), (2, 100), (3, 200)]}, {"s1": 99}, 2, 1)
+def test_mut_count_read_depth_checks():
+    observations = read_depth_observations([0, 100, 200], floor=150, item="sample s1", entity=("sample", "s1"))
     assert _by_name(observations, "read_depth_median")[0]["observed"] == 100
     assert _by_name(observations, "read_depth_min")[0]["observed"] == 0
     assert _by_name(observations, "zero_depth_fraction")[0]["observed"] == pytest.approx(1 / 3)
     assert _by_name(observations, "below_depth_floor_fraction")[0]["observed"] == pytest.approx(2 / 3)
-    assert _by_name(observations, "sequence_mismatches")[0]["observed"] == 2
-    assert _by_name(observations, "samples_skipped")[0]["observed"] == 1
-    assert plots[0]["log_y"] is True
-    ctx_db.close()
+
+    unfloored, = _by_name(read_depth_observations([5, 10], floor=None, item=None, entity=None),
+                          "below_depth_floor_fraction")
+    assert unfloored["observed"] is None and "floor" in unfloored["message"]

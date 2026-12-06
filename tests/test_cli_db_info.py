@@ -1,65 +1,87 @@
-"""`nerd db info` is read-only and reports schema metadata."""
+"""`nerd db info` describes the project's store files, read-only; `nerd db migrate` is gone."""
 
 import json
 import shutil
-import sqlite3
 from pathlib import Path
 
+import nerd
 from nerd.cli import app
-from nerd.db import api as db_api
-from nerd.db.migrations import LATEST_VERSION, schema_version
-from nerd.project import load_project, render_project_toml
+from nerd.project import load_project
+from nerd.store.connect import open_store
+from nerd.store.schema import SCHEMA_VERSION
 
 LEGACY_FIXTURE = Path(__file__).parent / "data" / "legacy_v0.sqlite"
+META = (
+    "run:\n  label: meta\ncreate:\n"
+    "  buffers:\n    - {name: bis, pH: 6.5, composition: x, disp_name: buf}\n"
+)
+FILE_KEYS = {"path", "role", "owner", "project_uuid", "schema_version", "nerd_version", "created_at",
+             "size_bytes", "rows"}
 
-KEYS = {
-    "path", "schema_version", "latest_schema_version", "needs_migration",
-    "nerd_version", "db_uuid", "created_at", "project_id", "project_name",
-    "owner", "tables",
-}
+
+def _snapshot(folder: Path):
+    return {str(p): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
-def test_info_json_on_project_database(cli_runner, tmp_path):
+def test_info_json_describes_the_inputs_store_and_each_results_file(cli_runner, tmp_path):
     root = tmp_path / "proj"
-    (root / ".nerd").mkdir(parents=True)
-    (root / ".nerd" / "project.toml").write_text(render_project_toml("EKC.07.00.002"))
+    assert cli_runner.invoke(app, ["init", str(root)]).exit_code == 0
+    (root / "meta.yaml").write_text(META)
+    assert cli_runner.invoke(app, ["run", "create", str(root / "meta.yaml")]).exit_code == 0
     project = load_project(root)
-    conn = db_api.connect(project.database)
-    db_api.init_schema(conn)
-    db_api.begin_task(conn, "t", "global", None, "local", "/tmp", "t", None)
-    conn.close()
+    results = root / ".nerd" / "results"
+    open_store(results / "smf.sqlite", "results", create=True, owner="smf",
+               project_uuid=project.project_uuid).close()
+    open_store(results / "smf (1).sqlite", "results", create=True, owner="smf",
+               project_uuid=project.project_uuid).close()
+    before = _snapshot(root / ".nerd")
 
     result = cli_runner.invoke(app, ["db", "info", "--project", str(root), "--json"])
+
     assert result.exit_code == 0, result.output
     info = json.loads(result.stdout)
-    assert set(info) == KEYS
-    assert info["schema_version"] == LATEST_VERSION == 3
-    assert info["needs_migration"] is False
-    assert info["project_id"] == "EKC.07.00.002"
-    assert info["owner"] is None
-    assert info["db_uuid"]
-    assert info["tables"]["core_tasks"] == 1
-    assert info["tables"]["nerd_meta"] > 0
+    assert info["schema_version"] == "2.0" and info["project_root"] == str(root.resolve())
+    inputs, smf = info["files"]
+    assert set(inputs) == FILE_KEYS
+    assert inputs["role"] == "inputs" and inputs["owner"] == "ppl_%s" % project.owner
+    assert inputs["project_uuid"] == project.project_uuid
+    assert int(inputs["schema_version"]) == SCHEMA_VERSION
+    assert inputs["nerd_version"] == nerd.__version__
+    assert inputs["rows"]["buffers"] == 1 and inputs["rows"]["core_tasks"] == 1
+    assert (smf["role"], smf["owner"]) == ("results", "ppl_smf")
+    # A second copy of a person's file is skipped, with the reason.
+    (skipped,) = info["skipped"]
+    assert skipped["path"].endswith("smf (1).sqlite") and "sync copy" in skipped["reason"]
+    assert _snapshot(root / ".nerd") == before  # read-only
+
+    human = cli_runner.invoke(app, ["db", "info", "--project", str(root)])
+    assert human.exit_code == 0, human.output
+    assert "project_root: %s" % root.resolve() in human.output
+    assert "inputs" in human.output and "results" in human.output
+    assert "skipped:" in human.output and "smf (1).sqlite" in human.output
 
 
-def test_info_on_legacy_database_does_not_migrate(cli_runner, tmp_path):
-    path = tmp_path / "nerd.sqlite"
-    shutil.copy(LEGACY_FIXTURE, path)
-    before = path.read_bytes()
+def test_info_on_a_0_2_project_is_refused_without_touching_it(cli_runner, tmp_path):
+    root = tmp_path / "old"
+    (root / ".nerd").mkdir(parents=True)
+    (root / ".nerd" / "project.toml").write_text('[project]\nname = "old"\n')
+    shutil.copy(LEGACY_FIXTURE, root / ".nerd" / "nerd.sqlite")
+    before = _snapshot(root)
 
-    result = cli_runner.invoke(app, ["db", "info", "--db", str(path), "--json"])
-    assert result.exit_code == 0, result.output
-    info = json.loads(result.stdout)
-    assert info["schema_version"] == 0
-    assert info["needs_migration"] is True
-    assert info["db_uuid"] is None
-    assert "nerd_meta" not in info["tables"]
-    assert path.read_bytes() == before
-    assert not list(tmp_path.glob("nerd.sqlite.bak-*"))
+    result = cli_runner.invoke(app, ["db", "info", "--project", str(root), "--json"])
 
-    result = cli_runner.invoke(app, ["db", "info", "--db", str(path)])
-    assert result.exit_code == 0, result.output
-    assert "schema_version: 0 (run `nerd db migrate`" in result.output
-    conn = sqlite3.connect(path)
-    assert schema_version(conn) == 0
-    conn.close()
+    assert result.exit_code == 1
+    assert "is a nerd 0.2 database, which this nerd does not read or migrate" in result.output
+    assert "nerd project new" in result.output
+    assert _snapshot(root) == before
+
+
+def test_db_migrate_is_removed_with_the_0_2_hint(cli_runner, tmp_path):
+    for argv in (["db", "migrate"], ["db", "migrate", "--db", str(tmp_path / "nerd.sqlite"), "--yes"]):
+        result = cli_runner.invoke(app, argv)
+        assert result.exit_code == 1, result.output
+        assert "`nerd db migrate` was removed: nerd 0.3 does not read or migrate 0.2 databases." in result.output
+        assert "hint: Create a new project with 'nerd project new'" in result.output
+    help_text = cli_runner.invoke(app, ["db", "--help"]).output
+    assert "migrate" not in help_text
+    assert not list(tmp_path.iterdir())

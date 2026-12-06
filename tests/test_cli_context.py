@@ -1,97 +1,120 @@
-"""Characterize database/context selection before the CLI context redesign."""
+"""Which project a command works in: --project, the config's project, the cwd's, NERD_PROJECT."""
 
+import shutil
+from pathlib import Path
 
 import pytest
 
 from nerd.cli import app
-from nerd.db import api as db_api
 from nerd.project import ContextResolutionError, ProjectContext
 
-
-def _initialized(path):
-    conn = db_api.connect(path)
-    db_api.init_schema(conn)
-    conn.close()
+LEGACY_FIXTURE = Path(__file__).parent / "data" / "legacy_v0.sqlite"
 
 
-def test_explicit_database_selection_is_used_for_task_listing(
-    cli_runner, tmp_path, monkeypatch
-):
-    monkeypatch.chdir(tmp_path)
-    selected_db = tmp_path / "state" / "selected.sqlite"
-    _initialized(selected_db)
-
-    result = cli_runner.invoke(app, ["--db", str(selected_db), "task", "list"])
-
+def _init(cli_runner, root):
+    result = cli_runner.invoke(app, ["init", str(root)])
     assert result.exit_code == 0, result.output
-    assert "No tasks found" in result.output
-    assert selected_db.is_file()
-    assert not (tmp_path / "nerd.sqlite").exists()
+    return root
 
 
-def test_listing_without_context_does_not_create_database_in_cwd(
-    cli_runner, tmp_path, monkeypatch
-):
+def _store_files(folder):
+    return sorted(str(p.relative_to(folder)) for p in Path(folder).rglob("*.sqlite"))
+
+
+def test_explicit_project_is_used_for_task_listing(cli_runner, tmp_path, monkeypatch):
+    root = _init(cli_runner, tmp_path / "proj")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    for argv in (["--project", str(root), "task", "list"], ["task", "list", "--project", str(root)]):
+        result = cli_runner.invoke(app, argv)
+        assert result.exit_code == 0, result.output
+        assert "No tasks found" in result.output
+    # Listing reads; it creates no results file, and nothing in the cwd.
+    assert _store_files(tmp_path) == ["proj/.nerd/inputs.sqlite"]
+
+
+def test_listing_without_a_project_fails_without_writing(cli_runner, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NERD_PROJECT", raising=False)
 
     result = cli_runner.invoke(app, ["task", "list"])
 
     assert result.exit_code == 1
-    assert "No NERD database context found" in result.output
-    assert not (tmp_path / "nerd.sqlite").exists()
+    assert "No NERD project found" in result.output
+    assert "Traceback" not in result.output
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_database_selector_is_natural_on_lifecycle_command(
-    cli_runner, tmp_path, monkeypatch
-):
+def test_lifecycle_commands_take_tsk_ids_in_the_selected_project(cli_runner, tmp_path, monkeypatch):
+    root = _init(cli_runner, tmp_path / "proj")
     monkeypatch.chdir(tmp_path)
-    selected_db = tmp_path / "selected.sqlite"
-    _initialized(selected_db)
 
-    result = cli_runner.invoke(app, ["task", "show", "1", "--db", str(selected_db)])
-
+    unknown = "tsk_" + "0" * 32
+    result = cli_runner.invoke(app, ["task", "show", unknown, "--project", str(root)])
     assert result.exit_code == 1
-    assert "Task 1 does not exist" in result.output
-    assert selected_db.exists()
-    assert not (tmp_path / "nerd.sqlite").exists()
+    assert "Task %s is not one of" % unknown in result.output
+    assert "hint: Run `nerd task list`" in result.output
+
+    # 0.2's integer task IDs are a usage error (exit 2) with a hint, before any project is read.
+    for command in ("show", "logs", "wait", "watch", "collect", "cancel", "retry"):
+        result = cli_runner.invoke(app, ["task", command, "1", "--project", str(root)])
+        assert result.exit_code == 2, (command, result.output)
+        assert "'1' is not a task ID" in result.output
+        assert "nerd task list" in result.output
+    assert _store_files(tmp_path) == ["proj/.nerd/inputs.sqlite"]
 
 
-def test_listing_ignores_loose_database_in_parent(cli_runner, tmp_path, monkeypatch):
-    # A nerd.sqlite lying in cwd or a parent is no longer picked up: only a
-    # project (.nerd/project.toml), --db/--project, or NERD_PROJECT/NERD_DB.
-    _initialized(tmp_path / "nerd.sqlite")
+def test_a_loose_database_in_a_parent_is_not_a_project(cli_runner, tmp_path, monkeypatch):
+    # Only .nerd/project.toml (or --project, or NERD_PROJECT) selects a project.
+    shutil.copy(LEGACY_FIXTURE, tmp_path / "nerd.sqlite")
     nested = tmp_path / "a" / "b"
     nested.mkdir(parents=True)
     monkeypatch.chdir(nested)
+    monkeypatch.delenv("NERD_PROJECT", raising=False)
 
     result = cli_runner.invoke(app, ["task", "list"])
 
     assert result.exit_code == 1
-    assert "No NERD database context found" in result.output
+    assert "No NERD project found" in result.output
 
 
-def test_context_precedence_is_explicit_project_then_environment(tmp_path, cli_runner):
-    env_db = tmp_path / "environment.sqlite"
-    explicit_db = tmp_path / "explicit.sqlite"
+def test_a_0_2_project_is_refused_with_the_fix(cli_runner, tmp_path, monkeypatch):
+    root = tmp_path / "old"
+    (root / ".nerd").mkdir(parents=True)
+    (root / ".nerd" / "project.toml").write_text(
+        '[project]\nname = "old"\n\n[paths]\ndatabase = ".nerd/nerd.sqlite"\noutput = "outputs"\n')
+    shutil.copy(LEGACY_FIXTURE, root / ".nerd" / "nerd.sqlite")
+    before = (root / ".nerd" / "nerd.sqlite").read_bytes()
+    monkeypatch.chdir(root)
+
+    for argv in (["task", "list"], ["status"], ["db", "summary"], ["query", "SELECT 1"]):
+        result = cli_runner.invoke(app, argv)
+        assert result.exit_code == 1, (argv, result.output)
+        assert "is a nerd 0.2 database, which this nerd does not read or migrate" in result.output
+        assert "hint: Create a new project with 'nerd project new'" in result.output
+        assert "Traceback" not in result.output
+    assert (root / ".nerd" / "nerd.sqlite").read_bytes() == before
+    assert not (root / ".nerd" / "inputs.sqlite").exists()
+
+
+def test_context_precedence_is_explicit_then_config_then_cwd_then_environment(tmp_path, cli_runner):
+    roots = {name: _init(cli_runner, tmp_path / name) for name in ("explicit", "configured", "cwd", "env")}
+    config = roots["configured"] / "c.yaml"
+    config.write_text("run:\n  label: x\n")
     outside = tmp_path / "outside"
     outside.mkdir()
-    root = tmp_path / "proj"
-    assert cli_runner.invoke(app, ["init", str(root)]).exit_code == 0
-    config = root / "c.yaml"
-    config.write_text("run:\n  label: x\n")
-    env = {"NERD_DB": str(env_db)}
+    env = {"NERD_PROJECT": str(roots["env"])}
 
-    assert ProjectContext(db=explicit_db).resolve_database(
-        config_path=config, environ=env, cwd=outside
-    ) == explicit_db
-    assert ProjectContext().resolve_database(
-        config_path=config, environ=env, cwd=outside
-    ) == (root / ".nerd" / "nerd.sqlite").resolve()
-    assert ProjectContext().resolve_database(environ=env, cwd=root) == (
-        root / ".nerd" / "nerd.sqlite"
-    ).resolve()
-    assert ProjectContext().resolve_database(environ=env, cwd=outside) == env_db
-    with pytest.raises(ContextResolutionError, match="No nerd project found for"):
-        ProjectContext().resolve_database(
-            config_path=outside / "c.yaml", environ={}, cwd=outside
-        )
+    def chosen(context, **kwargs):
+        return context.resolve_project(environ=env, **kwargs).root
+
+    assert chosen(ProjectContext(project=roots["explicit"]), config_path=config, cwd=roots["cwd"]) == \
+        roots["explicit"].resolve()
+    assert chosen(ProjectContext(), config_path=config, cwd=outside) == roots["configured"].resolve()
+    assert chosen(ProjectContext(), cwd=roots["cwd"]) == roots["cwd"].resolve()
+    assert chosen(ProjectContext(), cwd=outside) == roots["env"].resolve()
+    with pytest.raises(ContextResolutionError, match="No NERD project found"):
+        ProjectContext().resolve_project(config_path=outside / "c.yaml", environ={}, cwd=outside,
+                                         required=True)

@@ -1,57 +1,57 @@
-"""tempgrad probe_tc inputs default to the stored best fit per site."""
+"""tempgrad's timecourse points: the best fit per site of each group's chosen result, or one named round.
+
+That the chosen result is the latest one, and that `uses` overrides it, is
+covered in tests/test_steps_tempgrad.py::test_timecourse_points_are_the_latest_fits_with_overrides.
+"""
 
 from __future__ import annotations
 
-import math
-
 import pytest
 
-from nerd.pipeline.tasks.base import TaskContext
-from nerd.pipeline.tasks.tempgrad_fit import TempgradFitTask
-from tests.probe_seed import CONSTRAINED, FREE, fit, fresh, rates, task
+from nerd.steps import tempgrad as tg
+from nerd.steps import timecourse as tc
+from tests.steps_helpers import Project, count, time_course
+
+pytestmark = pytest.mark.filterwarnings("ignore::RuntimeWarning")
 
 
 @pytest.fixture
-def ctx(tmp_path):
-    conn = fresh(tmp_path)
-    with conn:
-        conn.execute("INSERT INTO probe_reaction_groups (rg_id, rg_label) VALUES (8, 'rg-eight')")
-        conn.execute(
-            "INSERT INTO probe_reactions "
-            "(id, rg_id, s_id, construct_id, buffer_id, temperature, replicate, "
-            "reaction_time, probe_concentration, probe, rt_protocol, done_by, treated) "
-            "VALUES (3, 8, 2, 1, 1, 45.0, 2, 30.0, 0.1, 'DMS', 'rt', 'person', 1)"
-        )
-    first = task(conn)
-    fit(conn, first, CONSTRAINED, 1, rates(0.4, 0.2), rg_id=7)
-    fit(conn, first, CONSTRAINED, 1, rates(0.8, 0.2), rg_id=8)
-    second = task(conn)  # a newer, free-only rerun of rg 7
-    fit(conn, second, FREE, 1, rates(0.1, 0.1), rg_id=7)
-    yield TaskContext(
-        db=conn, backend="local", workdir=tmp_path, threads=1, mem_gb=1,
-        time="00:10:00", label="tempgrad", output_dir=str(tmp_path),
-    )
-    conn.close()
+def project(tmp_path):
+    """Groups tc37 and tc45, counted and fitted with the default rounds."""
+    proj = Project(tmp_path / "proj")
+    groups = [time_course(proj, "tc37", 37.0), time_course(proj, "tc45", 45.0)]
+    with proj.workspace() as ws:
+        for g in groups:
+            count(ws, g["samples"], g["rates"], tmp_path)
+        proj.first = {unit.label: tc.record_timecourse(ws, unit, tc.run_timecourse(unit))
+                      for unit in tc.select_timecourse(ws, reaction_groups=["tc37", "tc45"])}
+    yield proj
+    proj.close()
 
 
-def _series(ctx, filters):
-    series = TempgradFitTask()._series_from_db_probe_tc(
-        ctx, {"data_source": "probe_tc", "mode": "arrhenius", "filters": filters}
-    )
-    assert len(series) == 1
-    return series[0]
+def _fit_kinds(ws, **kwargs):
+    """Temperature -> the rounds its points were read from."""
+    unit = tg.select_tempgrad(ws, source="timecourse", reaction_groups=["tc37", "tc45"],
+                              fits=[{"mode": "arrhenius"}], **kwargs)
+    kinds = {}
+    for curve in unit.data.curves:
+        for point in curve.points:
+            kinds.setdefault(point["temperature_c"], set()).add(point["fit_kind"])
+    return kinds
 
 
-def _ln_k(series):
-    return sorted(round(value, 6) for value in series.y_values)
+def test_points_are_the_best_fit_per_site_unless_a_round_is_named(project):
+    with project.workspace() as ws:
+        assert _fit_kinds(ws) == {37.0: {"round3_constrained"}, 45.0: {"round3_constrained"}}
+        assert _fit_kinds(ws, fit_kind="round1_free") == {37.0: {"round1_free"}, 45.0: {"round1_free"}}
 
 
-def test_default_reads_one_best_fit_per_site(ctx):
-    series = _series(ctx, {})
-    assert len(series.x_values) == 2
-    assert _ln_k(series) == sorted(round(math.log(value), 6) for value in (0.1, 0.8))
+def test_a_newer_free_only_result_gives_its_own_best_fit(project):
+    with project.workspace() as ws:
+        newer = tc.select_timecourse(ws, reaction_groups=["tc37"], rounds=["round1_free"])[0]
+        assert tc.record_timecourse(ws, newer, tc.run_timecourse(newer)).version == 2
 
-
-def test_explicit_round_still_selects_that_round(ctx):
-    series = _series(ctx, {"fit_kind": "round3_constrained"})
-    assert _ln_k(series) == sorted(round(math.log(value), 6) for value in (0.4, 0.8))
+        assert _fit_kinds(ws) == {37.0: {"round1_free"}, 45.0: {"round3_constrained"}}
+        # A named round is read from the result chosen for the group: pin the older one to read its round.
+        pinned = _fit_kinds(ws, fit_kind="round3_constrained", results={"tc37": project.first["tc37"].result_id})
+        assert pinned == {37.0: {"round3_constrained"}, 45.0: {"round3_constrained"}}

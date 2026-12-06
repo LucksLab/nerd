@@ -1,174 +1,173 @@
-"""Focused coverage for the read-only Web UI analysis queries."""
+"""The Web UI's analysis and browse reads (nerd.webui.analysis), through a project reader."""
 
 from __future__ import annotations
 
 import math
-import sqlite3
 
 import pytest
 
-from nerd.db import api as db_api
+from nerd.read import open_project_reader
 from nerd.webui.analysis import (
-    analysis_catalog, kinetic_rates, modification_rates, timecourse_data,
-    timecourse_options,
+    Handles, analysis_catalog, browse_entities, construct_of, kinetic_rates, modification_rates,
+    timecourse_data, timecourse_options,
 )
+
+from tests.helpers_read import CONSTRAINED, FREE, GLOBAL, GROUP, RATES, RoundResult, fit_project, record_rounds, site_fit
 
 
 @pytest.fixture
-def analysis_conn():
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    db_api.init_schema(conn)
-    with conn:
-        conn.execute(
-            "INSERT INTO meta_buffers (id, name, pH, composition, disp_name) VALUES (1, 'HEPES', 7.5, '100 mM', 'HEPES 7.5')"
-        )
-        conn.execute(
-            "INSERT INTO meta_constructs (id, family, name, version, sequence, disp_name) "
-            "VALUES (1, 'switch', 'WT', 'v1', 'AC', 'switch WT')"
-        )
-        conn.executemany(
-            "INSERT INTO meta_nucleotides (id, construct_id, site, base, base_region) VALUES (?, 1, ?, ?, '1')",
-            [(1, 1, "A"), (2, 293, "C")],
-        )
-        conn.execute(
-            "INSERT INTO sequencing_runs (id, run_name, date, sequencer, run_manager) "
-            "VALUES (1, 'seq-1', '2026-08-01', 'NovaSeq', 'EKC')"
-        )
-        conn.executemany(
-            "INSERT INTO sequencing_samples "
-            "(id, seqrun_id, sample_name, fq_source, fq_dir, r1_file, r2_file, to_drop) "
-            "VALUES (?, 1, ?, 'local', '/fq', 'r1', 'r2', ?)",
-            [(1, "control", 0), (2, "time-30", 0), (3, "time-60", 1)],
-        )
-        conn.execute("INSERT INTO probe_reaction_groups (rg_id, rg_label) VALUES (7, 'WT_25C_rep1')")
-        conn.executemany(
-            "INSERT INTO probe_reactions "
-            "(id, rg_id, s_id, construct_id, buffer_id, temperature, replicate, reaction_time, "
-            "probe_concentration, probe, rt_protocol, done_by, treated) "
-            "VALUES (?, 7, ?, 1, 1, 25, 1, ?, 0.5, 'DMS', 'Marathon', 'EKC', ?)",
-            [(1, 1, 999.0, 0), (2, 2, 30.0, 1), (3, 3, 60.0, 1)],
-        )
-        conn.executemany(
-            "INSERT INTO probe_fmod_runs "
-            "(id, software_name, software_version, run_args, run_datetime, output_dir, s_id) "
-            "VALUES (?, 'ShapeMapper', '2.3', '{}', ?, ?, ?)",
-            [
-                (11, "2026-08-01T10:00:00", "/out/11", 1),
-                (12, "2026-08-01T10:01:00", "/out/12", 2),
-                (13, "2026-08-01T10:02:00", "/out/13", 3),
-            ],
-        )
-        values = []
-        row_id = 1
-        for run_id, rxn_id, base_value in [(11, 1, .01), (12, 2, .04), (13, 3, .08)]:
-            for nt_id, offset in [(1, 0), (2, .01)]:
-                for valtype, multiplier in [("modrate", 1), ("GAmodrate", 2)]:
-                    values.append((row_id, nt_id, run_id, rxn_id, valtype, (base_value + offset) * multiplier, 1000, 1 if run_id == 12 and nt_id == 1 else 0))
-                    row_id += 1
-        conn.executemany(
-            "INSERT INTO probe_fmod_values "
-            "(id, nt_id, fmod_run_id, rxn_id, valtype, fmod_val, read_depth, outlier) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            values,
-        )
-        cursor = conn.execute(
-            "INSERT INTO probe_tc_fit_runs (fit_kind, rg_id, nt_id, valtype, model) "
-            "VALUES ('round3_constrained', 7, 1, 'modrate', 'python_baseline')"
-        )
-        fit_id = cursor.lastrowid
-        conn.executemany(
-            "INSERT INTO probe_tc_fit_params (fit_run_id, param_name, param_numeric) VALUES (?, ?, ?)",
-            [
-                (fit_id, "log_kappa", math.log(1.2)),
-                (fit_id, "kappa", 1.2),
-                (fit_id, "log_kobs", math.log(.012)),
-                (fit_id, "kobs", .012),
-                (fit_id, "log_kdeg", math.log(.01)),
-                (fit_id, "log_fmod0", math.log(.01)),
-                (fit_id, "diag:r2", .94),
-            ],
-        )
+def project(tmp_path):
+    """Site 1 reached the constrained round; site 2 has no fit."""
+    built = fit_project(tmp_path)
+    built["fit"] = record_rounds(built["root"], [
+        RoundResult(FREE, "completed", per_nt=(site_fit(1, kobs=0.01),)),
+        RoundResult(GLOBAL, "completed", global_params={"kdeg": 0.01, "log_kdeg": math.log(0.01)}),
+        RoundResult(CONSTRAINED, "completed", per_nt=(site_fit(
+            1, kappa=1.2, log_kappa=math.log(1.2), kobs=0.012, log_kobs=math.log(0.012),
+            log_kdeg=math.log(0.01), log_fmod0=math.log(0.01), diagnostics={"r2": 0.94}),)),
+    ]).result_id
+    return built
+
+
+@pytest.fixture
+def reader(project):
+    conn = open_project_reader(project["root"])
     yield conn
     conn.close()
 
 
-def test_catalog_prioritizes_reaction_metadata_and_lists_available_types(analysis_conn):
-    catalog = analysis_catalog(analysis_conn)
-
-    assert catalog["constructs"] == [{
-        "construct_id": 1,
-        "disp_name": "switch WT",
-        "sequence": "AC",
-        "nucleotide_ids": [1, 2],
-    }]
-
-    run = next(item for item in catalog["fmod_runs"] if item["fmod_run_id"] == 12)
-    assert run["sample_name"] == "time-30"
-    assert run["construct_name"] == "switch WT"
-    assert run["construct_id"] == 1
-    assert run["buffer_name"] == "HEPES 7.5"
-    assert run["temperature"] == 25
-    assert run["replicate"] == 1
-    assert run["reaction_time"] == 30
-    assert run["valtypes"] == ["GAmodrate", "modrate"]
-
-    group = catalog["reaction_groups"][0]
-    assert group["rg_label"] == "WT_25C_rep1"
-    assert group["construct_id"] == 1
-    assert group["construct_count"] == 1
-    assert group["timepoint_count"] == 2
-    assert group["time_min"] == 30
-    assert group["time_max"] == 60
-    assert group["fit_valtypes"] == ["modrate"]
-    assert group["kobs_site_count"] == 1
+@pytest.fixture
+def handles():
+    return Handles()
 
 
-def test_modification_rates_support_unlimited_runs_and_numeric_site_order(analysis_conn):
-    result = modification_rates(analysis_conn, [11, 12, 13], "GAmodrate")
-
-    assert result["valtype"] == "GAmodrate"
-    assert [row["site_base"] for row in result["values"] if row["fmod_run_id"] == 11] == ["1A", "293C"]
-    flagged = next(row for row in result["values"] if row["fmod_run_id"] == 12 and row["nt_id"] == 1)
-    assert flagged["outlier"] == 1
-
-    unlimited = modification_rates(analysis_conn, [11, 12, 13, 14], "modrate")
-    assert unlimited["run_ids"] == [11, 12, 13, 14]
+def test_handles_stand_in_for_string_ids():
+    handles = Handles()
+    assert handles.handle("group", "grp_a") == 1 and handles.handle("group", "grp_b") == 2
+    assert handles.handle("result", "res_a") == 1  # each kind counts on its own
+    assert handles.handle("group", "grp_a") == 1 and handles.ident("group", 2) == "grp_b"
+    assert handles.handle("group", None) is None
+    with pytest.raises(ValueError, match="Unknown reaction group 9; reload the page"):
+        handles.ident("reaction_group", 9)
 
 
-def test_timecourse_options_and_data_include_flags_and_stored_fit(analysis_conn):
-    options = timecourse_options(analysis_conn, 7)
-    assert [site["site_base"] for site in options["sites"]] == ["1A", "293C"]
-    assert set(options["sites"][0]["valtypes"]) == {"modrate", "GAmodrate"}
+def test_catalog_lists_constructs_runs_and_groups_with_reaction_metadata(reader, handles, project):
+    catalog = analysis_catalog(reader, handles)
 
-    result = timecourse_data(analysis_conn, 7, [1, 2], "modrate")
-    first = result["series"][0]
+    tiny = next(c for c in catalog["constructs"] if c["disp_name"] == "tiny")
+    assert tiny["sequence"] == "AACCAGCUAACG" and tiny["nucleotide_ids"] == list(range(1, 13))
+    assert handles.ident("construct", tiny["construct_id"]) == project["construct_id"]
+
+    assert {run["sample_name"] for run in catalog["fmod_runs"]} == set(RATES)
+    run = next(item for item in catalog["fmod_runs"] if item["sample_name"] == "time-30")
+    assert run["result_id"] == project["counts"]["time-30"]
+    assert handles.ident("result", run["fmod_run_id"]) == run["result_id"]
+    assert (run["construct_name"], run["construct_id"], run["buffer_name"]) == ("tiny", tiny["construct_id"], "pH6.5_A")
+    assert (run["temperature"], run["replicate"], run["reaction_time"], run["treated"]) == (25.0, 1, 30.0, 1)
+    assert run["valtypes"] == ["modrate"] and run["software_name"] == "shapemapper"
+    assert handles.ident("group", run["rg_id"]) == project["group_id"]
+
+    (group,) = catalog["reaction_groups"]
+    assert (group["rg_label"], group["group_id"]) == (GROUP, project["group_id"])
+    assert group["construct_id"] == tiny["construct_id"] and group["construct_count"] == 1
+    assert (group["timepoint_count"], group["time_min"], group["time_max"]) == (2, 30.0, 60.0)
+    assert (group["sample_count"], group["valtypes"], group["fit_valtypes"]) == (3, ["modrate"], ["modrate"])
+    assert (group["kobs_site_count"], group["constrained_site_count"]) == (1, 1)
+
+
+def test_modification_rates_for_any_number_of_runs_in_site_order(reader, handles):
+    runs = {run["sample_name"]: run["fmod_run_id"] for run in analysis_catalog(reader, handles)["fmod_runs"]}
+    result = modification_rates(reader, handles, list(runs.values()) + [runs["control"]], "modrate")
+
+    assert result["valtype"] == "modrate" and result["run_ids"] == list(runs.values())
+    control = [row for row in result["values"] if row["fmod_run_id"] == runs["control"]]
+    assert [row["site_base"] for row in control][:4] == ["1A", "2A", "3C", "4C"]
+    assert [row["fmod_val"] for row in control] == pytest.approx(RATES["control"])
+    assert {row["outlier"] for row in result["values"]} == {0}
+    with pytest.raises(ValueError, match="Choose at least one"):
+        modification_rates(reader, handles, [], "modrate")
+    with pytest.raises(ValueError, match="Choose a data type"):
+        modification_rates(reader, handles, [runs["control"]], " ")
+    with pytest.raises(ValueError, match="reload the page"):
+        modification_rates(reader, handles, [99], "modrate")
+
+
+def test_timecourse_options_and_data_include_the_stored_fit(reader, handles, project):
+    rg_id = handles.handle("group", project["group_id"])
+    options = timecourse_options(reader, handles, rg_id)
+    assert [site["site_base"] for site in options["sites"]][:3] == ["1A", "2A", "3C"]
+    assert options["sites"][0]["valtypes"] == ["modrate"]
+
+    result = timecourse_data(reader, handles, rg_id, [1, 2], "modrate")
+    first, second = result["series"]
     assert [row["plot_time"] for row in first["observations"]] == [0.0, 30.0, 60.0]
-    assert first["observations"][1]["outlier"] == 1
-    assert first["observations"][2]["to_drop"] == 1
-    assert first["fit"]["fit_kind"] == "round3_constrained"
-    assert first["fit"]["r2"] == pytest.approx(.94)
+    assert [row["sample_name"] for row in first["observations"]] == ["control", "time-30", "time-60"]
+    assert {row["to_drop"] for row in first["observations"]} == {0}
+    assert first["fit"]["fit_run_id"] == project["fit"]
+    assert (first["fit"]["fit_kind"], first["fit"]["best_round"], first["fit"]["reached_constrained"]) == (
+        CONSTRAINED, "constrained", 1)
+    assert first["fit"]["r2"] == pytest.approx(0.94) and first["fit"]["kobs"] == pytest.approx(0.012)
     assert len(first["fit"]["curve"]) == 200
-    assert first["fit"]["curve"][0]["fmod_val"] == pytest.approx(.01)
-    assert result["series"][1]["fit"] is None
+    assert first["fit"]["curve"][0]["fmod_val"] == pytest.approx(0.01)  # fmod0 at t = 0
+    assert second["fit"] is None
+    assert timecourse_data(reader, handles, rg_id, [1], "modrate", include_fits=False)["series"][0]["fit"] is None
+    with pytest.raises(ValueError, match="between one and three"):
+        timecourse_data(reader, handles, rg_id, [1, 2, 3, 4], "modrate")
 
 
-def test_kinetic_rates_return_logged_and_linear_values_for_unlimited_groups(analysis_conn):
-    result = kinetic_rates(analysis_conn, [7], "modrate")
+def test_a_fit_without_fmod0_has_rates_but_no_curve(reader, handles, project):
+    reader.close()
+    record_rounds(project["root"], [RoundResult(FREE, "completed", per_nt=(site_fit(1, kobs=0.3),))])
+    conn = open_project_reader(project["root"])
+    try:
+        (series,) = timecourse_data(conn, handles, handles.handle("group", project["group_id"]), [1],
+                                    "modrate")["series"]
+    finally:
+        conn.close()
+    assert series["fit"]["kobs"] == pytest.approx(0.3) and series["fit"]["best_round"] == "free"
+    assert series["fit"]["curve"] == []
 
-    assert result["rg_ids"] == [7]
-    assert result["valtype"] == "modrate"
-    assert len(result["values"]) == 1
-    value = result["values"][0]
-    assert value["site_base"] == "1A"
-    assert value["rg_label"] == "WT_25C_rep1"
-    assert value["log_kappa"] == pytest.approx(math.log(1.2))
-    assert value["kappa"] == pytest.approx(1.2)
-    assert value["log_kobs"] == pytest.approx(math.log(.012))
-    assert value["kobs"] == pytest.approx(.012)
-    assert value["log_kdeg"] == pytest.approx(math.log(.01))
-    assert value["kdeg"] == pytest.approx(.01)
-    assert value["r2"] == pytest.approx(.94)
 
-    unlimited = kinetic_rates(analysis_conn, [1, 2, 3, 4], "modrate")
-    assert unlimited["rg_ids"] == [1, 2, 3, 4]
+def test_kinetic_rates_return_logged_and_linear_values(reader, handles, project):
+    rg_id = handles.handle("group", project["group_id"])
+    result = kinetic_rates(reader, handles, [rg_id, rg_id], "modrate")
+
+    assert result["rg_ids"] == [rg_id] and result["valtype"] == "modrate"
+    (value,) = result["values"]
+    assert (value["site_base"], value["rg_label"], value["fit_kind"], value["fit_run_id"]) == (
+        "1A", GROUP, CONSTRAINED, project["fit"])
+    assert value["log_kappa"] == pytest.approx(math.log(1.2)) and value["kappa"] == pytest.approx(1.2)
+    assert value["log_kobs"] == pytest.approx(math.log(0.012)) and value["kobs"] == pytest.approx(0.012)
+    assert value["log_kdeg"] == pytest.approx(math.log(0.01)) and value["kdeg"] == pytest.approx(0.01)
+    assert value["r2"] == pytest.approx(0.94)
+    with pytest.raises(ValueError, match="Choose at least one reaction group"):
+        kinetic_rates(reader, handles, [], "modrate")
+
+
+def test_kinetic_rates_and_the_export_read_the_same_best_fit(reader, handles, project):
+    from nerd.read.export import timecourse_rows
+
+    (exported,) = timecourse_rows(reader, all_groups=True)
+    (shown,) = kinetic_rates(reader, handles, [handles.handle("group", project["group_id"])], "modrate")["values"]
+    for ui, export in (("kobs", "kobs"), ("kappa", "kappa"), ("kdeg", "kdeg"), ("r2", "r2")):
+        assert shown[ui] == pytest.approx(exported[export])
+    for field in ("best_round", "reached_constrained", "round_note"):
+        assert shown[field] == exported[field]
+    assert shown["fit_kind"] == exported["best_fit_kind"]
+
+
+def test_browse_entities_lists_the_inputs_with_reference_counts(reader, project):
+    browsed = browse_entities(reader)
+    entities = browsed["entities"]
+    tiny = next(c for c in entities["construct"] if c["id"] == project["construct_id"])
+    assert (tiny["disp_name"], tiny["reference_count"]) == ("tiny", 3)
+    assert [b["reference_count"] for b in entities["buffer"]] == [3]
+    assert [r["reference_count"] for r in entities["sequencing_run"]] == [3]
+    samples = {row["sample_name"]: row for row in entities["probe_sample"]}
+    assert set(samples) == set(RATES)
+    assert samples["time-30"]["sample_id"] == project["samples"]["time-30"]
+    assert (samples["time-30"]["reaction_group"], samples["time-30"]["reaction_time"]) == (GROUP, 30.0)
+    assert samples["time-30"]["reference_count"] == 1  # its mut_count result
+    assert browsed["reaction_groups"] == [{"rg_id": project["group_id"], "rg_label": GROUP}]
+    assert construct_of(reader, project["construct_id"])["sequence"] == "AACCAGCUAACG"
+    assert construct_of(reader, "con_missing") is None
