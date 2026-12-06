@@ -27,6 +27,7 @@ nav:
       - QC checks: cli/qc.md
       - samples: cli/samples.md
       - doctor: cli/doctor.md
+      - ui (web app and API): cli/ui.md
       - Stores, status and queries: cli/db-and-query.md
       - Output contract: cli/output-contract.md
   - Workflow Reference (generated):

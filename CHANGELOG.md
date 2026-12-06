@@ -315,6 +315,29 @@ nerd now reads settings from three levels. See
   `integer`, `number`, `confirm`, `select`, `checkbox`, `path`,
   `edit_form`). Tests drive them with a prompt_toolkit pipe input. New
   dependency: `questionary>=2.0`.
+- **`nerd ui [--experiment PATH] [--port 8424] [--host 127.0.0.1]
+  [--no-browser]`** serves nerd's local web API (`nerd.api`, under `/api`;
+  OpenAPI at `/api/docs` and `/api/openapi.json`) and, once wave 4.6 builds
+  it, the web UI. It opens the named experiment (or the one you are in)
+  first and binds 127.0.0.1. `nerd webui` is unchanged. See
+  [docs/cli/ui.md](docs/cli/ui.md).
+- Web API routes for who and where and for running steps:
+  `GET /me`, `/experiments`, `/experiments/{e}`, `/experiments/{e}/inputs`,
+  `/specs/{step}`; `POST /executors/{name}/check` (connect and list the
+  remote base folder, at most 10 s); `POST /experiments/{e}/run` (mirrors
+  `nerd run STEP`: a dry run, or the task's ID at once while the run goes on
+  in the server); `GET /experiments/{e}/tasks` (everyone's), `/tasks/{id}`,
+  `/tasks/{id}/logs`, `/results/{id}/log`; and `GET /experiments/{e}/events`,
+  Server-Sent Events read from the store files without writing them.
+- A new results table, **`mut_count_metrics`** `(result_id, name, value,
+  units)`: a mut_count result's read and alignment metrics, by names that do
+  not depend on the tool (`read_pairs`, `merged_pct`, `aligned_pct`,
+  `median_depth`, ...). They are read from ShapeMapper's log and the profile
+  when the result is recorded; a metric the tool does not report has no row.
+  A store made by an earlier 0.3 build gets the table on its next write.
+  See [the mut_count guide](docs/guides/probe-mutcount.md#mut_count_metrics).
+- `run_step`, `submit_step` and the task service take `task_id=` to name a
+  new task.
 
 ### Changed
 

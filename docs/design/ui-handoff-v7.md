@@ -115,9 +115,9 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 ### Who and where
 | Method and path | Returns |
 |---|---|
-| `GET /me` | `{person: {id, netid, name}, lab: {name, path} \| null}` |
-| `GET /experiments` | Home's list, as in `experiments.json` |
-| `GET /experiments/{e}` | header: name, title, kind (`probing` / `nmr`), owner, `role` (`owner` / `collaborator`), counts |
+| `GET /me` | `{person: {id, netid, name}, lab: {name, path} \| null, lab_warning, people: [{id, netid, name}], setup_needed, now}`. `people` is the lab registry's people, for names and initials; `setup_needed` is true until `nerd setup` has set a NetID; `now` is the server's clock (ISO, UTC). |
+| `GET /experiments` | Home's list, as in `experiments.json`, plus `kind` (`probing` / `nmr` / `both`), `role`, `loaded` (false when the folder cannot be read here, with `problem` saying why) and `opened_at`. `counts` adds `sequencing_runs`. `title` is null: experiments have no title yet. |
+| `GET /experiments/{e}` | header: name, title, kind (`probing` / `nmr` / `both`), owner, `role` (`owner` / `collaborator`), counts, plus `default_executor`, `executors` and `output_dir` |
 
 ### The tree and progress (S7)
 | Method and path | Returns |
@@ -127,14 +127,14 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 ### Inputs
 | Method and path | Returns |
 |---|---|
-| `GET /experiments/{e}/inputs` | sequencing runs, samples, reaction groups and NMR reactions, as in `inputs.json` and `nmr.json`, with the registry entries they reference |
+| `GET /experiments/{e}/inputs` | sequencing runs, samples, reaction groups and NMR reactions, as in `inputs.json` and `nmr.json`, with the registry entries they reference: `registry: {constructs, buffers, additives, probes, people}`, as in `lab.json`. A sample also lists all its groups (`reaction_groups`; `reaction_group` is the first) and `fq_dir`, `fq_source`; `derived_samples: [{id, name, sample, kind, tool}]` lists samples made from another; an NMR reaction adds `label` (its data folder), `additives`, `substrate_concentration_m`, `probe_solvent` and its acquisition fields. A nucleotide's `region` is the store's `base_region` (a string). |
 
 ### Results
 | Method and path | Returns |
 |---|---|
 | `GET /experiments/{e}/results?step=&subject=&owner=&latest=` | a list as in `results.json`, without `payload`, plus `accepted`, `is_latest` and `fresh` (a newer version is waiting for a verdict) |
 | `GET /results/{id}` | the full result and `payload`, by step (below) |
-| `GET /results/{id}/log` | the raw run log, as text (S6) |
+| `GET /results/{id}/log` | the raw run log, as text (S6): ShapeMapper's log for mut_count, else the task's logs. 404 when the run directory is not in this folder. |
 | `POST /results/{id}/accept`, `/unaccept`, `/reject` | the updated result (S1). Refused for someone else's result. |
 
 `payload` for each step:
@@ -155,11 +155,11 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 ### Running steps
 | Method and path | Returns |
 |---|---|
-| `GET /specs/{step}` | the step's JSON Schema, as `nerd describe --json` gives it, with defaults and their sources, for the generated form |
-| `POST /experiments/{e}/run` | `{step, subjects[], set{}, uses{}, exclude[], outliers[], executor, force, dry_run}`. With `dry_run`, it returns the selection and the commands. Without it, it returns `{task_id}`. It mirrors `nerd run STEP`. |
-| `GET /experiments/{e}/tasks`, `GET /tasks/{id}`, `GET /tasks/{id}/logs` | tasks, as in `tasks.json` |
-| `GET /experiments/{e}/events` (Server-Sent Events) | task state changes, new results and new events, so the right panel and the sidebar update live |
-| `POST /executors/{name}/check` | `{ok, host, user, message, checked_at}` (S9) |
+| `GET /specs/{step}?experiment=` | the step's JSON Schema, as `nerd describe --json` gives it (`schema`), and the form: `properties: {key: {type, x-kind, description, default, x-nerd-default, x-source, x-origin, x-unit, enum, x-optional}}`, one per dotted key. `default` is what a run gets; `x-source` is `nerd`, `lab` or `experiment` (with `?experiment=`, that experiment's defaults count). |
+| `POST /experiments/{e}/run` | `{step, subjects[], set{}, uses{}, exclude[], outliers[], executor, force, dry_run, missing}`. `subjects` are `grp_` IDs (or labels), `smp_` IDs and `nmr_` IDs. With `dry_run`, it returns `{selection, commands, makes}`, plus `units`, `skipped`, `notes`, `executor`, `remote`, `label`, `command` (the equivalent `nerd run` line), `config` and `sources`. Without it, it returns `{task_id, step, executor, remote, state, command}` as soon as the task is recorded, while the run goes on in the server; an error before that (a bad key, nothing selected, another writer) is a 400 or 409. It mirrors `nerd run STEP` (`--detach --profile NAME` for a remote executor, which the server then follows until it ends). |
+| `GET /experiments/{e}/tasks?owner=&state=&step=&limit=`, `GET /tasks/{id}?refresh=`, `GET /tasks/{id}/logs?tail=` | tasks, as in `tasks.json` (`{experiment, tasks}`), everyone's, newest first; each task adds `experiment`, `subjects[]` (the subject IDs it runs on), `results[]` (the results it made), `progress` (0–1), `label`, `ended_at` and `units` (a batch's work units). `state` is nerd's task state (pending, submitted, running, awaiting_collection, collecting, completed, completed_with_warnings, partial_success, failed, failed_qc, cancelled). `GET /tasks/{id}` adds `unit_tasks`, `transitions`, `artifacts`, `run_dir`, `output_dir` and `refreshed`; `refresh=true` asks the executor first (your own task only). Logs are text. |
+| `GET /experiments/{e}/events?poll=&heartbeat=` (Server-Sent Events) | task state changes, new results and new events, so the right panel and the sidebar update live. Each message's `data` is one of `{type: "ready", experiment, at}` (first), `{type: "task", task}`, `{type: "result", result}` (a summary: id, step, subject, owner, version, task, status, qc, pick, message, created_at), `{type: "event", event}`, `{type: "staged"}`, `{type: "tree"}` (progress changed: re-read the tree). The stream only reads the store files; `event` and `staged` come from B3b's watchers (`nerd.services.live.add_watcher`). |
+| `POST /executors/{name}/check?experiment=` | `{ok, host, user, message, checked_at}` (S9), plus `executor`, `remote_base_dir`, `entries` (how many names the folder holds) and `hint` |
 
 ### History (S8)
 | Method and path | Returns |
@@ -180,6 +180,17 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 | `POST /experiments/{e}/draft/check` | the checklist: `[{step, ok, message}]` |
 | `POST /experiments/{e}/draft/import` | the counts, or the errors. All or nothing. |
 | `POST /experiments/{e}/draft/write-config` | `{csv: bool}`. Returns the paths written. |
+
+### Changes made while building the API (B3c)
+The tables above now say these:
+- `GET /me` gains `lab_warning`, `people`, `setup_needed` and `now`.
+- `GET /experiments` items gain `kind` (with `both`), `role`, `loaded`, `problem` and `opened_at`; `counts` gains `sequencing_runs`; `title` is null. The header gains `default_executor`, `executors` and `output_dir`.
+- Inputs gain `registry`, `derived_samples`, a sample's `reaction_groups`, `fq_dir` and `fq_source`, and more NMR reaction fields.
+- `GET /specs/{step}` takes `?experiment=` and returns `properties` (with `x-source`: `nerd`, `lab` or `experiment`) beside `schema`.
+- `POST /run` takes `missing`; its answers are spelled out (dry run and started run).
+- Tasks gain `experiment`, `subjects`, `results`, `progress`, `label`, `ended_at` and `units`; `GET /tasks/{id}` takes `refresh` and adds its detail; logs take `tail` and are text.
+- The event stream's messages are typed; the first is `ready`; `poll` and `heartbeat` tune it.
+- The executor check takes `?experiment=` and adds `executor`, `remote_base_dir`, `entries` and `hint`.
 
 ### Interpret
 | Method and path | Returns |
