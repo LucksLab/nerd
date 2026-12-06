@@ -36,6 +36,8 @@ How to drive nerd in the nerd repository. nerd turns YAML configs into tasks. Th
 - `nerd samples infer FASTQ_DIR -o SHEET.csv` builds a sample sheet from FASTQ names; `nerd samples check SHEET` checks rows and references; `nerd samples tokens` lists the filename pattern tokens.
 - `nerd run create SHEET.csv` imports a sheet without writing a YAML config.
 - `nerd doctor [CONFIG...]` checks the project, its store files, executors, ShapeMapper, R and FASTQs (`--offline` skips SSH checks).
+- `nerd setup`, `nerd executor add` and `nerd defaults edit` ask questions only in a terminal. Without one (or with `--no-input` or `NERD_NO_INPUT=1`) they ask nothing: pass flags (`nerd setup --name NAME --netid NETID`, `nerd executor add quest --preset quest --netid NETID --ssh-host quest --no-input`, `nerd defaults set STEP KEY=VALUE`). A missing answer exits 2 naming its flag; a change to the shared `lab.toml` needs `--yes`.
+- `nerd executor test NAME [--offline]` checks SSH, Slurm, remote folders and the container image; `nerd defaults show [STEP]` lists step defaults with their sources.
 
 ## Reading results
 

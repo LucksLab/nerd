@@ -10,7 +10,7 @@ from tests.helpers_cli import TASK_ID, cli_project, task_row, words
 
 TOP_LEVEL_COMMANDS = {
     "run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export", "query",
-    "status", "samples", "doctor", "describe", "setup", "lab", "project", "executor",
+    "status", "samples", "doctor", "describe", "setup", "lab", "project", "executor", "defaults",
 }
 #: 0.2's top-level wrappers: `nerd run --detach` and `nerd task ...` replace them.
 REMOVED_WRAPPERS = {"submit", "logs", "cancel", "collect", "retry", "prepare-image", "ls"}

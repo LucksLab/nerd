@@ -1,8 +1,16 @@
-"""CLI commands: ``setup``, ``lab``, ``project``, ``config where``, ``executor show``.
+"""CLI commands: ``setup``, ``lab``, ``project``, ``config where``, ``executor``, ``defaults``.
 
-These are thin: each parses flags, calls :mod:`nerd.settings.services`, and
-prints the result (``--json`` prints only JSON). None of them prompts.
-:func:`register` attaches them to the main app from ``nerd.cli``.
+These are thin: each parses flags, calls the services
+(:mod:`nerd.settings.services`, :mod:`~nerd.settings.executors`,
+:mod:`~nerd.settings.step_defaults`) and prints the result (``--json``
+prints only JSON).
+
+``setup``, ``executor add`` and ``defaults edit`` ask questions in an
+interactive terminal (:mod:`nerd.settings.wizard`); with ``--no-input``,
+``NERD_NO_INPUT``, ``--json`` or without a terminal they never prompt and
+take flags instead. Writing the shared lab file asks first, or needs
+``--yes`` without a terminal. :func:`register` attaches the commands to the
+main app from ``nerd.cli``.
 """
 
 from __future__ import annotations
@@ -27,7 +35,21 @@ lab_add_app = typer.Typer(no_args_is_help=True,
 lab_registry_app = typer.Typer(no_args_is_help=True, help="Read the lab registry.")
 project_app = typer.Typer(no_args_is_help=True, help="Create, open and list projects.")
 executor_app = typer.Typer(no_args_is_help=True,
-                           help="Show executors resolved from the project, user and lab settings.")
+                           help="Where jobs run: add, list, test, show and remove executors.")
+defaults_app = typer.Typer(no_args_is_help=True,
+                           help="Step defaults in the project or the lab: "
+                                "show, set and edit.")
+
+
+class Scope(str, enum.Enum):
+    project = "project"
+    lab = "lab"
+
+
+class RemoveScope(str, enum.Enum):
+    project = "project"
+    lab = "lab"
+    user = "user"
 
 
 class AdditiveKind(str, enum.Enum):
@@ -45,7 +67,8 @@ def _fail(prefix: str, exc: BaseException, json_output: bool) -> NoReturn:
         typer.echo("%s: %s" % (prefix, message), err=True)
         if hint:
             typer.echo("hint: %s" % hint, err=True)
-    raise typer.Exit(code=1)
+    # A missing answer without a terminal is a usage error (exit 2), like a missing option.
+    raise typer.Exit(code=getattr(exc, "exit_code", 1))
 
 
 def _emit(payload: Dict[str, Any], json_output: bool, human: Callable[[Dict[str, Any]], None]) -> None:
@@ -74,25 +97,74 @@ def _project(ctx: typer.Context, project: Optional[Path]):
     return context.with_overrides(project=project).resolve_project()
 
 
+def _wants_prompts(no_input: bool, json_output: bool) -> bool:
+    from nerd.prompts import interactive
+
+    return not json_output and interactive(no_input)
+
+
 _JSON = typer.Option(False, "--json", help="Write only JSON to stdout.")
 _LAB = typer.Option(None, "--lab", help="Lab folder (default: the lab in your user config).")
+_NO_INPUT = typer.Option(False, "--no-input",
+                         help="Never prompt; take every answer from flags (also NERD_NO_INPUT=1).")
+_YES = typer.Option(False, "--yes", "-y", help="Confirm changes to the shared lab file without asking.")
+_PROJECT_OPT = typer.Option(None, "--project", help="Project root or project.toml.")
 
 
 # ------------------------------------------------------------------ setup
 
 def setup(
-    name: str = typer.Option(..., "--name", help="Your full name, as labmates know you."),
-    netid: str = typer.Option(..., "--netid", help="Your NetID (lower case); fills {user} in paths."),
+    ctx: typer.Context,
+    name: Optional[str] = typer.Option(None, "--name", help="Your full name, as labmates know you."),
+    netid: Optional[str] = typer.Option(None, "--netid",
+                                        help="Your NetID (lower case); fills {user} in paths."),
     lab: Optional[Path] = typer.Option(None, "--lab", help="Lab folder to join (same as `nerd lab join`)."),
+    no_input: bool = _NO_INPUT,
+    yes: bool = _YES,
     json_output: bool = _JSON,
 ):
-    """Record who you are (and optionally your lab) in the user config."""
+    """Record who you are (and optionally your lab) in the user config.
+
+    In a terminal, run without --name or --netid, it asks for them, then
+    for your lab folder and whether you run jobs on Quest (SSH alias,
+    connection test, allocation, Singularity module, scratch folders), and
+    ends with a short check and the next step. With --name and --netid, or
+    without a terminal, it asks nothing.
+    """
+    from nerd.prompts import missing
+    from nerd.settings.user import load_user_config
+
     try:
-        payload = services.setup_user(name=name, netid=netid, lab=lab)
+        if (name is None or netid is None) and _wants_prompts(no_input, json_output):
+            from nerd.settings.wizard import setup_wizard
+
+            try:
+                project = _project(ctx, None)
+            except _ERRORS:
+                project = None
+            payload = setup_wizard(name=name, netid=netid, lab=lab, project=project, yes=yes)
+        else:
+            config = load_user_config()
+            name = name or config.name
+            netid = netid or config.netid
+            if not name:
+                raise missing("Your name", "--name NAME")
+            if not netid:
+                raise missing("Your NetID", "--netid NETID")
+            payload = services.setup_user(name=name, netid=netid, lab=lab)
     except _ERRORS as exc:
         _fail("Setup failed", exc, json_output)
 
     def human(data: Dict[str, Any]) -> None:
+        if "summary" in data:
+            typer.echo("")
+            typer.echo("Saved to %s." % data["user_config"])
+            for line in data["summary"]:
+                typer.echo("  %s" % line)
+            for note in ((data.get("quest") or {}).get("notes") or []):
+                typer.echo("note: %s" % note)
+            typer.echo("next: %s" % data["next_command"])
+            return
         typer.echo("user_config: %s" % data["user_config"])
         typer.echo("name: %s" % data["name"])
         typer.echo("netid: %s" % data["netid"])
@@ -358,22 +430,350 @@ def executor_show(
         _fail("Executor show failed", exc, json_output)
 
     def human(data: Dict[str, Any]) -> None:
-        typer.echo("executor: %s (defined by %s)" % (data["name"], ", ".join(data["defined_by"])))
-        for field_name, item in data["fields"].items():
-            value = _show(item["value"])
-            if "written" in item:
-                value += "  (written %s)" % _show(item["written"])
-            typer.echo("  %-22s %s  [%s: %s]" % (field_name, value, item["source"], item["origin"]))
-        if data.get("user"):
-            user = data["user"]
-            typer.echo("{user}: %s from %s (%s)" % (user["value"], user["source"], user["origin"]))
-        elif data.get("user_error"):
-            typer.echo("{user}: unknown: %s" % data["user_error"])
-        for ignored in data.get("user_only_executors") or []:
-            typer.echo("note: your user config sets [executors.%s], which no project or lab defines."
-                       % ignored)
+        _print_executor(data)
+        _print_user_only(data.get("user_only_executors"))
 
     _emit(payload, json_output, human)
+
+
+def _print_executor(data: Dict[str, Any]) -> None:
+    typer.echo("executor: %s (defined by %s)" % (data["name"], ", ".join(data["defined_by"])))
+    for field_name, item in data["fields"].items():
+        value = _show(item["value"])
+        if "written" in item:
+            value += "  (written %s)" % _show(item["written"])
+        typer.echo("  %-22s %s  [%s: %s]" % (field_name, value, item["source"], item["origin"]))
+    if data.get("user"):
+        user = data["user"]
+        typer.echo("{user}: %s from %s (%s)" % (user["value"], user["source"], user["origin"]))
+    elif data.get("user_error"):
+        typer.echo("{user}: unknown: %s" % data["user_error"])
+
+
+def _print_user_only(names: Optional[List[str]]) -> None:
+    for ignored in names or []:
+        typer.echo("note: your user config sets [executors.%s], which no project or lab defines."
+                   % ignored)
+
+
+@executor_app.command("add")
+def executor_add(
+    ctx: typer.Context,
+    name: str = typer.Argument(..., metavar="NAME", help="Executor name, e.g. quest."),
+    preset: Optional[str] = typer.Option(None, "--preset", help="Packaged preset: quest."),
+    type_: Optional[str] = typer.Option(None, "--type", help="local, slurm or ssh_slurm (when no preset)."),
+    ssh_host: Optional[str] = typer.Option(None, "--ssh-host",
+                                           help="Your OpenSSH Host alias (personal; in your user config)."),
+    netid: Optional[str] = typer.Option(None, "--netid",
+                                        help="Your login on the cluster, when it differs from your NetID."),
+    account: Optional[str] = typer.Option(None, "--account", help="Slurm account (allocation)."),
+    partition: Optional[str] = typer.Option(None, "--partition", help="Slurm partition (shared)."),
+    module: Optional[str] = typer.Option(None, "--module",
+                                         help="Singularity module loaded before each job (shared)."),
+    cpus: Optional[int] = typer.Option(None, "--cpus", min=1, help="CPUs per job."),
+    memory: Optional[str] = typer.Option(None, "--memory", help="Memory per job, e.g. 32G."),
+    time_limit: Optional[str] = typer.Option(None, "--time", help="Time limit per job, HH:MM:SS."),
+    remote_base_dir: Optional[str] = typer.Option(None, "--remote-base-dir",
+                                                  help="Your folder for task work on the cluster."),
+    container_cache_dir: Optional[str] = typer.Option(None, "--container-cache-dir",
+                                                      help="Your folder for container images."),
+    scope: Optional[Scope] = typer.Option(None, "--scope",
+                                          help="Where shared fields go: project (default in a "
+                                               "project) or lab."),
+    make_default: Optional[bool] = typer.Option(None, "--default/--no-default",
+                                                help="Make it the project's default executor."),
+    project: Optional[Path] = _PROJECT_OPT,
+    no_input: bool = _NO_INPUT,
+    yes: bool = _YES,
+    json_output: bool = _JSON,
+):
+    """Add an executor, or your own settings for one the project or lab defines.
+
+    Shared fields (preset, type, partition, module) go to the project or the
+    lab (--scope); personal ones (SSH alias, NetID, /scratch folders) go to
+    your user config. In a terminal it asks for what is missing and, for
+    Quest, finds or adds your SSH alias, tests the connection, offers the
+    newest Singularity module and creates your scratch folders. Without a
+    terminal it writes only what the flags say and connects to nothing:
+
+        nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
+    """
+    from nerd.settings.executors import ExecutorAnswers, plan_executor, save_executor
+
+    answers = ExecutorAnswers(
+        preset=preset, type=type_, ssh_host=ssh_host, netid=netid, account=account,
+        partition=partition, module=module, cpus=cpus, memory=memory, time=time_limit,
+        remote_base_dir=remote_base_dir, container_cache_dir=container_cache_dir)
+    scope_value = scope.value if scope else None
+    try:
+        selected = _project(ctx, project)
+        settings = services.settings_for(selected)
+        if _wants_prompts(no_input, json_output):
+            from nerd.settings.wizard import executor_add_wizard
+
+            payload = executor_add_wizard(name, answers, settings=settings, project=selected,
+                                          scope=scope_value, make_default=make_default, yes=yes)
+        else:
+            plan = plan_executor(name, answers, settings=settings, project=selected,
+                                 scope=scope_value, make_default=bool(make_default))
+            payload = save_executor(plan, project=selected, settings=settings, confirmed=yes)
+    except _ERRORS as exc:
+        _fail("Executor add failed", exc, json_output)
+
+    def human(data: Dict[str, Any]) -> None:
+        if data["status"] == "unchanged":
+            typer.echo("executor %s: nothing to change" % data["name"])
+        else:
+            typer.echo("executor %s: %s" % (data["name"], "added" if data.get("new") else "updated"))
+        if data.get("shared_file"):
+            typer.echo("shared (%s): %s  %s" % (data["scope"], data["shared_file"], _show(data["shared"])))
+        if data.get("user_config"):
+            typer.echo("personal: %s  %s" % (data["user_config"], _show(data["personal"])))
+        if data.get("default_executor"):
+            typer.echo("default executor: %s" % data["default_executor"]["default_executor"])
+        for note in data.get("notes") or []:
+            typer.echo("note: %s" % note)
+        typer.echo("next: %s" % data["next_command"])
+
+    _emit(payload, json_output, human)
+
+
+@executor_app.command("list")
+def executor_list(
+    ctx: typer.Context,
+    project: Optional[Path] = _PROJECT_OPT,
+    json_output: bool = _JSON,
+):
+    """List every executor the project or the lab defines, each field with its source."""
+    from nerd.settings.executors import executor_list as list_executors
+
+    try:
+        selected = _project(ctx, project)
+        payload = list_executors(services.settings_for(selected), project=selected)
+    except _ERRORS as exc:
+        _fail("Executor list failed", exc, json_output)
+
+    def human(data: Dict[str, Any]) -> None:
+        if not data["executors"]:
+            typer.echo("No executors. Add one with `nerd executor add NAME`.")
+        for index, item in enumerate(data["executors"]):
+            if index:
+                typer.echo("")
+            if "error" in item:
+                typer.echo("executor: %s: %s" % (item["name"], item["error"]))
+                continue
+            _print_executor(item)
+        if data.get("default_executor"):
+            typer.echo("")
+            typer.echo("default executor: %s" % data["default_executor"])
+        _print_user_only(data.get("user_only_executors"))
+
+    _emit(payload, json_output, human)
+
+
+@executor_app.command("test")
+def executor_test(
+    ctx: typer.Context,
+    name: str = typer.Argument(..., metavar="NAME", help="Executor name, e.g. quest."),
+    offline: bool = typer.Option(False, "--offline", help="Skip every check that connects over SSH."),
+    project: Optional[Path] = _PROJECT_OPT,
+    json_output: bool = _JSON,
+):
+    """Check an executor: SSH, Slurm commands, remote folders, container runtime and image (exit 0/3/1).
+
+    Nothing is created on the cluster.
+    """
+    from nerd.doctor import render
+    from nerd.settings.executors import executor_test as test_executor
+
+    try:
+        selected = _project(ctx, project)
+        report = test_executor(name, settings=services.settings_for(selected), offline=offline)
+    except _ERRORS as exc:
+        _fail("Executor test failed", exc, json_output)
+    if json_output:
+        typer.echo(json.dumps(dict(report.to_dict(), executor=name), indent=2, ensure_ascii=False))
+    else:
+        typer.echo(render(report), nl=False)
+    raise typer.Exit(code=report.exit_code)
+
+
+@executor_app.command("remove")
+def executor_remove(
+    ctx: typer.Context,
+    name: str = typer.Argument(..., metavar="NAME", help="Executor name."),
+    scope: Optional[RemoveScope] = typer.Option(
+        None, "--scope", help="project (default in a project), lab, or user (your own fields)."),
+    project: Optional[Path] = _PROJECT_OPT,
+    no_input: bool = _NO_INPUT,
+    yes: bool = _YES,
+    json_output: bool = _JSON,
+):
+    """Remove an executor from the project or the lab, or your own fields for it (--scope user)."""
+    from nerd.prompts import approve
+    from nerd.settings.errors import SettingsError
+    from nerd.settings.executors import executor_remove as remove_executor
+
+    try:
+        selected = _project(ctx, project)
+        settings = services.settings_for(selected)
+        if scope is None:
+            if selected is None:
+                raise SettingsError("No project here, so say where to remove the executor from.",
+                                    hint="Pass --scope lab or --scope user.")
+            scope_value = "project"
+        else:
+            scope_value = scope.value
+        confirmed = scope_value == "lab" and approve(
+            "Remove [executors.%s] from the shared lab file?" % name, yes=yes,
+            no_input=no_input or json_output, what="Removing an executor from the shared lab file")
+        if scope_value == "lab" and not confirmed:
+            typer.echo("Not removed.")
+            raise typer.Exit(code=1)
+        payload = remove_executor(name, scope=scope_value, project=selected, settings=settings,
+                                  confirmed=confirmed)
+    except _ERRORS as exc:
+        _fail("Executor remove failed", exc, json_output)
+
+    def human(data: Dict[str, Any]) -> None:
+        typer.echo("removed [executors.%s] from %s" % (data["name"], data["file"]))
+        for note in data.get("notes") or []:
+            typer.echo("note: %s" % note)
+
+    _emit(payload, json_output, human)
+
+
+# ------------------------------------------------------------------ defaults
+
+def _defaults_scope(scope: Optional[Scope], project: Any) -> str:
+    from nerd.settings.errors import SettingsError
+
+    if scope is not None:
+        return scope.value
+    if project is None:
+        raise SettingsError("No project here, so say where the defaults go.",
+                            hint="Run inside a project, pass --project PATH, or use --scope lab.")
+    return "project"
+
+
+@defaults_app.command("show")
+def defaults_show(
+    ctx: typer.Context,
+    step: Optional[str] = typer.Argument(
+        None, metavar="[STEP]", help="mut_count, timecourse, tempgrad or nmr_kinetic_fit (default: all)."),
+    project: Optional[Path] = _PROJECT_OPT,
+    json_output: bool = _JSON,
+):
+    """Show each default with its value, meaning and source (default, lab or project)."""
+    from nerd.settings.step_defaults import defaults_show as show_defaults
+
+    try:
+        selected = _project(ctx, project)
+        payload = show_defaults(step, settings=services.settings_for(selected))
+    except _ERRORS as exc:
+        _fail("Defaults show failed", exc, json_output)
+
+    def human(data: Dict[str, Any]) -> None:
+        for index, (name, block) in enumerate(data["steps"].items()):
+            if index:
+                typer.echo("")
+            engine = (" (engine %s; its options are %s.*)" % (block["engine"], block["options_key"])
+                      if block["engine"] else "")
+            typer.echo("%s%s" % (name, engine))
+            for item in block["fields"]:
+                source = item["source"] if item["source"] != "spec" else "default"
+                typer.echo("  %-36s %-14s [%s] %s" % (
+                    item["key"], _show(item["effective"]), source, item["meaning"]))
+        typer.echo("")
+        typer.echo("lab: %s" % (data.get("lab") or "-"))
+        typer.echo("project: %s" % (data.get("project") or "-"))
+
+    _emit(payload, json_output, human)
+
+
+@defaults_app.command("set")
+def defaults_set(
+    ctx: typer.Context,
+    step: str = typer.Argument(..., metavar="STEP", help="mut_count, timecourse, tempgrad or nmr_kinetic_fit."),
+    assignments: Optional[List[str]] = typer.Argument(
+        None, metavar="[KEY=VALUE]...", help="Dotted keys, e.g. params.dms_mode=true min_points=4."),
+    unset: List[str] = typer.Option([], "--unset", help="Remove KEY from this scope. Repeatable."),
+    scope: Optional[Scope] = typer.Option(None, "--scope",
+                                          help="project (default in a project) or lab."),
+    project: Optional[Path] = _PROJECT_OPT,
+    no_input: bool = _NO_INPUT,
+    yes: bool = _YES,
+    json_output: bool = _JSON,
+):
+    """Set step defaults from the command line; each key is checked against the step spec.
+
+    Values use TOML syntax: true, 4, 1e-3, [1, 2], "text" (bare text is a
+    string). The file keeps its comments outside the table.
+    """
+    from nerd.prompts import approve
+    from nerd.settings.step_defaults import defaults_set as set_defaults
+
+    try:
+        selected = _project(ctx, project)
+        scope_value = _defaults_scope(scope, selected)
+        confirmed = scope_value == "lab" and approve(
+            "Change [defaults.%s] in the shared lab file?" % step, yes=yes,
+            no_input=no_input or json_output, what="Changing the shared lab file")
+        if scope_value == "lab" and not confirmed:
+            typer.echo("Not changed.")
+            raise typer.Exit(code=1)
+        payload = set_defaults(step, assignments or [], unset=unset, scope=scope_value,
+                               project=selected, settings=services.settings_for(selected),
+                               confirmed=confirmed)
+    except _ERRORS as exc:
+        _fail("Defaults set failed", exc, json_output)
+    _emit(payload, json_output, _print_saved_defaults)
+
+
+def _print_saved_defaults(data: Dict[str, Any]) -> None:
+    if data["status"] in ("unchanged", "cancelled"):
+        typer.echo("%s defaults: %s" % (data["step"], "nothing changed" if data["status"] == "unchanged"
+                                        else "cancelled, nothing saved"))
+        return
+    typer.echo("%s defaults saved to %s" % (data["step"], data["file"]))
+    for key, change in data["changes"].items():
+        typer.echo("  %s: %s -> %s" % (key, _show(change["old"]), _show(change["new"])))
+    if not data.get("comments_kept", True):
+        typer.echo("warning: the file's comments were not kept", err=True)
+
+
+@defaults_app.command("edit")
+def defaults_edit(
+    ctx: typer.Context,
+    step: str = typer.Argument(..., metavar="STEP", help="mut_count, timecourse, tempgrad or nmr_kinetic_fit."),
+    scope: Optional[Scope] = typer.Option(None, "--scope",
+                                          help="project (default in a project) or lab."),
+    project: Optional[Path] = _PROJECT_OPT,
+    no_input: bool = _NO_INPUT,
+    yes: bool = _YES,
+):
+    """Edit step defaults in a form built from the step spec (needs a terminal).
+
+    Each option shows its value, where it comes from and what it means:
+    yes/no for switches, a list for choices, typed input for numbers. Only
+    the options you change are saved.
+    """
+    from nerd.prompts import NoInputError, interactive
+
+    try:
+        selected = _project(ctx, project)
+        scope_value = _defaults_scope(scope, selected)
+        if not interactive(no_input):
+            raise NoInputError("`nerd defaults edit` is a form and needs a terminal.",
+                               hint="Use `nerd defaults set %s KEY=VALUE...` instead "
+                                    "(`nerd defaults show %s` lists the keys)." % (step, step))
+        from nerd.settings.wizard import defaults_form
+
+        payload = defaults_form(step, scope=scope_value, settings=services.settings_for(selected),
+                                project=selected, yes=yes)
+    except _ERRORS as exc:
+        _fail("Defaults edit failed", exc, False)
+    _print_saved_defaults(payload)
 
 
 # ------------------------------------------------------------------ wiring
@@ -395,3 +795,4 @@ def register(app: typer.Typer, config_app: typer.Typer, *, init_command: Callabl
     app.add_typer(project_app, name="project")
     config_app.command("where")(config_where)
     app.add_typer(executor_app, name="executor")
+    app.add_typer(defaults_app, name="defaults")
