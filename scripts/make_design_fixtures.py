@@ -2,7 +2,7 @@
 """Write docs/design/fixtures/*.json for the web UI design (docs/design/ui-brief.md).
 
 Inputs (construct, buffer, sequencing runs, samples, reaction groups, NMR
-reactions) come from the demo project's real metadata. Every reactivity, rate
+reactions) come from the demo experiment's real metadata. Every reactivity, rate
 and fit value is SYNTHETIC: drawn from a simple model so plots look plausible
 (DMS reacts mainly with A and C; the fourU thermometer hairpin melts near
 48 °C). The shapes are a proposal for the wave 4.5b API.
@@ -26,7 +26,7 @@ from nerd import ids
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "demo_folder" / "01_create_samples" / "configs"
 OUT = ROOT / "docs" / "design" / "fixtures"
-NOTE = ("Example data for UI design. Inputs are the nerd demo project's real metadata; "
+NOTE = ("Example data for UI design. Inputs are the nerd demo experiment's real metadata; "
         "every reactivity, rate and fit value is synthetic. Shapes are a proposal for "
         "the wave 4.5b API. Regenerate with scripts/make_design_fixtures.py.")
 
@@ -315,9 +315,9 @@ for fname, rtype in (("create_nmr_deg_samples.yaml", "deg"), ("create_nmr_add_sa
         nmr_results.append(r)
 next(t for t in tasks if t["id"] == task_nmr)["result_count"] = len(nmr_results)
 
-# ---------------------------------------------------------------- projects (Home)
+# ---------------------------------------------------------------- experiments (Home)
 
-projects = [
+experiments = [
     {"id": "EKC.07.00.001", "name": "EKC.07.00.001", "title": "fourU thermometer, DMS temperature series",
      "owner": "ppl_ekc", "path": "~/LucksLab Dropbox/EKC/EKC.07.00.001", "last_activity": tasks[-1]["created_at"],
      "counts": {"samples": len(samples), "reaction_groups": len(group_list), "results": len(results) + len(nmr_results)},
@@ -339,11 +339,11 @@ def write(name: str, data: Dict[str, Any]) -> None:
 write("lab.json", {"lab": {"name": "LucksLab", "path": "~/LucksLab Dropbox/nerd-lab"},
                    "registry": {"constructs": [construct], "buffers": [buffer], "additives": additives,
                                 "probes": probes, "people": people}})
-write("projects.json", {"projects": projects})
-write("inputs.json", {"project": "EKC.07.00.001", "owner": "ppl_ekc", "sequencing_runs": seq_runs,
+write("experiments.json", {"experiments": experiments})
+write("inputs.json", {"experiment": "EKC.07.00.001", "owner": "ppl_ekc", "sequencing_runs": seq_runs,
                       "reaction_groups": group_list, "samples": samples})
-write("results.json", {"project": "EKC.07.00.001", "results": results})
-write("nmr.json", {"project": "EKC.07.00.001", "nmr_reactions": nmr_reactions, "results": nmr_results})
-write("tasks.json", {"project": "EKC.07.00.001", "tasks": tasks})
+write("results.json", {"experiment": "EKC.07.00.001", "results": results})
+write("nmr.json", {"experiment": "EKC.07.00.001", "nmr_reactions": nmr_reactions, "results": nmr_results})
+write("tasks.json", {"experiment": "EKC.07.00.001", "tasks": tasks})
 print("wrote %s: %d samples, %d groups, %d results, %d NMR reactions, %d tasks"
       % (OUT.relative_to(ROOT), len(samples), len(group_list), len(results), len(nmr_reactions), len(tasks)))

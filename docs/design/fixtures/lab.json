@@ -1,5 +1,5 @@
 {
- "_note":"Example data for UI design. Inputs are the nerd demo project's real metadata; every reactivity, rate and fit value is synthetic. Shapes are a proposal for the wave 4.5b API. Regenerate with scripts/make_design_fixtures.py.",
+ "_note":"Example data for UI design. Inputs are the nerd demo experiment's real metadata; every reactivity, rate and fit value is synthetic. Shapes are a proposal for the wave 4.5b API. Regenerate with scripts/make_design_fixtures.py.",
  "lab":{
   "name":"LucksLab",
   "path":"~/LucksLab Dropbox/nerd-lab"
