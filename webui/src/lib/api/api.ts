@@ -1,0 +1,62 @@
+/** One interface over §4 of docs/design/ui-handoff-v7.md, with two adapters: MockApi and HttpApi. */
+import type {
+  CheckItem, Draft, DryRun, ExecutorCheck, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
+  PatternPreview, ProjectHeader, ProjectSummary, Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest,
+  ServerEvent, Settings, SheetColumn, StageRequest, Staged, Step, StepSpec, Task, Token, Tree,
+} from "./types";
+
+export interface Api {
+  readonly kind: "mock" | "http";
+  // who and where
+  me(): Promise<Me>;
+  projects(): Promise<ProjectSummary[]>;
+  project(p: string): Promise<ProjectHeader>;
+  // tree and progress (S7)
+  tree(p: string): Promise<Tree>;
+  inputs(p: string): Promise<Inputs>;
+  // results
+  results(p: string, q?: ResultQuery): Promise<ResultSummary[]>;
+  result(id: string): Promise<Result>;
+  resultLog(id: string): Promise<string>;
+  accept(id: string): Promise<ResultSummary>;
+  unaccept(id: string): Promise<ResultSummary>;
+  reject(id: string): Promise<ResultSummary>;
+  // review loop
+  residuals(id: string): Promise<Residuals>;
+  kdegContext(id: string): Promise<KdegContext>;
+  staged(p: string, group?: string): Promise<Staged[]>;
+  stage(p: string, body: StageRequest): Promise<Staged[]>;
+  unstage(id: string): Promise<void>;
+  refit(p: string, group: string): Promise<{ task_id: string }>;
+  // running steps
+  spec(step: Step): Promise<StepSpec>;
+  dryRun(p: string, body: RunRequest): Promise<DryRun>;
+  run(p: string, body: RunRequest): Promise<{ task_id: string }>;
+  tasks(p: string): Promise<Task[]>;
+  task(id: string): Promise<Task>;
+  taskLogs(id: string): Promise<string>;
+  /** the SSE stream; returns an unsubscribe */
+  subscribe(p: string, cb: (e: ServerEvent) => void): () => void;
+  checkExecutor(name: string): Promise<ExecutorCheck>;
+  // history
+  history(p: string, opts?: { before?: string; limit?: number }): Promise<HistoryEvent[]>;
+  // create (S10)
+  draft(p: string): Promise<Draft>;
+  putDraft(p: string, d: Draft): Promise<Draft>;
+  draftList(p: string, body: { source?: "local" | "quest"; dir?: string; listing?: string; names?: string }): Promise<Draft>;
+  previewPatterns(p: string, patterns: string[]): Promise<PatternPreview>;
+  suggestPattern(p: string, name: string): Promise<{ pattern: string; note: string } | null>;
+  tokens(): Promise<Token[]>;
+  fill(p: string, body: { column: SheetColumn; value: string; rows?: number[] }): Promise<Draft>;
+  findGroups(p: string): Promise<Draft>;
+  setLadder(p: string, label: string, ladder: number | null): Promise<Draft>;
+  ladders(): Promise<Ladder[]>;
+  checkDraft(p: string): Promise<CheckItem[]>;
+  importDraft(p: string): Promise<ImportOutcome>;
+  writeConfig(p: string, csv: boolean): Promise<{ paths: string[] }>;
+  // interpret, settings, lab
+  accepted(p: string, step?: Step): Promise<ResultSummary[]>;
+  externalAccepted(): Promise<ExternalAccepted[]>;
+  settings(): Promise<Settings>;
+  registry(): Promise<Registry>;
+}

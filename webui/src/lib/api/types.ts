@@ -1,0 +1,450 @@
+/**
+ * The API contract: docs/design/ui-handoff-v7.md §4, as TypeScript.
+ *
+ * Hand-written for now; once the backend publishes /api/openapi.json these
+ * come from `openapi-typescript`. Units follow the store: seconds, M, °C,
+ * 1/s, kcal/mol. The UI formats them for display.
+ */
+
+export type Id = string;
+export type Step = "mut_count" | "timecourse" | "tempgrad" | "nmr_kinetic_fit";
+export type QcStatus = "completed" | "completed_with_warnings" | "partial_success" | "failed" | "failed_qc";
+export type ProjectKind = "probing" | "nmr";
+
+// ---------------------------------------------------------------- who and where
+
+export interface Person { id: Id; netid: string; name: string }
+export interface Me {
+  person: Person;
+  lab: { name: string; path: string } | null;
+  /** everyone in the lab registry, for names and initials */
+  people: Person[];
+  /** the server's clock, so "3 min ago" agrees with it */
+  now: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  title: string;
+  kind: ProjectKind;
+  owner: Id;
+  path: string;
+  last_activity: string;
+  counts: { samples?: number; reaction_groups?: number; nmr_reactions?: number; results: number };
+  running_tasks: number;
+  picked_not_saved: number;
+  /** false when the folder isn't readable here (or, in the mock, has no data) */
+  loaded: boolean;
+}
+export interface ProjectHeader extends ProjectSummary { role: "owner" | "collaborator" }
+
+// ---------------------------------------------------------------- tree and progress (S7)
+
+/** none: imported, not analysed · ran: not reviewed · accepted · running · excluded: left out on purpose · na: doesn't apply */
+export type ProgressState = "none" | "ran" | "accepted" | "running" | "excluded" | "na";
+export interface StepProgress {
+  state: ProgressState;
+  n_accepted: number;
+  n_ran: number;
+  n_total: number;
+  running: boolean;
+  /** the hover text, in words */
+  note: string;
+}
+export type Progress = Partial<Record<Step, StepProgress>>;
+
+export interface SequencingRun { id: Id; name: string; date: string; sequencer: string; run_manager?: string }
+
+/** One FASTQ pair of a reaction. A reaction sequenced twice has two. */
+export interface TreeSample {
+  id: Id;
+  /** 1-based position among the reaction's sequencing samples, as a string ("1", "2") */
+  key: string;
+  run: SequencingRun;
+  topup: boolean;
+  r1: string;
+  r2: string;
+  latest_result: Id | null;
+  /** dropped from fits on the Mutation count page: staged, or already in the group's latest fit */
+  dropped: { reason: string; staged: boolean } | null;
+  progress: Progress;
+}
+/** One tube. Its id is its first sequencing sample's id. */
+export interface TreeReaction {
+  id: Id;
+  name: string;
+  temperature_c: number;
+  reaction_time_s: number;
+  treated: boolean;
+  replicate: number;
+  group_id: Id;
+  samples: TreeSample[];
+  /** set when this reaction is left out of its group's latest fit */
+  left_out: boolean;
+  progress: Progress;
+}
+export interface TreeGroup {
+  id: Id;
+  label: string;
+  varies: "time" | "temperature";
+  fixed: { temperature_c?: number; reaction_time_s?: number };
+  series_id: string | null;
+  reactions: TreeReaction[];
+  latest_result: Id | null;
+  /** a newer attempt failed (from tasks) */
+  last_failure: { task_id: Id; owner: Id; message: string; at: string } | null;
+  progress: Progress;
+}
+export interface TreeSeries {
+  id: string;
+  label: string;
+  kind: "time" | "endpoint" | "nmr";
+  member_ids: Id[];
+  latest_result: Id | null;
+  progress: Progress;
+}
+export interface TreeNmrReaction {
+  id: Id;
+  reaction_type: "deg" | "add";
+  temperature_c: number;
+  replicate: number;
+  substrate: string | null;
+  series_id: string;
+  latest_result: Id | null;
+  progress: Progress;
+}
+export interface Tree {
+  project: string;
+  kind: ProjectKind;
+  groups: TreeGroup[];
+  series: TreeSeries[];
+  nmr_reactions: TreeNmrReaction[];
+}
+
+// ---------------------------------------------------------------- inputs
+
+export interface Sample {
+  id: Id;
+  name: string;
+  reaction_group: Id;
+  construct: Id;
+  buffer: Id;
+  additives: string[];
+  temperature_c: number;
+  probe: Id;
+  probe_concentration_m: number;
+  reaction_time_s: number;
+  treated: boolean;
+  replicate: number;
+  rt_protocol: string;
+  sequencing_run: Id;
+  r1: string;
+  r2: string;
+  done_by: string;
+  /** a second sequencing sample of this reaction (the first sample's id) */
+  reaction_of?: Id;
+}
+export interface ReactionGroup {
+  id: Id;
+  label: string;
+  varies: "time" | "temperature";
+  fixed: Record<string, unknown> & { temperature_c?: number; reaction_time_s?: number };
+  sample_ids: Id[];
+}
+export interface NmrReaction {
+  id: Id;
+  reaction_type: "deg" | "add";
+  temperature_c: number;
+  replicate: number;
+  substrate: string | null;
+  probe: Id;
+  probe_concentration_m: number;
+  buffer: Id;
+  nmr_machine: string;
+}
+export interface Construct { id: Id; name: string; disp_name: string; family: string; version: number; sequence: string; length_nt: number; added_by: Id }
+export interface Buffer { id: Id; name: string; disp_name: string; pH: number; composition_text: string; added_by: Id }
+export interface Additive { id: Id; name: string; kind: string; default_unit: string; added_by: Id }
+export interface Probe { id: Id; name: string; disp_name: string; solvent: string }
+export interface Registry { constructs: Construct[]; buffers: Buffer[]; additives: Additive[]; probes: Probe[]; people: Person[] }
+export interface Inputs {
+  project: string;
+  owner: Id;
+  sequencing_runs: SequencingRun[];
+  samples: Sample[];
+  reaction_groups: ReactionGroup[];
+  nmr_reactions: NmrReaction[];
+  registry: Registry;
+}
+
+// ---------------------------------------------------------------- results
+
+export interface QcCheck { name: string; value: number | string; warn?: number; level: "ok" | "warn" | "fail" }
+export interface Qc { status: QcStatus; checks: QcCheck[] }
+export interface Use { kind: string; id: Id; role?: string }
+
+/** S6, from the counting tool's log. Names don't depend on the tool. */
+export interface MutCountMetrics {
+  read_pairs: number;
+  merged_pct: number;
+  merged_mean_len: number;
+  too_short: number;
+  not_merged: number;
+  aligned_pct: number;
+  aligned_once_pct: number;
+  aligned_multi_pct: number;
+  not_aligned_pct: number;
+  counted_reads: number;
+  median_depth: number;
+  median_mutation_rate: number;
+}
+
+/** What a re-fit changed from the version it replaced (§4 refit). */
+export interface RefitChanges {
+  from_result: Id;
+  dropped: string;
+  dropped_samples: Id[];
+  dropped_points: number;
+  median_r2_before: number;
+  median_r2_after: number;
+  n_sites_moved: number;
+}
+
+export interface ResultSummary {
+  id: Id;
+  project: string;
+  step: Step;
+  subject: { kind: "sample" | "reaction_group" | "series" | "nmr_reaction"; id: Id };
+  owner: Id;
+  version: number;
+  task: Id;
+  settings: Record<string, unknown>;
+  uses: Use[];
+  qc: Qc;
+  pick: "picked" | "rejected" | null;
+  created_at: string;
+  /** S1/S2: picked, or a mut count that passed QC */
+  accepted: boolean;
+  is_latest: boolean;
+  /** a newer version is waiting for a verdict */
+  fresh: boolean;
+  /** mut_count only, so the list can show depth and rate without the payload */
+  metrics?: MutCountMetrics;
+  changes?: RefitChanges;
+}
+
+export interface Reactivity { site: number[]; base: string; modrate: number[]; depth: number[] }
+export interface MutCountPayload { reactivity: Reactivity; metrics: MutCountMetrics }
+
+export interface TimecourseSite {
+  site: number;
+  base: string;
+  kobs_per_s: number;
+  log_kobs: number;
+  log_kobs_err: number;
+  r2: number;
+  round: string;
+  /** model y = baseline + amp·(1 − exp(−kobs·t)) */
+  amp: number;
+  baseline: number;
+}
+export interface Kdeg {
+  value_per_s: number;
+  se_per_s: number;
+  half_life_s: number;
+  ci95: [number, number];
+  n_sites: number;
+  n_sites_total: number;
+  chi2_red: number;
+  nmr_per_s: number;
+  nmr_ratio: number;
+  /** failed checks, worded (D4 thresholds) */
+  flags: string[];
+}
+export interface TimecoursePayload { temperature_c: number; sites: TimecourseSite[]; best_round: string; kdeg: Kdeg }
+
+export interface MeltSite { site: number; base: string; tm_c: number; dh_kcal_per_mol: number; r2: number }
+export interface ArrheniusSite { site: number; base: string; activation_energy_kcal_per_mol: number; ln_prefactor: number }
+export interface TempgradPayload { series?: Record<string, unknown>; sites: (MeltSite | ArrheniusSite)[] }
+
+export interface NmrPayload { k_per_s: number; k_err_per_s: number; species: string | null; trace: { t_s: number[]; fraction: number[] } }
+
+export type Payload = MutCountPayload | TimecoursePayload | TempgradPayload | NmrPayload;
+export interface Result<P extends Payload = Payload> extends ResultSummary { payload: P }
+
+export interface ResultQuery { step?: Step; subject?: Id; owner?: Id; latest?: boolean }
+
+// ---------------------------------------------------------------- review loop (S3, S4, S5)
+
+export interface Suggestion { sample_id: Id; site: number | null; valtype: string }
+export interface Residuals {
+  result_id: Id;
+  times: number[];
+  sites: number[];
+  samples: Id[];
+  /** observed − fit in SDs; null where the time point is left out */
+  cells: (number | null)[][];
+  left_out: Id[];
+  excluded_points: string[];
+  threshold_sd: number;
+  /** site null = the whole time point */
+  suggested: Suggestion[];
+}
+
+export interface KdegContext {
+  groups: { group_id: Id; label: string; temperature_c: number; kdeg_per_s: number; se: number; result_id: Id }[];
+  nmr: { temperature_c: number; k_per_s: number; se: number }[];
+  nmr_fit: { ea_kcal_per_mol: number; ln_a: number; reference: { project: string; label: string } };
+  free_round_kdeg: number[];
+  /** D4 thresholds for the k_deg checks; the UI colours a card only when its check has one */
+  thresholds: { ci_rel: number; coverage: number; chi2_red: number; nmr_ratio: [number, number] };
+}
+
+export interface Staged {
+  id: Id;
+  owner: Id;
+  group_id: Id;
+  kind: "sample" | "point";
+  sample_id: Id;
+  site: number | null;
+  valtype: string | null;
+  reason: string;
+  created_at: string;
+  /** where the drop was made: the Mutation count page or the group's residual grid */
+  from_step: "mut_count" | "timecourse";
+}
+export interface StageRequest {
+  group_id?: Id;
+  kind: "sample" | "point";
+  sample_id: Id;
+  site?: number | null;
+  valtype?: string | null;
+  reason: string;
+  from_step?: "mut_count" | "timecourse";
+}
+
+// ---------------------------------------------------------------- running steps
+
+export interface SpecField { type: string; default: string; description: string; "x-unit": string; "x-source": string }
+export interface StepSpec { step: Step; title: string; type: "object"; properties: Record<string, SpecField> }
+
+export interface RunRequest {
+  step: Step;
+  subjects: Id[];
+  set: Record<string, string>;
+  uses: Record<string, Id>;
+  exclude: Id[];
+  outliers: string[];
+  executor: "local" | "quest";
+  force: boolean;
+  dry_run: boolean;
+}
+export interface DryRun { selection: Id[]; commands: string[]; makes: number }
+
+export type TaskState = "queued" | "running" | "awaiting" | "completed" | "completed_with_warnings" | "failed";
+export interface Task {
+  id: Id;
+  project: string;
+  step: Step;
+  owner: Id;
+  executor: "local" | "quest";
+  state: TaskState;
+  scope: string;
+  subjects: Id[];
+  result_count: number;
+  message: string;
+  created_at: string;
+  /** 0–1 while running */
+  progress?: number;
+  results?: Id[];
+}
+export interface ExecutorCheck { ok: boolean; host: string; user: string; message: string; checked_at: string }
+
+/** What the SSE stream carries. */
+export type ServerEvent =
+  | { type: "task"; task: Task }
+  | { type: "result"; result: ResultSummary }
+  | { type: "event"; event: HistoryEvent }
+  | { type: "staged" }
+  | { type: "tree" };
+
+// ---------------------------------------------------------------- history (S8)
+
+export type EventKind = "run" | "accept" | "unaccept" | "stage_drop" | "unstage_drop" | "refit" | "save" | "create";
+export interface HistoryEvent {
+  id: Id;
+  project: string;
+  owner: Id;
+  at: string;
+  kind: EventKind;
+  subject_kind: string;
+  subject_id: Id;
+  result_id: Id | null;
+  detail: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------- create (S10)
+
+export type CellSource = "fastq" | "name" | "bulk" | "group" | "hand" | "bad" | "";
+export interface Cell { value: string; source: CellSource }
+export const SHEET_COLUMNS = [
+  ["sample", "sample_name"], ["construct", "construct"], ["temperature", "temperature"], ["replicate", "replicate"],
+  ["tp", "time point"], ["treated", "treated"], ["reaction_time", "reaction_time"], ["probe", "probe"],
+  ["probe_concentration", "probe_conc"], ["buffer", "buffer"], ["RT", "RT"], ["done_by", "done_by"],
+  ["sequencing_run", "sequencing_run"], ["r1", "r1_file"], ["r2", "r2_file"],
+] as const;
+export type SheetColumn = (typeof SHEET_COLUMNS)[number][0];
+export interface DraftRow { cells: Record<SheetColumn, Cell>; pattern: number | null }
+export interface DraftGroup {
+  label: string;
+  varies: "time" | "temperature";
+  conditions: string;
+  n_samples: number;
+  n_time_points: number;
+  /** index into the saved ladders, or null when not chosen */
+  ladder: number | null;
+  suggested_ladder: number | null;
+}
+export interface Token { name: string; help: string; color: string | null }
+export interface Ladder { name: string; times_s: number[] }
+export interface Draft {
+  project: string;
+  revision: number;
+  owner: Id;
+  saved_at: string;
+  source: { kind: "local" | "quest"; dirs: { local: string; quest: string } };
+  summary: { files: number; pairs: number; unpaired: number } | null;
+  rows: DraftRow[];
+  patterns: string[];
+  /** how many rows each pattern reads, by position */
+  pattern_counts: number[];
+  unmatched: string[];
+  overwrite_hand_edits: boolean;
+  fills: { column: SheetColumn; suggested: string }[];
+  groups: DraftGroup[] | null;
+  created: boolean;
+}
+export interface PatternPreview { pattern_counts: number[]; unmatched: string[]; rows: { name: string; pattern: number | null; values: Record<string, string> }[] }
+export interface CheckItem { step: "source" | "names" | "details" | "groups"; ok: boolean; message: string }
+export interface ImportOutcome { ok: boolean; counts?: { samples: number; reaction_groups: number }; errors?: string[] }
+
+// ---------------------------------------------------------------- interpret, settings, lab
+
+/** A result accepted in another experiment, as the lab lists it. */
+export interface ExternalAccepted {
+  id: Id;
+  project: string;
+  step: Step;
+  owner: Id;
+  version: number;
+  subject_label: string;
+  construct: string;
+  buffer: string;
+  additive: string;
+  probe: string;
+  temperatures: string;
+  accepted_at: string;
+}
+export interface SettingRow { key: string; value: string; source: "you" | "project" | "lab" | "built-in"; overrides: string }
+export interface Settings { sections: { section: string; rows: SettingRow[] }[] }
