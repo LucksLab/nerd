@@ -50,7 +50,7 @@
         <span class="cntx faint">{list.length}</span>
       </div>
       {#if open}
-        {#each list as it (it.exp + it.label + (it.ext?.id ?? ""))}
+        {#each list as it (it.exp + (it.node?.id ?? it.ext?.id ?? it.label))}
           {@const gk = "I:" + it.exp + it.label}
           {@const kopen = ui.lopen.includes(gk)}
           <div class="ti {it.node && ctx.scope?.id === it.node.id ? 'on' : ''}" style="padding-left:10px">

@@ -1,4 +1,509 @@
 <script lang="ts">
+  /**
+   * New samples: the five-step create wizard over the server's draft (S10).
+   * Every change goes to the server, which reads names, fills cells and checks;
+   * the browser only shows the draft and sends edits.
+   */
+  import { untrack } from "svelte";
+  import { SHEET_COLUMNS, type CheckItem, type Draft, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
+  import { fmtTime } from "../format";
+  import { hrefOf, route } from "../router.svelte";
+  import { ctx } from "../stores/ctx.svelte";
+  import { isOwner, proj } from "../stores/project.svelte";
+  import { api, netid } from "../stores/session.svelte";
+  import { tip } from "../components/charts/tip";
+  import { toast, ui } from "../stores/ui.svelte";
+  import Mark from "../components/Mark.svelte";
+
+  const STEPS = [["source", "Source"], ["names", "Extract from names"], ["details", "Fill details"], ["groups", "Reaction groups"], ["create", "Create"]] as const;
+  type StepKey = (typeof STEPS)[number][0];
+  const STEPCOLS: Record<string, SheetColumn[]> = {
+    source: ["sample", "r1", "r2"], names: ["construct", "temperature", "replicate", "tp", "treated"],
+    details: ["probe", "probe_concentration", "buffer", "RT", "done_by", "sequencing_run", "construct"], groups: ["reaction_time"],
+  };
+  const SRC_CLASS: Record<string, string> = { fastq: "f", name: "pt", bulk: "b", group: "g", hand: "h", bad: "bad" };
+  const EDITABLE = new Set<SheetColumn>(SHEET_COLUMNS.map(([k]) => k).filter((k) => !["sample", "r1", "r2"].includes(k)));
+
+  const p = $derived(ctx.project);
+  const step = $derived<StepKey>((STEPS.find((s) => s[0] === route.q.step)?.[0] ?? "source") as StepKey);
+  const ro = $derived(!isOwner());
+
+  let draft = $state<Draft | null>(null);
+  let tokens = $state<Token[]>([]);
+  let ladders = $state<Ladder[]>([]);
+  let checks = $state<CheckItem[]>([]);
+  let busy = $state(false);
+  let err = $state("");
+  let sel = $state<number[]>([]);
+  let quest = $state<{ state: "idle" | "checking" | "ok" | "fail"; check?: ExecutorCheck }>({ state: "idle" });
+  let patterns = $state<string[]>([]);
+  let preview = $state<{ read: number; total: number; firstBad: string } | null>(null);
+  let suggestion = $state<{ pattern: string; note: string } | null>(null);
+  let col = $state<SheetColumn>("probe");
+  let val = $state("");
+  let csv = $state(false);
+  let pasteListing = $state("");
+  let pasteNames = $state("");
+  let editing = $state<{ row: number; col: SheetColumn; value: string } | null>(null);
+  let patEl = $state<HTMLInputElement | null>(null);
+  let written = $state<string[]>([]);
+
+  async function load(project: string) {
+    err = "";
+    try {
+      const a = api();
+      [draft, tokens, ladders] = await Promise.all([a.draft(project), a.tokens(), a.ladders()]);
+      patterns = [...draft.patterns];
+      checks = await a.checkDraft(project);
+    } catch (e) { err = (e as Error).message; }
+  }
+  $effect(() => { const id = p; if (id) untrack(() => load(id)); });
+
+  /** Send one draft mutation, then take the server's draft and re-check. */
+  async function mutate(fn: () => Promise<Draft>, ok?: (d: Draft) => void) {
+    if (ro || busy) return;
+    busy = true;
+    err = "";
+    try {
+      const d = await fn();
+      draft = d;
+      patterns = [...d.patterns];
+      checks = await api().checkDraft(p);
+      ok?.(d);
+    } catch (e) { err = (e as Error).message; toast({ icon: "✕", title: "Not saved", body: err }); }
+    finally { busy = false; }
+  }
+
+  const issues = (k: string) => checks.filter((c) => c.step === k && !c.ok);
+  const done = $derived<Record<StepKey, boolean>>({
+    source: !!draft?.summary,
+    names: !!draft?.pattern_counts.length && !issues("names").length,
+    details: !!draft?.pattern_counts.length && !issues("details").length,
+    groups: !!draft?.groups && !issues("groups").length,
+    create: !!draft?.created,
+  });
+  const blocking = $derived(checks.filter((c) => !c.ok));
+  const stepIx = $derived(STEPS.findIndex((s) => s[0] === step));
+  const stepHref = (k: string) => hrefOf(`/p/${p}/import`, { step: k });
+
+  // the command line for this step
+  $effect(() => {
+    const dir = draft?.source.dirs[draft.source.kind] ?? "FASTQ_DIR";
+    ui.cli = step === "source" ? `nerd samples infer "${dir}" -o samples.csv` : step === "names" ? "nerd samples tokens" : step === "create" ? "nerd run create samples.csv --dry-run" : "nerd samples check samples.csv";
+    return () => (ui.cli = "");
+  });
+
+  // ---------------------------------------------------------------- source
+  async function setSource(kind: "local" | "quest") {
+    if (!draft || ro) return;
+    draft.source.kind = kind;
+    if (kind === "quest" && quest.state !== "ok") checkQuest();
+  }
+  async function checkQuest() {
+    quest = { state: "checking" };
+    try {
+      const c = await api().checkExecutor("quest");
+      quest = { state: c.ok ? "ok" : "fail", check: c };
+    } catch (e) { quest = { state: "fail", check: { ok: false, host: "quest", user: "", message: (e as Error).message, checked_at: "" } }; }
+  }
+  const canList = $derived(!!draft && !ro && (draft.source.kind === "local" || quest.state === "ok"));
+  function list(body: { listing?: string; names?: string } = {}) {
+    if (!draft) return;
+    const kind = draft.source.kind;
+    mutate(() => api().draftList(p, { source: kind, dir: draft!.source.dirs[kind], ...body }), () => (sel = []));
+  }
+
+  // ---------------------------------------------------------------- names
+  const tokColor = (name: string) => tokens.find((t) => t.name === name)?.color ?? "var(--ink-3)";
+  function insertToken(name: string) {
+    if (ro) return;
+    const el = patEl;
+    const t = `{${name}}`;
+    const cur = patterns[0] ?? "";
+    const at = el && document.activeElement === el ? el.selectionStart ?? cur.length : cur.length;
+    patterns[0] = cur.slice(0, at) + t + cur.slice(at);
+    queueMicrotask(() => { el?.focus(); el?.setSelectionRange(at + t.length, at + t.length); });
+  }
+  // a live preview of what the patterns read, from the server
+  let pvTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const pats = [...patterns];
+    const id = p;
+    const rows = draft?.rows.length ?? 0;
+    clearTimeout(pvTimer);
+    if (!rows || step !== "names") { preview = null; return; }
+    pvTimer = setTimeout(async () => {
+      try {
+        const r = await api().previewPatterns(id, pats.filter(Boolean));
+        preview = { read: r.rows.length - r.unmatched.length, total: r.rows.length, firstBad: r.unmatched[0] ?? "" };
+        suggestion = r.unmatched[0] ? await api().suggestPattern(id, r.unmatched[0]) : null;
+      } catch { preview = null; }
+    }, 200);
+  });
+  const applied = $derived(!!draft && draft.pattern_counts.length > 0 && draft.patterns.join("\n") === patterns.filter(Boolean).join("\n"));
+  function applyPatterns(next = patterns) {
+    if (!draft) return;
+    const d = { ...$state.snapshot(draft), patterns: next.filter(Boolean) };
+    mutate(() => api().putDraft(p, d));
+  }
+  function setOverwrite(v: boolean) {
+    if (!draft) return;
+    const d = { ...$state.snapshot(draft), overwrite_hand_edits: v };
+    mutate(() => api().putDraft(p, d));
+  }
+  const example = $derived(draft?.rows[3]?.cells.sample.value ?? draft?.rows[0]?.cells.sample.value ?? "");
+  const exampleParts = $derived.by(() => {
+    if (!preview || !example || !draft) return null;
+    // colour the example by the tokens of the pattern that reads it
+    const pat = patterns.filter(Boolean)[0];
+    if (!pat) return null;
+    const parts = pat.split(/(\{\w+\})/).filter(Boolean);
+    const out: { text: string; tok: string | null }[] = [];
+    let rest = example;
+    for (let i = 0; i < parts.length; i++) {
+      const m = parts[i].match(/^\{(\w+)\}$/);
+      if (!m) {
+        if (!rest.startsWith(parts[i])) return null;
+        out.push({ text: parts[i], tok: null });
+        rest = rest.slice(parts[i].length);
+        continue;
+      }
+      const next = parts[i + 1];
+      const end = next && !next.startsWith("{") ? rest.indexOf(next) : rest.length;
+      if (end < 0) return null;
+      out.push({ text: rest.slice(0, end), tok: m[1] });
+      rest = rest.slice(end);
+    }
+    return rest ? null : out;
+  });
+
+  // ---------------------------------------------------------------- details
+  const empties = $derived(draft ? draft.fills.filter((f) => draft!.rows.some((r) => !r.cells[f.column].value)) : []);
+  $effect(() => { const c = col; untrack(() => { val = draft?.fills.find((f) => f.column === c)?.suggested ?? ""; }); });
+  function fill(column: SheetColumn, value: string, rows?: number[]) {
+    mutate(() => api().fill(p, { column, value, rows }));
+  }
+  async function fillAll() {
+    for (const f of empties) await mutate(() => api().fill(p, { column: f.column, value: f.suggested }));
+  }
+  const badRows = $derived(draft ? draft.rows.flatMap((r, i) => (r.cells.construct.source === "bad" ? [i] : [])) : []);
+  const badConstruct = $derived(badRows.length && draft ? draft.rows[badRows[0]].cells.construct.value : "");
+  /** the experiment's construct, offered for a name it doesn't know */
+  const known = $derived(proj.inputs?.registry.constructs[0]?.disp_name ?? "");
+  const newEntry = (k: string) => toast({ icon: "＋", title: `New ${k}`, body: k === "construct" ? "A short form: a construct takes its sequence, and nerd labels the primer sites from the case (lowercase primers, UPPERCASE target)." : `A short form for the ${k}, saved in the experiment's inputs.` });
+
+  // ---------------------------------------------------------------- groups
+  const timeGroups = $derived(draft?.groups?.filter((g) => g.varies === "time") ?? []);
+
+  // ---------------------------------------------------------------- create
+  let created = $state<{ samples: number; reaction_groups: number } | null>(null);
+  async function doImport() {
+    if (ro || blocking.length) return;
+    busy = true;
+    try {
+      const r = await api().importDraft(p);
+      if (!r.ok) { toast({ icon: "✕", title: "Not imported", body: (r.errors ?? []).join(" · ") }); checks = await api().checkDraft(p); return; }
+      created = r.counts ?? null;
+      draft = await api().draft(p);
+    } catch (e) { toast({ icon: "✕", title: "Not imported", body: (e as Error).message }); }
+    finally { busy = false; }
+  }
+  async function doWrite() {
+    try {
+      written = (await api().writeConfig(p, csv)).paths;
+      toast({ icon: "✓", title: `Wrote ${written.length} files`, body: written.join(" · ") });
+    } catch (e) { toast({ icon: "✕", title: "Not written", body: (e as Error).message }); }
+  }
+
+  // ---------------------------------------------------------------- the sheet
+  const rows = $derived(draft?.rows ?? []);
+  const hi = $derived(new Set(STEPCOLS[step] ?? []));
+  function toggleSel(i: number) { sel = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i]; }
+  function toggleAll() { sel = sel.length === rows.length ? [] : rows.map((_, i) => i); }
+  function startEdit(i: number, k: SheetColumn) {
+    if (ro || !EDITABLE.has(k) || !draft) return;
+    editing = { row: i, col: k, value: draft.rows[i].cells[k].value };
+  }
+  function commitEdit() {
+    const e = editing;
+    editing = null;
+    if (!e || !draft || draft.rows[e.row].cells[e.col].value === e.value) return;
+    const d = $state.snapshot(draft) as Draft;
+    d.rows[e.row].cells[e.col] = { value: e.value, source: "hand" };
+    mutate(() => api().putDraft(p, d));
+  }
+  const autofocus = (el: HTMLInputElement) => { el.focus(); el.select(); };
 </script>
 
-<h1>Import</h1>
+<h1>New samples <span class="faint" style="font-size:13px;font-weight:400">in {p}{draft ? ` · draft saved` : ""}{busy ? " · saving…" : ""}</span></h1>
+<div style="margin:12px 0 18px">
+  <nav class="steps7 cr7">
+    {#each STEPS as [k, l], i (k)}
+      {#if i > 0}<span class="chev">›</span>{/if}
+      <a href={stepHref(k)} class="st7" class:on={step === k}><span class="n7" class:ok={done[k]}>{done[k] ? "✓" : i + 1}</span>{l}</a>
+    {/each}
+  </nav>
+</div>
+
+{#if ro && draft}
+  <div class="notice lock" style="margin-bottom:14px">Only {netid(draft.owner)} can create samples in this experiment.</div>
+{/if}
+{#if err && !draft}<div class="notice warn">{err}</div>{/if}
+
+{#if draft}
+  <div class="crbody">
+    {#if step === "source"}
+      <h2>Where are the reads?</h2>
+      <p class="muted">Point nerd at the FASTQ folder. It lists the files and pairs R1 with R2, which fills sample_name, fq_dir, r1_file and r2_file.</p>
+      <div class="srcseg">
+        <button class:on={draft.source.kind === "local"} onclick={() => setSource("local")} disabled={ro}>Local <span class="faint">this computer</span></button>
+        <button class:on={draft.source.kind === "quest"} onclick={() => setSource("quest")} disabled={ro}>
+          <i class="qdot" class:ok={quest.state === "ok"} class:chk={quest.state === "checking"}></i>Quest
+          <span class="faint">{quest.state === "ok" ? "connected" : quest.state === "checking" ? "checking…" : "HPC over SSH"}</span>
+        </button>
+        <button disabled title="Coming soon">SRA <span class="faint">coming soon</span></button>
+      </div>
+      {#if draft.source.kind === "quest"}
+        <div class="qline" class:ok={quest.state === "ok"}>
+          {#if quest.state === "ok" && quest.check}
+            <Mark s="completed" /> Connected to <span class="mono">{quest.check.host}</span> as {quest.check.user} · {quest.check.message}
+            <a href={"#"} onclick={(e) => { e.preventDefault(); checkQuest(); }}>check again</a>
+          {:else if quest.state === "fail"}
+            <Mark s="failed" /> {quest.check?.message ?? "Can't reach Quest"} <a href={"#"} onclick={(e) => { e.preventDefault(); checkQuest(); }}>check again</a>
+          {:else}
+            <span class="mk run"></span> Checking the connection to Quest…
+          {/if}
+        </div>
+      {/if}
+      <label class="srow" style="margin-top:14px">
+        <span class="k">FASTQ folder <span class="faint mono">fq_dir</span></span>
+        <span class="row" style="gap:6px">
+          <input class="input mono grow" bind:value={draft.source.dirs[draft.source.kind]} disabled={ro} />
+          <button class="btn primary" onclick={() => list()} disabled={!canList || busy}>List folder and pair reads</button>
+        </span>
+      </label>
+      {#if draft.summary}
+        <div class="notice" style="margin-top:12px">
+          <Mark s="completed" /> {draft.summary.files} files · <b>{draft.summary.pairs} pairs</b>, R1 and R2 paired automatically · {draft.summary.unpaired} files without a mate{draft.source.kind === "quest" ? " · listed on Quest" : ""}
+        </div>
+      {/if}
+      <details class="fold7">
+        <summary>Can't list the folder? Paste its listing</summary>
+        <p class="faint">The output of <span class="mono">ls</span>, local or on Quest.</p>
+        <textarea class="input mono" rows="3" bind:value={pasteListing} placeholder={"001_fourU_WT_18c_a_1_p_S97_R1.fastq.gz\n001_fourU_WT_18c_a_1_p_S97_R2.fastq.gz"}></textarea>
+        <button class="btn sm" style="margin-top:6px" disabled={ro || !pasteListing.trim()} onclick={() => list({ listing: pasteListing })}>Pair reads and build rows</button>
+      </details>
+      <details class="fold7">
+        <summary>No FASTQ files yet? Paste sample names</summary>
+        <textarea class="input mono" rows="3" bind:value={pasteNames} placeholder="one sample name per line"></textarea>
+        <button class="btn sm" style="margin-top:6px" disabled={ro || !pasteNames.trim()} onclick={() => list({ names: pasteNames })}>Build rows from names</button>
+      </details>
+      <div class="faint" style="margin-top:10px">Or start from a sample sheet: <span class="mono">nerd run create SHEET.csv</span>.</div>
+
+    {:else if step === "names"}
+      <h2>Read the details out of the names</h2>
+      <p class="muted">Click tokens to build a pattern, typing your own delimiters between them. A token takes everything up to the next delimiter.</p>
+      <div class="tokpal">
+        {#each tokens as t (t.name)}
+          <button class="tokb" style="--tc:{tokColor(t.name)}" use:tip={`<b>{${t.name}}</b><br>${t.help}`} onclick={() => insertToken(t.name)} disabled={ro}>{t.name}</button>
+        {/each}
+        <button class="tokb add" onclick={() => toast({ icon: "＋", title: "New token", body: "A name, the column it fills, and its type (text, whole number, number). Saved with the experiment." })}>＋ Token</button>
+      </div>
+      <div class="patrow">
+        <input class="patin mono" bind:this={patEl} bind:value={patterns[0]} disabled={ro} spellcheck="false" aria-label="Name pattern" />
+        <button class="btn primary" onclick={() => applyPatterns()} disabled={ro || busy || !draft.rows.length || applied}>{applied ? "Applied" : "Apply to table"}</button>
+      </div>
+      {#each patterns.slice(1) as pat, j (j)}
+        <div class="patrow">
+          <input class="patin mono" bind:value={patterns[j + 1]} disabled={ro} spellcheck="false" aria-label="Extra pattern" />
+          <span class="faint" style="font-size:12px;width:150px">
+            {draft.pattern_counts[j + 1] ?? 0} names
+            <a href={"#"} title="Remove this pattern" style="margin-left:8px" onclick={(e) => { e.preventDefault(); applyPatterns(patterns.filter((_, x) => x !== j + 1)); }}>✕</a>
+          </span>
+        </div>
+        {void pat}
+      {/each}
+      <label class="checkline"><input type="checkbox" checked={draft.overwrite_hand_edits} disabled={ro} onchange={(e) => setOverwrite(e.currentTarget.checked)} /> overwrite cells I edited by hand</label>
+      {#if exampleParts}
+        <div class="exname">e.g. <span class="mono">{#each exampleParts as part, i (i)}{#if part.tok}<b style="color:{tokColor(part.tok)}">{part.text}</b>{:else}{part.text}{/if}{/each}</span></div>
+      {:else if example}
+        <div class="exname">e.g. <span class="mono">{example}</span></div>
+      {/if}
+      {#if !draft.rows.length}
+        <div class="faint" style="margin-top:10px">No rows yet. <a href={stepHref("source")}>List the FASTQ folder</a> first.</div>
+      {:else if preview}
+        <div class="row" style="margin-top:10px;gap:10px">
+          <Mark s={preview.read === preview.total ? "completed" : "completed_with_warnings"} />
+          <b>{preview.read} of {preview.total} names {applied ? "read" : "match"}</b>
+          {#if preview.firstBad}
+            <span class="muted">{preview.total - preview.read} don't match, e.g. <span class="mono">{preview.firstBad}</span></span>
+            {#if suggestion && !ro}
+              <button class="btn sm" use:tip={`<span class="mono">${suggestion.pattern}</span><br>${suggestion.note}`} onclick={() => applyPatterns([...patterns, suggestion!.pattern])}>Add a pattern for names like this</button>
+            {/if}
+            <a href={"#"} onclick={(e) => { e.preventDefault(); toast({ icon: "✎", title: "Fill them by hand", body: "Double-click a cell in the sheet below; hand-typed cells are protected from later fills." }); }}>fill them by hand</a>
+          {/if}
+          {#if !applied}<span class="faint">· not applied yet</span>{/if}
+        </div>
+      {/if}
+
+    {:else if step === "details"}
+      <h2>Fill the other details</h2>
+      <p class="muted">Most of these are the same for a whole run: probe, concentration, buffer, RT, who did it, the sequencing run. Set a column on every row at once, or on the rows you select.</p>
+      <div class="fillbar">
+        <select class="input" bind:value={col} disabled={ro}>
+          {#each draft.fills as f (f.column)}<option value={f.column}>{f.column}</option>{/each}
+          <option value="construct">construct</option>
+        </select>
+        <input class="input" bind:value={val} style="width:220px" disabled={ro} />
+        <button class="btn primary" disabled={ro || busy || !rows.length} onclick={() => fill(col, val)}>Set on all rows</button>
+        <button class="btn" disabled={ro || busy || !sel.length} onclick={() => fill(col, val, sel)}>Set on {sel.length || "selected"} rows</button>
+      </div>
+      <div class="row wrap" style="gap:6px;margin-top:8px">
+        <span class="faint">Still empty:</span>
+        {#each empties as f (f.column)}
+          <button class="fchip" disabled={ro || !rows.length} onclick={() => fill(f.column, f.suggested)}>{f.column} = <b>{f.suggested}</b></button>
+        {:else}
+          <span class="faint">nothing ✓</span>
+        {/each}
+        {#if empties.length > 1 && rows.length && !ro}<button class="btn ghost sm" onclick={fillAll}>Use all suggestions</button>{/if}
+      </div>
+      {#if badRows.length}
+        <div class="notice warn" style="margin-top:14px">
+          <b>Construct "{badConstruct}" isn't in this experiment</b> ({badRows.length} sample{badRows.length > 1 ? "s" : ""}).
+          {#if known}
+            <button class="btn sm" disabled={ro} onclick={() => fill("construct", known, badRows)}>Use {known}</button>
+          {/if}
+          <button class="btn sm" onclick={() => newEntry("construct")}>＋ New construct…</button>
+        </div>
+      {/if}
+      <div class="newents">
+        <span class="faint">New entries:</span>
+        <button class="btn ghost sm" onclick={() => newEntry("construct")}>＋ Construct</button>
+        <button class="btn ghost sm" onclick={() => newEntry("buffer")}>＋ Buffer</button>
+        <button class="btn ghost sm" onclick={() => newEntry("sequencing run")}>＋ Sequencing run</button>
+      </div>
+
+    {:else if step === "groups"}
+      <h2>Group the reactions</h2>
+      <p class="muted">A group is one set of conditions (construct, buffer, temperature, replicate) measured over time. Time points in the names are indexes, so each group needs its reaction times: pick a saved time ladder.</p>
+      <div class="row" style="gap:8px;margin-bottom:12px">
+        <button class="btn" class:primary={!draft.groups} disabled={ro || busy || !draft.pattern_counts.length} onclick={() => mutate(() => api().findGroups(p))}>{draft.groups ? "Find again" : "Find time courses"}</button>
+        {#if !draft.pattern_counts.length}<span class="faint">Read the names first.</span>{/if}
+      </div>
+      {#if draft.groups}
+        <div class="grp7">
+          <div class="tablewrap">
+            <table class="t">
+              <thead><tr><th>Label</th><th>Conditions</th><th>Samples</th><th>Time points</th><th>Reaction times</th></tr></thead>
+              <tbody>
+                {#each draft.groups as g (g.label)}
+                  {@const ep = g.varies !== "time"}
+                  <tr>
+                    <td class="mono"><b>{g.label}</b></td>
+                    <td class="muted">{g.conditions}</td>
+                    <td class="tabnum">{g.n_samples}</td>
+                    <td class="tabnum">{ep ? "–" : g.n_time_points}</td>
+                    <td>
+                      {#if ep}
+                        <span class="faint">fixed: 10 min</span>
+                      {:else if g.ladder != null && ladders[g.ladder]}
+                        <span class="ladder">{ladders[g.ladder].times_s.map(fmtTime).join(" · ")}</span>
+                        <a href={"#"} onclick={(e) => { e.preventDefault(); mutate(() => api().setLadder(p, g.label, null)); }}>change</a>
+                      {:else}
+                        <select class="input sm" disabled={ro} onchange={(e) => { const v = e.currentTarget.value; if (v !== "") mutate(() => api().setLadder(p, g.label, +v)); }}>
+                          <option value="">choose a ladder…</option>
+                          {#each ladders as l, i (i)}<option value={i}>{l.name}</option>{/each}
+                        </select>
+                        <span class="faint" style="font-size:11px">needs {g.n_time_points} times</span>
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          <aside class="ladders">
+            <h4>Saved time ladders</h4>
+            {#each ladders as l, i (i)}
+              <div class="lad"><b>{l.name}</b><span class="faint">{l.times_s.map(fmtTime).join(" · ")}</span></div>
+            {/each}
+            <button class="btn sm primary" style="margin-top:6px" disabled={ro || busy} onclick={() => mutate(() => api().setLadder(p, "*", null))}>Use by temperature for all {timeGroups.length}</button>
+          </aside>
+        </div>
+      {/if}
+
+    {:else}
+      {#if draft.created || created}
+        <div class="empty" style="text-align:left;padding:24px 0">
+          <div style="font-size:24px;font-weight:600"><Mark s="completed" /> {created?.samples ?? rows.length} samples created in {created?.reaction_groups ?? draft.groups?.length ?? 0} reaction groups</div>
+          <div class="muted" style="margin:6px 0 16px">They're in the sidebar, not counted yet.</div>
+          <a class="btn primary" href={hrefOf(`/p/${p}/count`, { f: "notrun" })}>Count them →</a>
+        </div>
+      {:else}
+        <h2>Check and create</h2>
+        <div class="checks7">
+          {#each checks as c (c.step)}
+            <a href={stepHref(c.step)} class={c.ok ? "ok" : "bad"}>
+              <Mark s={c.ok ? "completed" : "completed_with_warnings"} /><span>{c.message}</span>{#if !c.ok}<b>Fix ›</b>{/if}
+            </a>
+          {/each}
+        </div>
+        <div style="font-size:24px;font-weight:600;margin-top:18px">{rows.length} samples in {draft.groups?.length ?? 0} reaction groups</div>
+        <div class="muted">into {p}</div>
+        <div class="row" style="margin-top:16px;gap:10px">
+          <button class="btn primary" disabled={!!blocking.length || ro || busy} onclick={doImport}>Import into {p}</button>
+          <button class="btn" disabled={!!blocking.length} onclick={doWrite}>Write config files</button>
+          <label class="checkline" style="margin:0"><input type="checkbox" bind:checked={csv} /> write every table as CSV instead</label>
+        </div>
+        <div class="faint" style="margin-top:6px">
+          {ro ? `Only ${netid(draft.owner)} can create samples in this experiment.` : blocking.length ? "Fix the items above first." : "All or nothing. The same import runs from a terminal with nerd run create."}
+        </div>
+        {#if written.length}<div class="faint mono" style="margin-top:6px">{written.join(" · ")}</div>{/if}
+      {/if}
+    {/if}
+
+    <div class="row between" style="margin-top:18px">
+      {#if stepIx > 0}<a class="btn ghost" href={stepHref(STEPS[stepIx - 1][0])}>← {STEPS[stepIx - 1][1]}</a>{:else}<span></span>{/if}
+      {#if stepIx < STEPS.length - 1}<a class="btn" href={stepHref(STEPS[stepIx + 1][0])}>{STEPS[stepIx + 1][1]} →</a>{/if}
+    </div>
+  </div>
+
+  <div class="row between" style="margin:18px 0 6px">
+    <b>Sample sheet <span class="faint" style="font-weight:400">· {rows.length} rows</span></b>
+    <div class="legend7">
+      <span><i class="f"></i>from FASTQ</span><span><i class="pt"></i>from the name</span><span><i class="b"></i>filled in bulk</span>
+      <span><i class="g"></i>from the group</span><span><i class="h"></i>typed by hand</span><span><i class="bad"></i>needs a fix</span>
+    </div>
+  </div>
+  <div class="tablewrap sheet7">
+    <table class="t">
+      <thead>
+        <tr>
+          <th class="ck"><input type="checkbox" checked={!!rows.length && sel.length === rows.length} onchange={toggleAll} aria-label="Select every row" /></th>
+          {#each SHEET_COLUMNS as [k, l] (k)}<th class:hi={hi.has(k)}>{l}</th>{/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each rows as r, i (i)}
+          <tr class:sel={sel.includes(i)}>
+            <td class="ck"><input type="checkbox" checked={sel.includes(i)} onchange={() => toggleSel(i)} aria-label="Select row {i + 1}" /></td>
+            {#each SHEET_COLUMNS as [k] (k)}
+              {@const c = r.cells[k]}
+              <td class="c7 {SRC_CLASS[c.source] ?? ''}" class:hi={hi.has(k)} class:mono={k === "sample" || k === "r1" || k === "r2"} ondblclick={() => startEdit(i, k)}>
+                {#if editing && editing.row === i && editing.col === k}
+                  <input class="input sm" style="width:9em" bind:value={editing.value} use:autofocus onblur={commitEdit}
+                    onkeydown={(e) => { if (e.key === "Enter") commitEdit(); if (e.key === "Escape") editing = null; }} />
+                {:else if c.value}{c.value}{:else}<span class="faint">–</span>{/if}
+              </td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+  {#if !rows.length}
+    <div class="empty7">No rows yet. <a href={stepHref("source")}>List the FASTQ folder</a> in step 1 to fill the sheet: one row per R1/R2 pair.</div>
+  {/if}
+{:else if !err}
+  <div class="faint">Loading the draft…</div>
+{/if}

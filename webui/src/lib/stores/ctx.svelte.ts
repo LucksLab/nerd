@@ -26,7 +26,7 @@ export const ctx = {
   get kind() { return proj.tree?.kind ?? session.projects.find((p) => p.id === this.project)?.kind ?? "probing"; },
   get scope(): Node | null { return this.loaded ? scopeOf(proj.ix, route.q) : null; },
   get isStepTab(): boolean { return (STEP_TABS as readonly string[]).includes(this.module); },
-  get cli(): string { return CLI[this.module] ?? "nerd --help"; },
+  get cli(): string { return ui.cli || (CLI[this.module] ?? "nerd --help"); },
 };
 
 export const defaultTab = (exp: string) => {
