@@ -1,4 +1,4 @@
-"""nerd samples infer/check/tokens, run create SHEET.csv, and config validate sheets."""
+"""nerd samples infer/check/tokens, create samples SHEET.csv, and config validate sheets."""
 
 import csv
 import json
@@ -64,7 +64,7 @@ def _import_meta(cli_runner, root: Path) -> None:
     """Import one construct (wt), buffer (buf) and sequencing run (r1) into the project."""
     meta = root / "meta.yaml"
     meta.write_text(META)
-    result = cli_runner.invoke(app, ["run", "create", str(meta)])
+    result = cli_runner.invoke(app, ["create", "samples", str(meta)])
     assert result.exit_code == 0, result.output
 
 
@@ -308,7 +308,7 @@ def test_validate_keeps_web_ui_base_without_sheet_path(tmp_path):
     assert "missing_fastq" not in report["by_code"]
 
 
-# ---------------------------------------------------------------- run create SHEET.csv
+# ---------------------------------------------------------------- create samples SHEET.csv
 
 def test_sheet_run_config_defaults_label_to_stem(tmp_path):
     sheet = _sheet(tmp_path / "plate_7.csv", _good_rows())
@@ -320,7 +320,7 @@ def test_sheet_run_config_defaults_label_to_stem(tmp_path):
     assert sheet_run_config(sheet, "custom")["run"]["label"] == "custom"
 
 
-def test_run_create_accepts_a_csv(cli_runner, tmp_path, monkeypatch):
+def test_create_samples_accepts_a_csv(cli_runner, tmp_path, monkeypatch):
     root = _project(tmp_path / "proj")
     monkeypatch.chdir(root)
     _import_meta(cli_runner, root)
@@ -328,12 +328,12 @@ def test_run_create_accepts_a_csv(cli_runner, tmp_path, monkeypatch):
     sheet = _sheet(root / "sheets" / "plate_7.csv", ["r1," + r for r in _good_rows("../fastq")], header)
     _fq_files(root / "fastq")
 
-    dry = cli_runner.invoke(app, ["run", "create", str(sheet), "--dry-run"])
+    dry = cli_runner.invoke(app, ["create", "samples", str(sheet), "--dry-run"])
     assert dry.exit_code == 0, dry.output
     assert "create (dry run): nothing was written" in dry.output
     assert _inputs(root, "SELECT COUNT(*) FROM samples") == [(0,)]
 
-    result = cli_runner.invoke(app, ["run", "create", str(sheet), "--json"])
+    result = cli_runner.invoke(app, ["create", "samples", str(sheet), "--json"])
     assert result.exit_code == 0, result.output
     summary = json.loads(result.stdout)
     assert summary["workflow"] == "create" and summary["status"] == "completed"
@@ -344,15 +344,15 @@ def test_run_create_accepts_a_csv(cli_runner, tmp_path, monkeypatch):
     labels = {row[0] for row in _inputs(root, "SELECT label FROM core_tasks")}
     assert {"meta", "plate_7"} <= labels
 
-    labelled = cli_runner.invoke(app, ["run", "create", str(sheet), "--label", "again"])
+    labelled = cli_runner.invoke(app, ["create", "samples", str(sheet), "--label", "again"])
     assert labelled.exit_code == 0, labelled.output
     assert _inputs(root, "SELECT COUNT(*) FROM samples") == [(2,)]  # nothing imported twice
 
 
 @pytest.mark.parametrize("args, message", [
-    (["run", "mut_count", "{sheet}"], "Only 'nerd run create' accepts a sample sheet"),
-    (["run", "create", "{sheet}", "--detach"], "--detach needs a YAML config"),
-    (["run", "create", "{yaml}", "--label", "x"], "--label is only used"),
+    (["run", "mut_count", "{sheet}"], "s.csv is a sample sheet; `nerd run` takes a step config."),
+    (["create", "samples", "{sheet}", "--detach"], "No such option: --detach"),
+    (["create", "samples", "{yaml}", "--label", "x"], "--label is only used"),
 ])
 def test_run_sheet_usage_errors(cli_runner, tmp_path, args, message):
     sheet = _sheet(tmp_path / "s.csv", _good_rows())
@@ -378,7 +378,7 @@ def test_config_validate_catches_a_bad_row(cli_runner, tmp_path):
     assert result.exit_code == 1, result.output
     assert ("create inputs have 1 error(s): samples row 3 temperature_c: temperature 'warm' is not a number."
             in result.output)
-    assert "hint: Run `nerd run create c.yaml --dry-run` to see every issue" in result.output
+    assert "hint: Run `nerd create samples c.yaml --dry-run` to see every issue" in result.output
 
     cfg, _ = resolve_config(config)
     with pytest.raises(ConfigValidationError, match="is not a number"):

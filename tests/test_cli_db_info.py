@@ -27,7 +27,7 @@ def test_info_json_describes_the_inputs_store_and_each_results_file(cli_runner, 
     root = tmp_path / "proj"
     assert cli_runner.invoke(app, ["init", str(root)]).exit_code == 0
     (root / "meta.yaml").write_text(META)
-    assert cli_runner.invoke(app, ["run", "create", str(root / "meta.yaml")]).exit_code == 0
+    assert cli_runner.invoke(app, ["create", "samples", str(root / "meta.yaml")]).exit_code == 0
     project = load_project(root)
     results = root / ".nerd" / "results"
     open_store(results / "smf.sqlite", "results", create=True, owner="smf",

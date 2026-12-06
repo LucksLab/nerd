@@ -18,17 +18,17 @@ def _invoke(cli_runner, root, *args):
     return cli_runner.invoke(app, [*args, "--project", str(root)])
 
 
-def test_detached_create_tasks_through_their_lifecycle(cli_runner, project):
-    first = import_meta(cli_runner, project, "--detach", "--json")
+def test_create_tasks_through_their_lifecycle(cli_runner, project):
+    first = import_meta(cli_runner, project, "--json")
     assert first.exit_code == 0, first.output
     submitted = json.loads(first.stdout)  # --json: one result on stdout, nothing else
     task_id = submitted["task_id"]
     assert task_id.startswith("tsk_") and submitted["status"] == "completed"
     assert submitted["workflow"] == "create" and submitted["label"] == "meta"
 
-    again = import_meta(cli_runner, project, "--detach")
+    again = import_meta(cli_runner, project)
     assert again.exit_code == 0, again.output  # cached exits 0
-    assert "Status cached" in words(again.stdout)
+    assert "cached" in words(again.stdout)
 
     listed = _invoke(cli_runner, project, "task", "list", "--json")
     assert listed.exit_code == 0, listed.output
@@ -87,14 +87,14 @@ def test_an_unknown_task_of_the_project_exits_1(cli_runner, project):
 
 def test_sync_run_json_is_one_result_and_cached_exits_0(cli_runner, project):
     config = write_create_config(project, untreated=True)
-    first = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    first = cli_runner.invoke(app, ["create", "samples", str(config), "--json"])
     assert first.exit_code == 0, first.output
     summary = json.loads(first.stdout)
     assert summary["schema_version"] == "2.0" and summary["status"] == "completed"
     assert summary["task_id"].startswith("tsk_")
     assert summary["log_path"].endswith(".log")
 
-    cached = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    cached = cli_runner.invoke(app, ["create", "samples", str(config), "--json"])
     assert cached.exit_code == 0, cached.output
     assert json.loads(cached.stdout)["status"] == "cached"
 
@@ -103,7 +103,7 @@ def test_sync_run_json_is_one_result_and_cached_exits_0(cli_runner, project):
 def test_a_qc_threshold_sets_the_status_and_exit_code(cli_runner, project, level, status, code):
     # rg_1 has no untreated control; at least one is asked for.
     config = write_create_config(project, qc={"group_untreated_controls": {level: 1}})
-    result = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    result = cli_runner.invoke(app, ["create", "samples", str(config), "--json"])
     assert result.exit_code == code, result.output
     summary = json.loads(result.stdout)
     assert summary["status"] == status
@@ -121,7 +121,7 @@ def test_partial_success_exits_2(cli_runner, project, monkeypatch):
 
     monkeypatch.setattr(service, "run_task", partial)
     config = write_create_config(project)
-    result = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    result = cli_runner.invoke(app, ["create", "samples", str(config), "--json"])
     assert result.exit_code == 2, result.output
     assert json.loads(result.stdout)["status"] == "partial_success"
 
@@ -129,12 +129,12 @@ def test_partial_success_exits_2(cli_runner, project, monkeypatch):
 def test_a_bad_config_exits_1_with_one_json_failure(cli_runner, project):
     config = project / "bad.yaml"
     config.write_text("run:\n  label: bad\ncreate:\n  sampels: []\n")
-    human = cli_runner.invoke(app, ["run", "create", str(config)])
+    human = cli_runner.invoke(app, ["create", "samples", str(config)])
     assert human.exit_code == 1
-    assert "Run failed:" in human.stderr and "samples" in human.stderr  # the did-you-mean
+    assert "Create failed:" in human.stderr and "samples" in human.stderr  # the did-you-mean
     assert "Traceback" not in human.output
 
-    result = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    result = cli_runner.invoke(app, ["create", "samples", str(config), "--json"])
     assert result.exit_code == 1
     summary = json.loads(result.stdout)
     assert summary["status"] == "failed" and summary["workflow"] == "create"

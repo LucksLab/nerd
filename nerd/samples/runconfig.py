@@ -1,4 +1,4 @@
-"""``nerd run create SHEET.csv``: a create config built in memory from a sheet."""
+"""``nerd create samples SHEET.csv``: a create config built in memory from a sheet."""
 from __future__ import annotations
 
 from pathlib import Path

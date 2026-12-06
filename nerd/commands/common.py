@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, List, Optional
 
 import typer
 import yaml
@@ -54,9 +54,17 @@ def task_id_arg(value: Optional[str]) -> Optional[str]:
 def usage_error(message: str, hint: Optional[str] = None) -> None:
     """A command-line usage error: one line, an optional hint, exit 2."""
     typer.echo("Error: %s" % message, err=True)
-    if hint:
-        typer.echo("hint: %s" % hint, err=True)
+    for line in hint_lines(hint):
+        typer.echo(line, err=True)
     raise typer.Exit(code=2)
+
+
+def hint_lines(hint: Optional[str]) -> List[str]:
+    """``hint: ...``, with any further lines of the hint indented under the first."""
+    if not hint:
+        return []
+    first, *rest = str(hint).splitlines()
+    return ["hint: %s" % first] + ["      %s" % line for line in rest]
 
 
 def invocation(ctx: Optional[typer.Context]) -> dict:
@@ -119,11 +127,7 @@ def failure_summary(workflow: str, exc: BaseException, *, started: float,
 def failure_lines(prefix: str, exc: BaseException) -> List[str]:
     """One line for the error plus its hint (user errors) or the --verbose pointer."""
     if isinstance(exc, USER_ERRORS):
-        lines = ["%s: %s" % (prefix, exc)]
-        hint = getattr(exc, "hint", None)
-        if hint:
-            lines.append("hint: %s" % hint)
-        return lines
+        return ["%s: %s" % (prefix, exc)] + hint_lines(getattr(exc, "hint", None))
     return ["%s: %s: %s" % (prefix, type(exc).__name__, exc),
             "Re-run with --verbose for the traceback."]
 
@@ -148,13 +152,35 @@ def report_failure(ctx: typer.Context, prefix: str, exc: BaseException, *,
     if not json_output and not verbose:
         for line in failure_lines(prefix, exc):
             typer.echo(line, err=True)
-    elif not json_output and isinstance(exc, USER_ERRORS) and getattr(exc, "hint", None):
-        typer.echo("hint: %s" % exc.hint, err=True)
+    elif not json_output and isinstance(exc, USER_ERRORS):
+        for line in hint_lines(getattr(exc, "hint", None)):
+            typer.echo(line, err=True)
 
 
 def fail(ctx: typer.Context, prefix: str, exc: BaseException, *, code: int = 1) -> None:
     report_failure(ctx, prefix, exc)
     raise typer.Exit(code=code)
+
+
+def run_log(ctx: typer.Context, cfg: Any, json_output: bool) -> Optional[Path]:
+    """Start a run's log file (unless --log-file named one) and return its path.
+
+    The log goes in ``<run.output_dir>/run_logs/``, named by the time and
+    the config's hash; it keeps the traceback of a failure.
+    """
+    from nerd.utils.config import output_dir_for
+    from nerd.utils.hashing import config_hash
+
+    options = invocation(ctx)
+    if options.get("log_file") is not None:
+        return Path(options["log_file"])
+    log_dir = output_dir_for(cfg) / "run_logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    selected = log_dir / ("%s__cfg-%s.log" % (datetime.now().strftime("%Y-%m-%dT%H-%M-%S"), config_hash(cfg)))
+    setup_logger(logfile=selected, verbose=options.get("verbose", False),
+                 quiet=options.get("quiet", False), no_color=options.get("no_color", False),
+                 json_mode=json_output)
+    return selected
 
 
 def open_reader(ctx: typer.Context, project: Optional[Path], failure: str):
@@ -169,8 +195,8 @@ def open_reader(ctx: typer.Context, project: Optional[Path], failure: str):
 
 
 __all__ = [
-    "USER_ERRORS", "JSON_OPTION", "PROJECT_OPTION", "workflow_arg", "task_id_arg", "usage_error",
+    "USER_ERRORS", "JSON_OPTION", "PROJECT_OPTION", "workflow_arg", "task_id_arg", "usage_error", "hint_lines",
     "invocation", "command_context", "project_option", "resolve_project", "no_color", "emit_summary",
-    "set_json_logging", "utc_text", "failure_summary", "failure_lines", "report_failure", "fail",
+    "set_json_logging", "utc_text", "failure_summary", "failure_lines", "report_failure", "fail", "run_log",
     "open_reader",
 ]

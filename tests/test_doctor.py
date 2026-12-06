@@ -142,7 +142,7 @@ def test_a_0_2_project_is_reported_not_read(tmp_path, monkeypatch):
     (inputs,) = _by(report, "stores", "inputs")
     assert inputs.status == FAIL
     assert "is a nerd 0.2 database, which this nerd does not read or migrate" in inputs.message
-    assert "nerd project new" in inputs.hint and "nerd run create" in inputs.hint
+    assert "nerd project new" in inputs.hint and "nerd create samples" in inputs.hint
     assert report.exit_code == 1
     assert (root / ".nerd" / "nerd.sqlite").read_bytes() == before
     assert not (root / ".nerd" / "inputs.sqlite").exists()

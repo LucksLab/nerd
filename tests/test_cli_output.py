@@ -10,8 +10,8 @@ from tests.helpers_cli import TASK_ID, cli_project, task_row, words
 
 
 TOP_LEVEL_COMMANDS = {
-    "run", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export", "query",
-    "status", "samples", "doctor", "describe", "setup", "lab", "project", "executor", "defaults",
+    "create", "run", "results", "init", "demo", "config", "task", "plugin", "image", "db", "webui", "export",
+    "query", "status", "samples", "doctor", "describe", "setup", "lab", "project", "executor", "defaults",
 }
 #: 0.2's top-level wrappers: `nerd run --detach` and `nerd task ...` replace them.
 REMOVED_WRAPPERS = {"submit", "logs", "cancel", "collect", "retry", "prepare-image", "ls"}
@@ -35,7 +35,9 @@ def test_top_level_help_and_command_inventory(cli_runner):
 @pytest.mark.parametrize(
     ("command_name", "semantic_help"),
     [
-        ("run", "Run a workflow synchronously or submit it with --detach"),
+        ("run", "Run a step now, or submit it with --detach"),
+        ("create", "Import inputs: samples, NMR reactions and reaction groups"),
+        ("results", "pick, reject or unpick your own"),
         ("task", "manage your durable tasks"),
         ("plugin", "plugin maintenance"),
         ("image", "immutable tool images"),
@@ -67,17 +69,16 @@ def test_bare_run_guides_instead_of_erroring(cli_runner):
     assert result.exit_code == 0, result.output
     normalized_help = words(result.output)
     assert "Error" not in result.output
-    assert "Run a workflow synchronously" in normalized_help
+    assert "Run a step now" in normalized_help
     for name in specs.WORKFLOW_SPECS:
-        assert name in normalized_help
+        assert name in normalized_help  # the steps, and `nerd create` for inputs
 
 
-def test_incomplete_run_guides_with_nonzero_exit(cli_runner):
+def test_run_create_names_its_replacement(cli_runner):
     result = cli_runner.invoke(app, ["run", "create"])
 
     assert result.exit_code == 2
-    assert "Error" not in result.output
-    assert "Usage" in words(result.output)
+    assert "Error: `nerd run create` was replaced by `nerd create samples`." in result.stderr
 
 
 def test_detached_run_output_exposes_durable_identifiers(cli_runner, tmp_path, monkeypatch):
@@ -88,23 +89,23 @@ def test_detached_run_output_exposes_durable_identifiers(cli_runner, tmp_path, m
     config_path.write_text(
         "run:\n  label: submit-test\n"
         "executors:\n  quest:\n    type: local\n  laptop:\n    type: local\n"
-        "create:\n  buffers: [{name: b}]\n"
+        "mut_count:\n  reaction_groups: [rg_1]\n"
     )
 
-    def fake_submit_task(workflow, config, *, executor=None, project=None, task_kwargs=None):
+    def fake_submit_task(workflow, config, *, executor=None, project=None, **kwargs):
         return service.TaskOutcome(workflow, "submitted", TASK_ID, detached=True)
 
     def fake_show_task(session, task_id, *, refresh=True):
-        return task_row(task_id, task_name="create", executor_type="local")
+        return task_row(task_id, task_name="mut_count", executor_type="local")
 
     monkeypatch.setattr(service, "submit_task", fake_submit_task)
     monkeypatch.setattr(service, "show_task", fake_show_task)
-    result = cli_runner.invoke(app, ["run", "create", str(config_path), "--detach", "--profile", "quest"])
+    result = cli_runner.invoke(app, ["run", "mut_count", str(config_path), "--detach", "--profile", "quest"])
 
     assert result.exit_code == 0, result.output
     normalized = words(result.output)
     for semantic_field in (
-        "Task %s · create" % TASK_ID,
+        "Task %s · mut_count" % TASK_ID,
         "Status submitted",
         "Executor quest · job fake-41",
         "Attempt 1",

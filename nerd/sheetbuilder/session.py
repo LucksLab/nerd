@@ -57,7 +57,7 @@ class Session:
         """Open a 0.3 project: its inputs store and lab registry become the catalog.
 
         Nothing here writes a store; the create workspace imports through
-        the create task (`nerd run create`'s code). ``read_only`` is kept
+        the create task (`nerd create samples`' code). ``read_only`` is kept
         for the callers' sake: every mode reads the stores the same way.
         """
         from nerd.samples.check import project_catalog

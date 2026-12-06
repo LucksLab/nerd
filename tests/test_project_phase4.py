@@ -255,7 +255,7 @@ def test_nested_task_list_uses_the_project_without_creating_a_store(cli_runner, 
     assert [p.name for p in nested.iterdir()] == []
 
 
-def test_sync_and_detached_runs_share_the_discovered_project(cli_runner, tmp_path, monkeypatch):
+def test_runs_from_a_nested_folder_share_the_discovered_project(cli_runner, tmp_path, monkeypatch):
     root = tmp_path / "project"
     initialized = cli_runner.invoke(app, ["init", str(root), "--name", "EKC.07.00.000"])
     assert initialized.exit_code == 0, initialized.output
@@ -265,11 +265,11 @@ def test_sync_and_detached_runs_share_the_discovered_project(cli_runner, tmp_pat
     nested.mkdir()
     monkeypatch.chdir(nested)
 
-    synchronous = cli_runner.invoke(app, ["run", "create", str(config)])
+    synchronous = cli_runner.invoke(app, ["create", "samples", str(config)])
     assert synchronous.exit_code == 0, synchronous.output
-    detached = cli_runner.invoke(app, ["run", "create", str(config), "--detach", "--json"])
-    assert detached.exit_code == 0, detached.output
-    assert json.loads(detached.stdout)["task_id"].startswith("tsk_")
+    again = cli_runner.invoke(app, ["create", "samples", str(config), "--json"])
+    assert again.exit_code == 0, again.output
+    assert json.loads(again.stdout)["status"] == "cached"
 
     # Both tasks are recorded in the project's inputs store, and nothing is written in cwd.
     rows = _inputs(root, "SELECT task_name, label FROM core_tasks")

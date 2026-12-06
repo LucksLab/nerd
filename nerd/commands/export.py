@@ -120,8 +120,6 @@ def export_nmr(
 
 @export_app.command("probe_timecourse", hidden=True,
                     context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
-
-
 def export_probe_timecourse(ctx: typer.Context) -> None:
     """Renamed in 0.3: nerd export timecourse."""
     typer.echo("Error: `nerd export probe_timecourse` was renamed `nerd export timecourse`.", err=True)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 import json
 import time
 from pathlib import Path
@@ -17,11 +16,10 @@ from nerd.commands.common import (
     JSON_OPTION, PROJECT_OPTION, emit_summary, fail, failure_summary, invocation, project_option,
     report_failure, set_json_logging, task_id_arg, workflow_arg,
 )
-from nerd.errors import NerdUserError
-from nerd.reporting.summary import ArtifactReference, QCCheck, TaskIssue, TaskSummary, status_exit_code
-
-#: JSON schema of `nerd task list --json`.
-TASK_LIST_SCHEMA_VERSION = "2.0"
+from nerd.reporting.summary import QCCheck, status_exit_code
+from nerd.services import tasks as task_service
+from nerd.services.tasks import TASK_LIST_SCHEMA_VERSION, TaskView, next_actions as _next_actions
+from nerd.services.tasks import row_value as _row_value
 
 app = typer.Typer(no_args_is_help=True, help="Inspect and manage your durable tasks.")
 task_app = app
@@ -30,121 +28,6 @@ task_app = app
 # ---------------------------------------------------------------------------
 # Task rows: what `nerd task` and `nerd run --detach` print
 # ---------------------------------------------------------------------------
-def _row_value(row: Mapping[str, Any], key: str, default: Any = None) -> Any:
-    try:
-        value = row[key]
-    except (KeyError, IndexError):
-        return default
-    return default if value is None and default is not None else value
-
-
-def _next_actions(row: Mapping[str, Any]) -> List[str]:
-    task_id = row["task_id"]
-    task_state = row["task_state"]
-    attempt_state = _row_value(row, "scheduler_state")
-    actions = ["nerd task logs %s" % task_id]
-    if task_state in {"pending", "submitted", "running", "cancel_requested"}:
-        actions.extend(["nerd task watch %s" % task_id, "nerd task cancel %s" % task_id])
-    elif task_state == "awaiting_collection" or attempt_state == "scheduler_completed":
-        actions.extend(["nerd task collect %s" % task_id, "nerd task wait %s --collect" % task_id])
-    elif task_state in {"partial_success", "failed_qc", "failed", "cancelled"} or attempt_state in {
-        "scheduler_failed", "submission_failed", "cancelled", "validation_failed"
-    }:
-        actions.append("nerd task retry %s" % task_id)
-    return actions
-
-
-def _seconds_between(start: Any, end: Any) -> Optional[float]:
-    if not start or not end:
-        return None
-    try:
-        return round((datetime.fromisoformat(str(end)) - datetime.fromisoformat(str(start))).total_seconds(), 6)
-    except (TypeError, ValueError):
-        return None
-
-
-def _qc_checks(session: Any, task_id: str) -> List[QCCheck]:
-    """The checks a task's ``qc.json`` records (none when it has no qc.json yet)."""
-    from nerd.qc import checks_from_payload, load_qc_file
-    from nerd.tasks.service import records_for
-
-    try:
-        path = records_for(session, task_id).artifacts(task_id).get("qc_json")
-    except NerdUserError:
-        return []
-    return checks_from_payload(load_qc_file(path, task_id))
-
-
-def _row_checks(session: Any, row: Mapping[str, Any]) -> List[QCCheck]:
-    """QC checks recorded for a task (or each unit of a batch)."""
-    children = _row_value(row, "children") or []
-    if not children:
-        return _qc_checks(session, str(row["task_id"]))
-    checks: List[QCCheck] = []
-    for child in children:
-        unit = str(child.get("unit_label") or child.get("unit_key") or child["task_id"])
-        for check in _qc_checks(session, str(child["task_id"])):
-            check.item = "%s: %s" % (unit, check.item) if check.item else unit
-            checks.append(check)
-    return checks
-
-
-def _task_summary(row: Mapping[str, Any], store: Optional[str] = None,
-                  checks: Optional[List[QCCheck]] = None) -> TaskSummary:
-    attempt_state = str(_row_value(row, "scheduler_state", ""))
-    task_state = str(row["task_state"])
-    status = {"pending": "queued"}.get(task_state, task_state)
-    task_message = _row_value(row, "task_message")
-    error = _row_value(row, "error") or task_message
-    submitted = _row_value(row, "submitted_at") or _row_value(row, "task_started_at")
-    started = _row_value(row, "scheduler_started_at")
-    finished = _row_value(row, "scheduler_finished_at")
-    collected = _row_value(row, "collected_at") or _row_value(row, "task_ended_at")
-    attempt = _row_value(row, "try_index")
-    metrics = {
-        "attempt": int(attempt) if attempt is not None else None,
-        "attempt_state": attempt_state,
-        "executor": _row_value(row, "executor_profile"),
-        "executor_type": _row_value(row, "executor_type"),
-        "scheduler_id": _row_value(row, "scheduler_id"),
-        "exit_code": _row_value(row, "exit_code"),
-        "message": task_message,
-    }
-    timings = {
-        "queue_seconds": _seconds_between(submitted, started),
-        "execution_seconds": _seconds_between(started, finished),
-        "collection_seconds": _seconds_between(finished, collected),
-    }
-    artifacts = []
-    output_dir = _row_value(row, "output_dir")
-    if output_dir:
-        artifacts.append(ArtifactReference("output_directory", str(output_dir)))
-    for kind, path in sorted((_row_value(row, "artifacts") or {}).items()):
-        artifacts.append(ArtifactReference(str(kind), str(path)))
-    parent_counts = _row_value(row, "counts") or {}
-    attempted = int(_row_value(row, "total_units", 1) or 1)
-    ok = {"completed", "completed_with_warnings", "cached"}
-    return TaskSummary(
-        status=status, workflow=str(row["task_name"]), task_id=str(row["task_id"]),
-        label=_row_value(row, "label"), plugin=_row_value(row, "tool"),
-        version=_row_value(row, "tool_version"), started_at=started or submitted,
-        ended_at=collected or finished, duration_seconds=_seconds_between(submitted, collected or finished),
-        timings=timings,
-        counts={"attempted": attempted,
-                "succeeded": (sum(int(parent_counts.get(key, 0)) for key in ok)
-                              if parent_counts else (1 if status in ok else 0)),
-                "failed": (sum(int(parent_counts.get(key, 0)) for key in ("failed", "failed_qc", "cancelled"))
-                           if parent_counts else (1 if status in {"failed", "cancelled", "failed_qc"} else 0)),
-                "skipped": 0},
-        metrics=metrics,
-        failures=([TaskIssue("scheduler_error", str(error))]
-                  if error and status in {"failed", "cancelled", "failed_qc"} else []),
-        checks=list(checks or []),
-        artifacts=artifacts, log_path=_row_value(row, "log_path"),
-        store_path=store or _row_value(row, "store"), next_actions=_next_actions(row),
-    )
-
-
 _TASK_STATE_STYLES = {
     "completed": "green",
     "completed_with_warnings": "yellow",
@@ -319,51 +202,38 @@ def _show_task_row(row: Mapping[str, Any], *, detailed: bool = False, no_color: 
 # ---------------------------------------------------------------------------
 # nerd task
 # ---------------------------------------------------------------------------
-def _open_session(ctx: typer.Context, project: Optional[Path], failure: str):
-    from nerd.tasks.session import open_session
-
-    try:
-        return open_session(project_option(ctx, project))
-    except (Exception, SystemExit) as exc:
-        fail(ctx, "%s failed" % failure, exc)
+def show_task_view(ctx: typer.Context, view: TaskView, *, detailed: bool = False,
+                   json_output: bool = False) -> None:
+    """Print a task as `nerd task show` does (its summary JSON with --json)."""
+    if json_output:
+        emit_summary(view.summary(), True)
+    else:
+        _show_task_row(view.row, detailed=detailed, no_color=invocation(ctx).get("no_color", False),
+                       checks=view.checks)
 
 
 def _action_handler(
-    ctx: typer.Context, task_id: str, project: Optional[Path], action: Any, failure: str, *,
-    detailed: bool = False, json_output: bool = False, status_exit: bool = False,
+    ctx: typer.Context, task_id: str, project: Optional[Path], action: Optional[str], failure: str, *,
+    detailed: bool = False, json_output: bool = False, status_exit: bool = False, **options: Any,
 ) -> None:
     """Run a lifecycle action and render the task.
 
     With ``status_exit`` the process exit code reports the task's status the
     same way 'nerd run' does (0 ok, 1 failed, 2 partial, 3 QC warnings).
     """
-    from nerd.tasks import service
-
     if json_output:
         set_json_logging(ctx)
-    session = _open_session(ctx, project, failure)
-    code = 0
     try:
-        action(session, task_id)
-        row = service.show_task(session, task_id, refresh=False)
-        checks = _row_checks(session, row)
-        if json_output:
-            emit_summary(_task_summary(row, checks=checks), True)
-        else:
-            _show_task_row(row, detailed=detailed, no_color=invocation(ctx).get("no_color", False),
-                           checks=checks)
-        if status_exit:
-            code = status_exit_code(str(row["task_state"]))
-    except Exception as exc:
+        view = task_service.act(project_option(ctx, project), task_id, action, **options)
+    except (Exception, SystemExit) as exc:
         if json_output:
             emit_summary(failure_summary("task_%s" % failure.lower(), exc, started=time.monotonic()), True)
         else:
             report_failure(ctx, "%s failed" % failure, exc)
         raise typer.Exit(code=1)
-    finally:
-        session.close()
-    if code:
-        raise typer.Exit(code=code)
+    show_task_view(ctx, view, detailed=detailed, json_output=json_output)
+    if status_exit and view.exit_code:
+        raise typer.Exit(code=view.exit_code)
 
 
 _TASK_ID = typer.Argument(..., metavar="TASK_ID", callback=task_id_arg, help="Task ID (tsk_...).")
@@ -381,30 +251,16 @@ def task_list(
     no_refresh: bool = typer.Option(False, "--no-refresh", help="Show stored state without contacting executors."),
 ):
     """List your durable tasks, newest first (the owner also sees create tasks)."""
-    from nerd.tasks import service
-
     name = workflow_arg(workflow)
     if json_output:
         set_json_logging(ctx)
-    session = _open_session(ctx, project, "List")
     try:
-        rows = service.list_tasks(session, label=label, state=state, task_name=name, limit=limit,
-                                  refresh=not no_refresh)
-    except Exception as exc:
+        rows = task_service.list_tasks(project_option(ctx, project), label=label, state=state, step=name,
+                                       limit=limit, refresh=not no_refresh)
+    except (Exception, SystemExit) as exc:
         fail(ctx, "List failed", exc)
-    finally:
-        session.close()
     if json_output:
-        payload = {
-            "schema_version": TASK_LIST_SCHEMA_VERSION,
-            "tasks": [{
-                "task_id": row["id"], "workflow": row["task_name"], "label": row["label"],
-                "status": row["state"], "owner": row["owner"], "attempt": row["try_index"],
-                "executor": row["executor_profile"], "scheduler_id": row["scheduler_id"],
-                "started_at": row["started_at"], "ended_at": row["ended_at"],
-                "completed_units": row["completed_units"], "total_units": row["total_units"],
-            } for row in rows],
-        }
+        payload = {"schema_version": TASK_LIST_SCHEMA_VERSION, "tasks": rows}
         typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
         return
     if not rows:
@@ -415,8 +271,8 @@ def task_list(
         total = int(row["total_units"] or 0)
         progress = "%s/%s" % (row["completed_units"], total) if total else "-"
         typer.echo("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s" % (
-            row["id"], row["task_name"], row["label"], row["state"],
-            progress, row["try_index"] or "-", row["executor_profile"] or "-", row["scheduler_id"] or "-",
+            row["task_id"], row["workflow"], row["label"], row["status"],
+            progress, row["attempt"] or "-", row["executor"] or "-", row["scheduler_id"] or "-",
         ))
 
 
@@ -429,9 +285,7 @@ def task_show(
     json_output: bool = JSON_OPTION,
 ):
     """Reconcile and show task status and next actions."""
-    from nerd.tasks import service
-
-    _action_handler(ctx, task_id, project, service.reconcile, "Show", detailed=details,
+    _action_handler(ctx, task_id, project, "reconcile", "Show", detailed=details,
                     json_output=json_output, status_exit=True)
 
 
@@ -445,15 +299,12 @@ def task_logs(
     failed_only: bool = typer.Option(False, "--failed", help="Show logs only for failed work units."),
 ):
     """Read logs for the latest task attempt."""
-    from nerd.tasks import service
-
-    session = _open_session(ctx, project, "Logs")
     try:
-        typer.echo(service.logs(session, task_id, tail, unit, failed_only))
-    except Exception as exc:
+        text = task_service.task_logs(project_option(ctx, project), task_id, tail=tail, unit=unit,
+                                      failed_only=failed_only)
+    except (Exception, SystemExit) as exc:
         fail(ctx, "Logs failed", exc)
-    finally:
-        session.close()
+    typer.echo(text)
 
 
 @task_app.command("wait")
@@ -466,12 +317,8 @@ def task_wait(
     json_output: bool = JSON_OPTION,
 ):
     """Wait for scheduling to finish; optionally collect successful output."""
-    from nerd.tasks import service
-
-    def action(session: Any, ident: str) -> Any:
-        return service.wait(session, ident, collect_outputs=collect, poll_interval=poll_interval)
-
-    _action_handler(ctx, task_id, project, action, "Wait", json_output=json_output, status_exit=True)
+    _action_handler(ctx, task_id, project, "wait", "Wait", json_output=json_output, status_exit=True,
+                    collect_outputs=collect, poll_interval=poll_interval)
 
 
 @task_app.command("watch")
@@ -483,14 +330,11 @@ def task_watch(
     project: Optional[Path] = PROJECT_OPTION,
 ):
     """Watch scheduler progress in the foreground without owning the remote jobs."""
-    from nerd.scheduler.lifecycle import TERMINAL_TASK_STATES
-    from nerd.tasks import service
-
-    session = _open_session(ctx, project, "Watch")
     last_signature = None
 
-    def display(row: Mapping[str, Any]) -> None:
+    def display(view: TaskView) -> None:
         nonlocal last_signature
+        row = view.row
         children = _row_value(row, "children", []) or []
         signature = (row["task_state"], tuple(
             (child["task_id"], child["task_state"], child.get("scheduler_state")) for child in children))
@@ -498,22 +342,19 @@ def task_watch(
             return
         if last_signature is not None:
             typer.echo("")
-        checks = _row_checks(session, row) if row["task_state"] in TERMINAL_TASK_STATES else None
-        _show_task_row(row, no_color=invocation(ctx).get("no_color", False), checks=checks)
+        _show_task_row(row, no_color=invocation(ctx).get("no_color", False), checks=view.checks or None)
         last_signature = signature
 
     try:
-        row = service.watch(session, task_id, collect_outputs=collect, poll_interval=poll_interval,
-                            on_update=display)
+        view = task_service.watch_task(project_option(ctx, project), task_id, on_update=display, collect=collect,
+                                       poll_interval=poll_interval)
     except KeyboardInterrupt:
         typer.echo("\nStopped watching; remote jobs continue running.", err=True)
         raise typer.Exit(code=130)
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         fail(ctx, "Watch failed", exc)
-    finally:
-        session.close()
-    counts = _row_value(row, "counts", {}) or {}
-    code = status_exit_code(str(row["task_state"]))
+    counts = _row_value(view.row, "counts", {}) or {}
+    code = status_exit_code(view.state)
     if code == 0 and int(counts.get("failed", 0)) > 0:
         code = 2
     if code:
@@ -527,9 +368,7 @@ def _lifecycle_command(name: str, help_text: str):
         project: Optional[Path] = PROJECT_OPTION,
         json_output: bool = JSON_OPTION,
     ):
-        from nerd.tasks import service
-
-        _action_handler(ctx, task_id, project, getattr(service, name), name.title(),
+        _action_handler(ctx, task_id, project, name, name.title(),
                         json_output=json_output, status_exit=(name == "collect"))
 
     command.__name__ = "task_%s" % name

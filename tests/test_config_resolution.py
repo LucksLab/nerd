@@ -46,9 +46,12 @@ def test_run_outside_a_project_is_refused(cli_runner, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("NERD_PROJECT", raising=False)
 
-    for extra in (["--detach"], ["--dry-run"], []):
-        result = cli_runner.invoke(app, ["run", "create", str(config_path), *extra])
-        assert result.exit_code == 1, result.output
+    (config_dir / "step.yaml").write_text("run:\n  label: x\nmut_count:\n  missing_only: true\n")
+    for command in (["create", "samples", str(config_path), "--dry-run"], ["create", "samples", str(config_path)],
+                    ["run", "mut_count", str(config_dir / "step.yaml"), "--detach"],
+                    ["run", "mut_count", str(config_dir / "step.yaml")], ["run", "mut_count", "--missing"]):
+        result = cli_runner.invoke(app, command)
+        assert result.exit_code == 1, (command, result.output)
         assert "No NERD project found" in result.output
         assert "--project" in result.output
         assert "Traceback" not in result.output
@@ -67,7 +70,7 @@ def test_run_output_dir_resolves_against_the_config_not_the_cwd(cli_runner, tmp_
     invocation_dir.mkdir()
     monkeypatch.chdir(invocation_dir)
 
-    result = cli_runner.invoke(app, ["run", "create", str(config_path), "--json"])
+    result = cli_runner.invoke(app, ["create", "samples", str(config_path), "--json"])
 
     assert result.exit_code == 0, result.output
     config_output = config_dir / "relative-output"
@@ -117,7 +120,7 @@ def test_config_project_and_cwd_project_must_agree(cli_runner, tmp_path, monkeyp
 
     with pytest.raises(ContextResolutionError, match="belongs to project 'first'.*project 'second'"):
         ProjectContext().resolve_project(config_path=config_path)
-    result = cli_runner.invoke(app, ["run", "create", str(config_path)])
+    result = cli_runner.invoke(app, ["create", "samples", str(config_path)])
     assert result.exit_code == 1
     assert "belongs to project 'first'" in result.output
     # An explicit --project settles the choice.

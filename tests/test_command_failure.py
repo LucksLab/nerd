@@ -29,7 +29,7 @@ def test_tail_lines(tmp_path):
 
 def test_sync_command_failure_reports_command_log_tail(cli_runner, tmp_path, monkeypatch):
     root = cli_project(tmp_path / "proj")
-    created = cli_runner.invoke(app, ["run", "create", str(write_create_config(root))])
+    created = cli_runner.invoke(app, ["create", "samples", str(write_create_config(root))])
     assert created.exit_code == 0, created.output
     # A ShapeMapper that fails the way a missing reference would.
     shapemapper = write(tmp_path / "bin" / "shapemapper", "#!/bin/sh\n%s\n" % FAILING)

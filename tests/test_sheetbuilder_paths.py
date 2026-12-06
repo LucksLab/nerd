@@ -62,7 +62,7 @@ def test_export_lists_the_configs_to_import_in_order(tmp_path, mode):
     result = export(Sheet(), _catalog(), str(tmp_path), "import", mode=mode)
     configs = tmp_path / "configs"
     assert result["configs"] == [str(configs / "create_meta.yaml"), str(configs / "create_probing_samples.yaml")]
-    assert result["commands"][0].endswith("run create %s" % (configs / "create_meta.yaml"))
+    assert result["commands"][0].endswith("create samples %s" % (configs / "create_meta.yaml"))
     # Written relative to the YAML, so it resolves to the sheet beside it.
     assert load_config(configs / "create_probing_samples.yaml")["create"] == {
         "samples": str((configs / "to_import" / "probing_samples.csv").resolve())}

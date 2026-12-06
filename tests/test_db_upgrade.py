@@ -15,7 +15,7 @@ from nerd.store import LegacyDatabaseError
 
 from tests.helpers_read import make_legacy_database, write_project_toml
 
-HINT = "hint: Create a new project with 'nerd project new' and re-import its samples with 'nerd run create'."
+HINT = "hint: Create a new project with 'nerd project new' and re-import its samples with 'nerd create samples'."
 
 
 @pytest.fixture(params=[True, False], ids=["released", "with_nerd_meta"])

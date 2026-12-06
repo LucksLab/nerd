@@ -48,7 +48,7 @@ def resolve_config(
     executor: Optional[str] = None,
 ) -> Tuple[LoadedConfig, Optional[ProjectConfig]]:
     """Merge project defaults -> source-relative YAML -> explicit executor."""
-    # T6: `nerd run create SHEET.csv` passes a config built in memory.
+    # `nerd create samples SHEET.csv` and `nerd run STEP` (flags) pass a config built in memory.
     source = path if isinstance(path, LoadedConfig) else load_config(path)
     forbidden = set(source) & {"project", "project_id", "project_name"}
     if forbidden:
@@ -303,7 +303,7 @@ def check_create_inputs(cfg: Mapping[str, Any], project: Optional[ProjectConfig]
 
     Every row, reference and file is checked against the project's inputs
     store, the lab registry and nerd's built-in probes, exactly as
-    `nerd run create` checks them. Errors raise ConfigValidationError,
+    `nerd create samples` checks them. Errors raise ConfigValidationError,
     except references another config may define first
     (:data:`DEFERRED_CODES`), which are returned with the warnings as lines.
     Derived samples are checked at import, since they may name samples the
@@ -336,7 +336,7 @@ def check_create_inputs(cfg: Mapping[str, Any], project: Optional[ProjectConfig]
         more = len(errors) - min(len(errors), _MAX_LISTED)
         raise ConfigValidationError(
             "create inputs have %d error(s): %s%s" % (len(errors), listed, " (and %d more)" % more if more else ""),
-            hint="Run `nerd run create %s --dry-run` to see every issue and its fix." % source.name)
+            hint="Run `nerd create samples %s --dry-run` to see every issue and its fix." % source.name)
     return [issue.line() for issue in report.issues if issue not in errors]
 
 

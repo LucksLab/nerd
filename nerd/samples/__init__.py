@@ -2,7 +2,7 @@
 
 ``nerd samples infer`` builds a create-ready sample sheet from a FASTQ
 directory and naming patterns; ``nerd samples check`` reads a sheet and
-reports every problem ``nerd run create`` would hit. Nothing here keeps
+reports every problem ``nerd create samples`` would hit. Nothing here keeps
 state between calls: the web UI's ``Session`` is not used.
 """
 from .check import (  # noqa: F401

@@ -252,11 +252,11 @@ def test_dry_run_writes_no_rows_and_creates_no_directory(cli_runner, tmp_path):
         "  sequencing_runs:\n    - {run_name: R1, date: '240101', sequencer: MiSeq, run_manager: me}\n"
     )
     before = _counts(root)
-    result = cli_runner.invoke(app, ["run", "create", str(config), "--dry-run"])
+    result = cli_runner.invoke(app, ["create", "samples", str(config), "--dry-run"])
     assert result.exit_code == 0, result.output
     assert "create (dry run): nothing was written" in result.output
     assert "sequencing_runs" in result.output and "new=1" in result.output
-    as_json = cli_runner.invoke(app, ["run", "create", str(config), "--dry-run", "--json"])
+    as_json = cli_runner.invoke(app, ["create", "samples", str(config), "--dry-run", "--json"])
     payload = json.loads(as_json.stdout)
     assert payload["status"] == "dry_run" and payload["schema_version"] == "2.0"
     inputs = payload["plan"]["inputs"]
@@ -264,8 +264,8 @@ def test_dry_run_writes_no_rows_and_creates_no_directory(cli_runner, tmp_path):
     assert _counts(root) == before
     assert not any((root / "outputs").iterdir())
     # The real run then writes; the same config again is a cache hit (exit 0).
-    assert cli_runner.invoke(app, ["run", "create", str(config)]).exit_code == 0
-    again = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    assert cli_runner.invoke(app, ["create", "samples", str(config)]).exit_code == 0
+    again = cli_runner.invoke(app, ["create", "samples", str(config), "--json"])
     assert again.exit_code == 0 and json.loads(again.stdout)["status"] == "cached"
 
 
@@ -273,7 +273,7 @@ def test_dry_run_and_detach_together_are_a_usage_error(cli_runner, tmp_path):
     root = _project(cli_runner, tmp_path)
     config = root / "meta.yaml"
     config.write_text("run:\n  label: meta\ncreate:\n  buffers:\n    - {name: b1, ph: 7}\n")
-    assert cli_runner.invoke(app, ["run", "create", str(config), "--dry-run", "--detach"]).exit_code == 2
+    assert cli_runner.invoke(app, ["create", "samples", str(config), "--dry-run", "--detach"]).exit_code == 2
 
 
 def test_verbose_controls_tracebacks(cli_runner, tmp_path, monkeypatch):
@@ -285,12 +285,12 @@ def test_verbose_controls_tracebacks(cli_runner, tmp_path, monkeypatch):
         raise RuntimeError("boom")
 
     monkeypatch.setattr("nerd.tasks.service.run_task", boom)
-    quiet = cli_runner.invoke(app, ["run", "create", str(config)])
+    quiet = cli_runner.invoke(app, ["create", "samples", str(config)])
     assert quiet.exit_code == 1
-    assert "Run failed: RuntimeError: boom" in quiet.output
+    assert "Create failed: RuntimeError: boom" in quiet.output
     assert "Re-run with --verbose for the traceback." in quiet.output
     assert "Traceback" not in quiet.output
-    loud = cli_runner.invoke(app, ["--verbose", "run", "create", str(config)])
+    loud = cli_runner.invoke(app, ["--verbose", "create", "samples", str(config)])
     assert loud.exit_code == 1
     assert "Traceback" in loud.output and "boom" in loud.output
     # The run log keeps the traceback either way.

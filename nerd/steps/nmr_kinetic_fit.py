@@ -76,7 +76,7 @@ def _reaction_rows(inputs, reaction_type: str, refs: Sequence[str]) -> List[Any]
                               "ORDER BY temperature_c, replicate, id", (reaction_type,)).fetchall()
         if not rows:
             raise SelectionError("No %s NMR reactions in the inputs." % reaction_type,
-                                 hint="Import them with nerd run create (an nmr_create: block) first.")
+                                 hint="Import them with nerd create nmr (a config with an nmr_create: block) first.")
         return rows
     rows = []
     for ref in refs:

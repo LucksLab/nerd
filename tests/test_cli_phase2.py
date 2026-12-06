@@ -31,32 +31,32 @@ def test_run_detach_submits_through_the_service_with_the_project(cli_runner, tmp
     config_path.write_text(
         "run:\n  label: submit-test\n  output_dir: ignored\n"
         "executors:\n  quest:\n    type: local\n  laptop:\n    type: local\n"
-        "create:\n  buffers: [{name: b}]\n"
+        "mut_count:\n  reaction_groups: [rg_1]\n"
     )
     observed = {}
 
-    def fake_submit(workflow, config, *, executor=None, project=None, task_kwargs=None):
-        observed.update(workflow=workflow, config=Path(config), executor=executor, project=Path(project),
-                        task_kwargs=task_kwargs)
+    def fake_submit(workflow, config, *, executor=None, project=None, **kwargs):
+        observed.update(workflow=workflow, config=Path(config.source_path), executor=executor,
+                        project=Path(project), kwargs=kwargs)
         return service.TaskOutcome(workflow, "submitted", TASK_ID, detached=True)
 
     def fake_show(session, task_id, *, refresh=True):
         observed.update(session_root=session.root, shown=task_id, refresh=refresh)
-        return task_row(task_id)
+        return task_row(task_id, task_name="mut_count")
 
     monkeypatch.setattr(service, "submit_task", fake_submit)
     monkeypatch.setattr(service, "show_task", fake_show)
     result = cli_runner.invoke(app, [
-        "run", "create", str(config_path), "--detach", "--profile", "quest", "--project", str(root),
+        "run", "mut_count", str(config_path), "--detach", "--profile", "quest", "--project", str(root),
     ])
 
     assert result.exit_code == 0, result.output
     assert observed == {
-        "workflow": "create", "config": config_path.resolve(), "executor": "quest", "project": root,
-        "task_kwargs": None, "session_root": root.resolve(), "shown": TASK_ID, "refresh": False,
+        "workflow": "mut_count", "config": config_path.resolve(), "executor": "quest", "project": root,
+        "kwargs": {}, "session_root": root.resolve(), "shown": TASK_ID, "refresh": False,
     }
     normalized = words(result.output)
-    assert "Task %s · create" % TASK_ID in normalized
+    assert "Task %s · mut_count" % TASK_ID in normalized
     assert "Executor quest · Slurm job fake-41" in normalized
     assert "Attempt ID" not in normalized
     assert not (root / ".nerd" / "results").exists()  # nothing was submitted for real
@@ -64,10 +64,10 @@ def test_run_detach_submits_through_the_service_with_the_project(cli_runner, tmp
 
 def test_run_profile_needs_detach_and_dry_run_refuses_detach(cli_runner, tmp_path):
     config_path = tmp_path / "config.yaml"
-    config_path.write_text("run:\n  label: x\ncreate: {}\n")
-    profile = cli_runner.invoke(app, ["run", "create", str(config_path), "--profile", "quest"])
+    config_path.write_text("run:\n  label: x\nmut_count: {missing_only: true}\n")
+    profile = cli_runner.invoke(app, ["run", "mut_count", str(config_path), "--profile", "quest"])
     assert profile.exit_code == 2 and "--profile is only supported with --detach." in profile.stderr
-    both = cli_runner.invoke(app, ["run", "create", str(config_path), "--dry-run", "--detach"])
+    both = cli_runner.invoke(app, ["run", "mut_count", str(config_path), "--dry-run", "--detach"])
     assert both.exit_code == 2 and "--dry-run cannot be combined with --detach." in both.stderr
 
 

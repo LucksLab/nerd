@@ -34,7 +34,7 @@ def test_demo_copies_inputs_but_not_outputs(cli_runner, tmp_path, monkeypatch):
     # Outputs of an earlier run are not copied (the output folder itself is the new project's).
     assert not (target / "outputs" / "x").exists()
     assert not (target / "02_nmr_kinetics" / "nmr_deg_kinetics").exists()
-    assert "nerd run create 01_create_samples/configs/create_meta.yaml" in result.output
+    assert "nerd create samples 01_create_samples/configs/create_meta.yaml" in result.output
     assert "nerd run timecourse 05_probe_tc_kinetics/config.yaml" in result.output
     assert "run probe_timecourse" not in result.output and "run tempgrad_fit" not in result.output
 

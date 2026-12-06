@@ -2,7 +2,7 @@
 
 A CLI project is made with ``project_new``, like ``nerd project new``: its
 owner is whoever runs the tests (the isolated user config from conftest
-names no NetID, so it is the OS login), so ``nerd run create`` may import
+names no NetID, so it is the OS login), so ``nerd create samples`` may import
 into it.
 """
 
@@ -42,8 +42,8 @@ def write(path: Path, text: str) -> Path:
 
 
 def import_meta(cli_runner, root: Path, *args: str):
-    """``nerd run create meta.yaml`` (with ``args``): imports wt, buf and r1; returns the result."""
-    return cli_runner.invoke(app, ["run", "create", str(write(root / "meta.yaml", META)), *args])
+    """``nerd create samples meta.yaml`` (with ``args``): imports wt, buf and r1; returns the result."""
+    return cli_runner.invoke(app, ["create", "samples", str(write(root / "meta.yaml", META)), *args])
 
 
 def write_create_config(base_dir: Path, *, label: str = "cli_run", untreated: bool = False,

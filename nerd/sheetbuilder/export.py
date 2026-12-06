@@ -110,7 +110,7 @@ def export(
 ) -> Dict[str, Any]:
     """Write the create configs and sheets for ``sheet``; return what was written and how to import it.
 
-    The configs are what `nerd run create` reads (and what the web UI's
+    The configs are what `nerd create samples` reads (and what the web UI's
     "Import into project" runs): the staged constructs, buffers and
     sequencing runs in ``configs/create_meta.yaml`` and the samples in
     ``configs/to_import/probing_samples.csv``.
@@ -209,7 +209,7 @@ def export(
         args = ["nerd"]
         if project_config is not None:
             args.extend(["--project", str(project_config.root)])
-        args.extend(["run", "create", str(config_path)])
+        args.extend(["create", "samples", str(config_path)])
         return shlex.join(args)
 
     commands: List[str] = []

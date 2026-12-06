@@ -9,7 +9,7 @@ from typing import List, Optional
 import typer
 from rich.console import Console
 
-from nerd.commands.common import JSON_OPTION, PROJECT_OPTION, fail, invocation, open_reader, set_json_logging
+from nerd.commands.common import JSON_OPTION, PROJECT_OPTION, fail, invocation, project_option, set_json_logging
 
 
 def status(
@@ -20,20 +20,16 @@ def status(
     json_output: bool = JSON_OPTION,
 ):
     """Show QC status: reaction groups by step, and NMR reactions."""
-    from nerd.read import Selection, render_status, status_matrix
+    from nerd.read import render_status
+    from nerd.services.status import project_status
 
     if json_output:
         set_json_logging(ctx)
-    root, conn = open_reader(ctx, project, "Status")
     try:
-        selection = Selection.of(owner=owner) if owner else None
-        matrix = status_matrix(conn, selection, groups=group or None)
-        data = dict(matrix.to_dict(), project_root=str(root))
-    except Exception as exc:
+        report = project_status(project_option(ctx, project), groups=group or None, owner=owner)
+    except (Exception, SystemExit) as exc:
         fail(ctx, "Status failed", exc)
-    finally:
-        conn.close()
     if json_output:
-        typer.echo(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+        typer.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False, default=str))
     else:
-        render_status(matrix, Console(no_color=invocation(ctx).get("no_color", False)))
+        render_status(report.matrix, Console(no_color=invocation(ctx).get("no_color", False)))

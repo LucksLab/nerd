@@ -1,4 +1,4 @@
-"""Read a CSV or TSV sheet the way ``nerd run create`` reads it."""
+"""Read a CSV or TSV sheet the way ``nerd create samples`` reads it."""
 from __future__ import annotations
 
 import csv

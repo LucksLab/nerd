@@ -1,76 +1,64 @@
-"""``nerd run WORKFLOW CONFIG``: run a workflow now, or submit it with ``--detach``."""
+"""``nerd run STEP [CONFIG]``: run a step now, or submit it with ``--detach``.
+
+The step's config is built from ``[defaults.<step>]`` (the lab's, then the
+project's), then CONFIG, then the flags, which win; see
+:mod:`nerd.services.runs`.
+"""
 
 from __future__ import annotations
 
-from datetime import datetime
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, List, Mapping, Optional
 
 import typer
 
-from nerd import specs
 from nerd.commands.common import (
-    emit_summary, failure_summary, invocation, project_option, report_failure, set_json_logging,
+    emit_summary, failure_summary, project_option, report_failure, run_log, set_json_logging, usage_error,
     workflow_arg,
 )
-from nerd.commands.task import _row_checks, _show_task_row, _task_summary
-from nerd.configuration import resolve_config, validate_config
-from nerd.project import ProjectContext
-from nerd.reporting.summary import TaskSummary, status_exit_code, summary_exit_code
-from nerd.utils.config import output_dir_for
-from nerd.utils.hashing import config_hash
-from nerd.utils.logging import setup_logger
-
-from nerd.commands.describe import WORKFLOW_SUMMARIES  # noqa: E402
+from nerd.commands.describe import WORKFLOW_SUMMARIES
+from nerd.reporting.summary import TaskSummary, summary_exit_code
 
 
 def _workflow_epilog() -> str:
-    """Render the workflow list shown in 'nerd run' help.
+    """Render the step list shown in 'nerd run' help.
 
     Rich collapses single newlines in an epilog, so each line is its own
     paragraph and no column padding is used: the text stays readable at any
     terminal width.
     """
-    lines = ["Workflows:"]
-    lines.extend("%s - %s" % (name, summary) for name, summary in WORKFLOW_SUMMARIES.items())
-    lines.append("Aliases: %s." % ", ".join("%s runs %s" % item for item in sorted(specs.ALIASES.items())))
-    lines.append("Run 'nerd run WORKFLOW CONFIG_PATH' to execute a workflow, or add "
-                 "--detach to submit it as a durable task and return immediately.")
+    from nerd.services.runs import STEPS
+
+    lines = ["Steps:"]
+    lines.extend("%s - %s" % (name, WORKFLOW_SUMMARIES[name]) for name in STEPS)
+    lines.append("The config is [defaults.STEP] (the lab's, then the project's), then CONFIG, then the flags, "
+                 "which win; --dry-run shows each value and where it came from.")
+    lines.append("For example: nerd run mut_count --missing; nerd run timecourse --groups 70_3,75_3 "
+                 "--set min_points=4; nerd run tempgrad tempgrad.yaml --force.")
+    lines.append("Inputs are imported with nerd create samples|nmr|group.")
     return "\n\n".join(lines)
 
 
-# ---------------------------------------------------------------------------
-# nerd run
-# ---------------------------------------------------------------------------
-def _render_plan(plan: Mapping[str, Any]) -> str:
-    """A dry run's plan as text: what would be selected, skipped, run or imported."""
+def render_config(values: List[Any]) -> List[str]:
+    """``config:`` and one line per value: ``key: value  (source)``."""
+    lines = ["config:"]
+    width = max([len(key) for key, _, _ in values] + [0])
+    for key, value, source in values:
+        shown = json.dumps(value, ensure_ascii=False, default=str) if not isinstance(value, str) else value
+        lines.append("  %-*s  %s  (%s)" % (width + 1, key + ":", shown, source))
+    return lines
+
+
+def render_plan(plan: Mapping[str, Any], config_values: Optional[List[Any]] = None) -> str:
+    """A step's dry run as text: its config, then what would be selected, skipped and run."""
     lines: List[str] = []
-    if "inputs" in plan:  # create
-        report = plan["inputs"]
-        lines.append("create (dry run): nothing was written")
-        lines.append("store: %s" % report.get("store"))
-        lines.append("lab: %s" % (report.get("lab") or "none (built-in probes only)"))
-        for table, counts in sorted((report.get("counts") or {}).items()):
-            if isinstance(counts, Mapping) and any(counts.values()):
-                lines.append("  %-22s %s" % (table, ", ".join("%s=%s" % kv for kv in sorted(counts.items()))))
-        derived = plan.get("derived_samples")
-        if derived:
-            lines.append("  %-22s %s" % ("derived_samples", ", ".join(
-                "%s=%s" % kv for kv in sorted((derived.get("counts") or {}).items()))))
-        issues = list(report.get("issues") or []) + list((derived or {}).get("issues") or [])
-        for issue in issues:
-            where = issue.get("line") or issue.get("message")
-            lines.append("%s  %s" % ("ERROR" if issue.get("severity") == "error" else "WARN ", where))
-            if issue.get("hint") and issue.get("severity") == "error":
-                lines.append("       hint: %s" % issue["hint"])
-        errors = sum(1 for issue in issues if issue.get("severity") == "error")
-        lines.append("%d error(s), %d warning(s)" % (errors, len(issues) - errors))
-        return "\n".join(lines) + "\n"
     units = list(plan.get("units") or [])
     lines.append("%s (dry run, label %s, as %s): nothing was written" % (
         plan.get("workflow"), plan.get("label"), plan.get("person")))
+    if config_values:
+        lines.extend(render_config(config_values))
     lines.append("results file: %s" % plan.get("results_file"))
     cached = [u for u in units if u.get("existing_result")]
     lines.append("units: %d selected, %d with an identical result (cache hits)" % (len(units), len(cached)))
@@ -103,146 +91,126 @@ def _render_plan(plan: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _sheet_source(workflow: str, config_path: Path, label: Optional[str], detach: bool):
-    """(config, task_kwargs): a sheet becomes an in-memory create config; a YAML stays a path.
+def _step_arg(step: str) -> str:
+    """The step a STEP argument names; exit 2 for create, nmr_create and anything else that is not a step."""
+    from nerd.services.runs import CREATE_COMMANDS, STEPS
 
-    Exits 2 for a sheet given to another workflow, a sheet with --detach,
-    or --label with a YAML config.
-    """
-    from nerd.samples import is_sheet_path, sheet_run_config
-
-    if not is_sheet_path(config_path):
-        if label is not None:
-            typer.echo("--label is only used when CONFIG_PATH is a sample sheet (CSV/TSV).", err=True)
-            raise typer.Exit(code=2)
-        return config_path, None
-    if workflow != "create":
-        typer.echo("Only 'nerd run create' accepts a sample sheet; %s needs a YAML config." % workflow, err=True)
-        raise typer.Exit(code=2)
-    if detach:
-        typer.echo("--detach needs a YAML config; write one with "
-                   "'run: {label: ...}' and 'create: {samples: %s}'." % config_path.name, err=True)
-        raise typer.Exit(code=2)
-    from nerd.inputs import load_sheet_inputs
-
-    # The sheet's rows go to the create task as they are read for the
-    # inputs import (inputs_from_sheet), so the CLI, the web UI and
-    # `nerd samples check` agree on every column.
-    return sheet_run_config(config_path, label), {"inputs": load_sheet_inputs(config_path), "origin": config_path}
-
-
-def _run_log(ctx: typer.Context, cfg: Any, json_output: bool) -> Optional[Path]:
-    """Start the run's log file (unless --log-file named one) and return its path."""
-    options = invocation(ctx)
-    if options.get("log_file") is not None:
-        return Path(options["log_file"])
-    log_dir = output_dir_for(cfg) / "run_logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    selected = log_dir / ("%s__cfg-%s.log" % (datetime.now().strftime("%Y-%m-%dT%H-%M-%S"), config_hash(cfg)))
-    setup_logger(logfile=selected, verbose=options.get("verbose", False),
-                 quiet=options.get("quiet", False), no_color=options.get("no_color", False),
-                 json_mode=json_output)
-    return selected
+    text = str(step).strip().lower()
+    if text in CREATE_COMMANDS:
+        usage_error("`nerd run %s` was replaced by `%s`." % (text, CREATE_COMMANDS[text]),
+                    "Import a sample sheet or create config with `nerd create samples`, NMR reactions with "
+                    "`nerd create nmr`.")
+    name = workflow_arg(step)
+    if name not in STEPS:
+        usage_error("%s is not a step `nerd run` runs." % name, "Steps: %s." % ", ".join(STEPS))
+    return name
 
 
 def run(
     ctx: typer.Context,
-    workflow: Optional[str] = typer.Argument(
-        None, metavar="WORKFLOW", show_default=False,
-        help="Workflow to run; see the list below."
-    ),
+    step: Optional[str] = typer.Argument(
+        None, metavar="STEP", show_default=False, help="Step to run; see the list below."),
     config_path: Optional[Path] = typer.Argument(
-        None, metavar="CONFIG_PATH", exists=True, file_okay=True, dir_okay=False,
-        readable=True, resolve_path=True, show_default=False,
-        help="Run configuration file (or, for create, a sample sheet CSV/TSV)."
-    ),
+        None, metavar="[CONFIG]", exists=True, file_okay=True, dir_okay=False, readable=True, resolve_path=True,
+        show_default=False, help="Step config (YAML). Optional: the flags and your defaults may say it all."),
+    missing: bool = typer.Option(
+        False, "--missing", help="Only subjects without a result of this step yet (missing_only)."),
+    groups: Optional[List[str]] = typer.Option(
+        None, "--groups", metavar="G,...", help="Reaction groups, by label or grp_ ID (reaction_groups)."),
+    samples: Optional[List[str]] = typer.Option(
+        None, "--samples", metavar="S,...", help="mut_count: samples, by name or smp_ ID (samples)."),
+    exclude: Optional[List[str]] = typer.Option(
+        None, "--exclude", metavar="S,...", help="Samples to leave out of the groups (exclude)."),
+    sets: Optional[List[str]] = typer.Option(
+        None, "--set", metavar="KEY=VALUE",
+        help="Set a key of the step's block (dotted, e.g. params.n_proc=4; run.KEY for the run block). "
+             "Repeatable."),
+    uses: Optional[List[str]] = typer.Option(
+        None, "--uses", metavar="SUBJECT=RES_ID",
+        help="The result a group, sample or reaction uses (uses). Repeatable."),
+    force: bool = typer.Option(
+        False, "--force", help="Make new result versions even where identical results exist (force)."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run",
+        help="Check the config and show each value's source and what would be selected; write nothing."),
     detach: bool = typer.Option(False, "--detach", help="Submit a durable task and return without waiting."),
     profile: Optional[str] = typer.Option(None, "--profile", "-p", help="Executor profile used with --detach."),
     project: Optional[Path] = typer.Option(None, "--project", help="Project directory."),
     json_output: bool = typer.Option(False, "--json", help="Write only the JSON result to stdout."),
-    label: Optional[str] = typer.Option(
-        None, "--label", help="run.label for 'nerd run create SHEET.csv' (default: the sheet's file stem)."),
-    dry_run: bool = typer.Option(
-        False, "--dry-run",
-        help="Validate the config and show what would be selected; write nothing.",
-    ),
 ):
-    """Run a workflow synchronously or submit it with --detach."""
-    if workflow is None or config_path is None:
-        # Guide instead of erroring, like the command groups do. A bare 'nerd run'
-        # is a request for help (exit 0); a half-typed invocation is incomplete.
+    """Run a step now, or submit it with --detach."""
+    from nerd.samples import is_sheet_path
+    from nerd.services import runs
+
+    if step is None:
+        # A bare 'nerd run' is a request for help.
         typer.echo(ctx.get_help())
-        raise typer.Exit(code=0 if workflow is None and config_path is None else 2)
-    name = workflow_arg(workflow)
+        raise typer.Exit(code=0 if config_path is None else 2)
+    name = _step_arg(step)
     if profile and not detach:
-        typer.echo("--profile is only supported with --detach.", err=True)
-        raise typer.Exit(code=2)
+        usage_error("--profile is only supported with --detach.")
     if dry_run and detach:
-        typer.echo("--dry-run cannot be combined with --detach.", err=True)
-        raise typer.Exit(code=2)
-    config, task_kwargs = _sheet_source(name, config_path, label, detach)
-    _run_command(ctx, name, config, task_kwargs, detach=detach, profile=profile,
-                 project=project_option(ctx, project), json_output=json_output, dry_run=dry_run)
+        usage_error("--dry-run cannot be combined with --detach.")
+    if config_path is not None and is_sheet_path(config_path):
+        usage_error("%s is a sample sheet; `nerd run` takes a step config." % config_path.name,
+                    "Import the sheet with `nerd create samples %s`." % config_path.name)
+    request = runs.StepRequest(
+        name, config=config_path, missing=missing, groups=groups or (), samples=samples or (),
+        exclude=exclude or (), sets=sets or (), uses=uses or (), force=force, executor=profile)
+    _run_command(ctx, request, project=project_option(ctx, project), detach=detach, dry_run=dry_run,
+                 json_output=json_output)
 
 
-def _run_command(ctx: typer.Context, name: str, config: Any, task_kwargs: Optional[Dict[str, Any]], *,
-                 detach: bool, profile: Optional[str], project: Optional[Path], json_output: bool,
-                 dry_run: bool) -> None:
-    from nerd.tasks import service
-    from nerd.tasks.session import open_session
+def _run_command(ctx: typer.Context, request: Any, *, project: Optional[Path], detach: bool, dry_run: bool,
+                 json_output: bool) -> None:
+    from nerd.commands.task import show_task_view
+    from nerd.services import runs, tasks
 
     started = time.monotonic()
     if json_output:
         set_json_logging(ctx)
     log_path = None
     try:
-        # Check the whole config first (sections, run.label, executors, QC
+        # Check the whole config first (keys, run.label, executors, QC
         # thresholds), so nothing is claimed or written for a bad one.
-        cfg, _ = resolve_config(config, context=ProjectContext(project=project), executor=profile)
-        validate_config(cfg, workflow=name, check_inputs=False)
+        built = runs.build_step_config(request, project=project)
         if detach:
-            outcome = service.submit_task(name, config, executor=profile, project=project,
-                                          task_kwargs=task_kwargs)
+            outcome = runs.submit_step(built, project=project)
         else:
             if not dry_run:
-                # Find the project before the run log is created, so a run
-                # outside any project fails without writing anything.
-                ProjectContext(project=project).resolve_project(
-                    config_path=getattr(cfg, "source_path", None), required=True)
-                log_path = _run_log(ctx, cfg, json_output)
-            outcome = service.run_task(name, config, dry_run=dry_run, project=project, task_kwargs=task_kwargs)
+                log_path = run_log(ctx, built.resolved, json_output)
+            outcome = runs.run_step(built, project=project, dry_run=dry_run)
     except (Exception, SystemExit) as exc:
         report_failure(ctx, "Submission failed" if detach else "Run failed", exc, json_output=json_output)
         if json_output:
-            emit_summary(failure_summary(name, exc, started=started), True)
+            emit_summary(failure_summary(request.step, exc, started=started), True)
         raise typer.Exit(code=1)
     if outcome.status == "dry_run":
         if json_output:
             typer.echo(json.dumps(dict(outcome.to_dict(), schema_version="2.0"), indent=2, ensure_ascii=False,
                                   default=str))
         else:
-            typer.echo(_render_plan(outcome.plan or {}), nl=False)
+            typer.echo(render_plan(outcome.outcome.plan or {}, built.values()), nl=False)
         return
     if detach:
-        session = open_session(project, config_path=getattr(config, "source_path", None) or config)
         try:
-            row = service.show_task(session, str(outcome.task_id), refresh=False)
-            checks = _row_checks(session, row)
-        finally:
-            session.close()
-        if json_output:
-            emit_summary(_task_summary(row, checks=checks), True)
-        else:
-            _show_task_row(row, no_color=invocation(ctx).get("no_color", False), checks=checks)
-        code = status_exit_code(str(row["task_state"]))
+            view = tasks.show_task(project or built.project_root, str(outcome.outcome.task_id), refresh=False)
+        except (Exception, SystemExit) as exc:
+            report_failure(ctx, "Submission failed", exc, json_output=json_output)
+            raise typer.Exit(code=1)
+        show_task_view(ctx, view, json_output=json_output)
+        code = view.exit_code
     else:
-        summary = outcome.summary
+        summary = outcome.outcome.summary
         if summary is None:
-            summary = TaskSummary(status=outcome.status, workflow=name, task_id=outcome.task_id,
-                                  store_path=str(outcome.store) if outcome.store else None)
+            summary = TaskSummary(status=outcome.status, workflow=request.step, task_id=outcome.outcome.task_id,
+                                  store_path=str(outcome.outcome.store) if outcome.outcome.store else None)
         if log_path is not None:
             summary.log_path = str(log_path)
         emit_summary(summary, json_output)
         code = summary_exit_code(summary)
     if code:
         raise typer.Exit(code=code)
+
+
+__all__ = ["run", "render_plan", "render_config"]

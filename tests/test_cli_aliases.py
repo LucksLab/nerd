@@ -31,9 +31,10 @@ def test_run_lists_the_declared_workflows_and_their_alias(cli_runner):
     assert "submit" not in get_command(app).commands  # `nerd run --detach` submits
 
     help_text = words(cli_runner.invoke(app, ["run", "--help"]).output)
-    for name in WORKFLOWS:
+    for name in WORKFLOWS[1:]:
         assert "%s - %s" % (name, WORKFLOW_SUMMARIES[name]) in help_text
-    assert "Aliases: nmr_create runs create." in help_text
+    assert "create - " not in help_text
+    assert "Inputs are imported with nerd create samples|nmr|group." in help_text
 
 
 @pytest.mark.parametrize(
@@ -66,15 +67,24 @@ def test_removed_workflow_names_exit_2_naming_the_replacement(cli_runner, tmp_pa
     assert message in listed.stderr
 
 
-def test_nmr_create_runs_create(cli_runner, tmp_path):
+def test_run_create_and_nmr_create_name_their_replacements(cli_runner, tmp_path):
     root = cli_project(tmp_path / "proj")
     assert specs.workflow_name("nmr_create") == "create"
     result = import_meta(cli_runner, root, "--dry-run")
     assert result.exit_code == 0, result.output
-    alias = cli_runner.invoke(app, ["run", "nmr_create", str(root / "meta.yaml"), "--dry-run"])
-    assert alias.exit_code == 0, alias.output
-    assert alias.stdout == result.stdout
-    assert alias.stdout.startswith("create (dry run): nothing was written")
+    assert result.stdout.startswith("create (dry run): nothing was written")
+
+    for old, new in (("create", "nerd create samples"), ("nmr_create", "nerd create nmr")):
+        renamed = cli_runner.invoke(app, ["run", old, str(root / "meta.yaml"), "--dry-run"])
+        assert renamed.exit_code == 2, renamed.output
+        assert "Error: `nerd run %s` was replaced by `%s`." % (old, new) in renamed.stderr
+        assert "hint: Import a sample sheet or create config with `nerd create samples`" in renamed.stderr
+
+    # A create config given to a step names the command that imports it (a config error: exit 1).
+    step = cli_runner.invoke(app, ["run", "mut_count", str(root / "meta.yaml"), "--dry-run"])
+    assert step.exit_code == 1, step.output
+    assert "Run failed: meta.yaml imports inputs; `nerd run` runs steps." in step.stderr
+    assert "hint: Import it with `nerd create samples meta.yaml`." in step.stderr
 
 
 def test_current_short_option_aliases_are_characterized():

@@ -1,4 +1,4 @@
-"""nerd --help, nerd run create into a project's inputs store, and an unknown workflow."""
+"""nerd --help, nerd create samples into a project's inputs store, and an unknown workflow."""
 
 from nerd.cli import app
 from tests.helpers_cli import cli_project, inputs_rows, write_create_config
@@ -27,10 +27,10 @@ def test_cli_help_lists_commands(cli_runner):
     assert "Usage" in no_args.output
     assert {"run", "task"} <= _listed_commands(no_args.output)
     assert "Usage" in result.stdout
-    assert "Run a workflow synchronously" in result.stdout
+    assert "Run a step now" in result.stdout
     assert "durable tasks" in result.stdout
     commands = _listed_commands(result.stdout)
-    assert {"run", "task", "status", "query", "db", "export"} <= commands
+    assert {"create", "run", "results", "task", "status", "query", "db", "export"} <= commands
     # `nerd run --detach` submits; `nerd status` is the project QC matrix.
     assert "submit" not in commands
 
@@ -39,7 +39,7 @@ def test_cli_run_create_populates_the_inputs_store(cli_runner, tmp_path):
     root = cli_project(tmp_path / "proj")
     cfg_path = write_create_config(root)
 
-    result = cli_runner.invoke(app, ["run", "create", str(cfg_path)])
+    result = cli_runner.invoke(app, ["create", "samples", str(cfg_path)])
     assert result.exit_code == 0, result.output
 
     assert inputs_rows(root, "SELECT disp_name FROM constructs") == [("test_construct",)]

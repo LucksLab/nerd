@@ -3,8 +3,9 @@
 This module holds the ``app`` (the ``nerd`` entry point, ``nerd.cli:app``)
 and its global options, and assembles the command groups. Each command
 lives in a module of :mod:`nerd.commands` and is a thin wrapper: it parses
-flags, calls :mod:`nerd.services` (or :mod:`nerd.tasks.service` and
-:mod:`nerd.read`), and prints. The settings commands (setup, lab, project,
+flags, calls :mod:`nerd.services` (or a library module that is already
+a plain function, such as :mod:`nerd.read` for exports and queries), and
+prints. The settings commands (setup, lab, project,
 executor, defaults, config where) are registered by
 :func:`nerd.settings.commands.register`.
 """
@@ -17,6 +18,7 @@ from typing import Optional
 import typer
 
 from nerd.commands import config as config_commands
+from nerd.commands import create as create_commands
 from nerd.commands import db as db_commands
 from nerd.commands import describe as describe_commands
 from nerd.commands import doctor as doctor_commands
@@ -24,6 +26,7 @@ from nerd.commands import export as export_commands
 from nerd.commands import plugin as plugin_commands
 from nerd.commands import project as project_commands
 from nerd.commands import query as query_commands
+from nerd.commands import results as results_commands
 from nerd.commands import run as run_commands
 from nerd.commands import samples as samples_commands
 from nerd.commands import status as status_commands
@@ -70,7 +73,9 @@ def main_callback(
 
 
 # Commands, in the order `nerd --help` lists them.
+app.add_typer(create_commands.create_app, name="create")
 app.command("run", epilog=run_commands._workflow_epilog())(run_commands.run)
+app.add_typer(results_commands.results_app, name="results")
 app.command("status")(status_commands.status)
 app.command("query")(query_commands.query)
 app.command("demo")(project_commands.demo)

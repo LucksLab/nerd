@@ -41,10 +41,10 @@ DEMO_NAME = "nerd-demo"
 
 # The README quick start, in order.
 STEPS: List[str] = [
-    "nerd run create 01_create_samples/configs/create_meta.yaml",
-    "nerd run create 01_create_samples/configs/create_probing_samples.yaml",
-    "nerd run create 01_create_samples/configs/create_nmr_deg_samples.yaml",
-    "nerd run create 01_create_samples/configs/create_nmr_add_samples.yaml",
+    "nerd create samples 01_create_samples/configs/create_meta.yaml",
+    "nerd create samples 01_create_samples/configs/create_probing_samples.yaml",
+    "nerd create nmr 01_create_samples/configs/create_nmr_deg_samples.yaml",
+    "nerd create nmr 01_create_samples/configs/create_nmr_add_samples.yaml",
     "nerd run nmr_kinetic_fit 02_nmr_kinetics/fit_deg.yaml",
     "nerd run nmr_kinetic_fit 02_nmr_kinetics/fit_add.yaml",
     "nerd run tempgrad 03_nmr_arrhenius/tempgrad_deg.yaml",

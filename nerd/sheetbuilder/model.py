@@ -26,7 +26,7 @@ SAMPLE_COLUMNS: List[str] = [
 ]
 
 # Optional columns, read by the 0.3 inputs import (nerd.inputs) and ignored
-# by `nerd run create`:
+# by `nerd create samples`:
 #   additives  each additive and its concentration, e.g. ZTP:1mM;MgCl2:10mM
 #   varies     the condition the row's reaction group varies: time,
 #              temperature, probe_concentration or additive:<name>

@@ -86,7 +86,7 @@ def test_run_json_stdout_contains_only_the_summary(cli_runner, project, monkeypa
     root, config = project
     calls = _fake_run(monkeypatch, TaskOutcome("create", "completed", task_id="tsk_1", summary=TaskSummary(
         status="completed", workflow="create", task_id="tsk_1")))
-    result = cli_runner.invoke(app, ["--project", str(root), "run", "create", str(config), "--json"])
+    result = cli_runner.invoke(app, ["--project", str(root), "create", "samples", str(config), "--json"])
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
     assert (payload["workflow"], payload["task_id"]) == ("create", "tsk_1")
@@ -100,7 +100,7 @@ def test_run_json_stdout_contains_only_the_summary(cli_runner, project, monkeypa
 def test_run_exit_codes_follow_the_status(cli_runner, project, monkeypatch, status, code):
     root, config = project
     _fake_run(monkeypatch, TaskOutcome("create", status, summary=TaskSummary(status=status, workflow="create")))
-    result = cli_runner.invoke(app, ["--project", str(root), "run", "create", str(config), "--json"])
+    result = cli_runner.invoke(app, ["--project", str(root), "create", "samples", str(config), "--json"])
     assert result.exit_code == code, result.output
     assert json.loads(result.stdout)["status"] == status
 
@@ -108,7 +108,7 @@ def test_run_exit_codes_follow_the_status(cli_runner, project, monkeypatch, stat
 def test_a_failed_run_still_emits_one_json_summary(cli_runner, project, monkeypatch):
     root, config = project
     _fake_run(monkeypatch, ValueError("invalid scientific configuration"))
-    failed = cli_runner.invoke(app, ["--project", str(root), "run", "create", str(config), "--json"])
+    failed = cli_runner.invoke(app, ["--project", str(root), "create", "samples", str(config), "--json"])
     assert failed.exit_code == 1
     payload = json.loads(failed.stdout)
     assert payload["status"] == "failed" and payload["workflow"] == "create"

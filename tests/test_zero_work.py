@@ -27,7 +27,7 @@ def test_an_empty_selection_fails_before_any_task_is_recorded(cli_runner, tmp_pa
     with pytest.raises(SelectionError, match="No deg NMR reactions in the inputs") as excinfo:
         service.run_task("nmr_kinetic_fit", config, project=root, person="ekc")
 
-    assert "nerd run create" in excinfo.value.hint
+    assert "nerd create nmr" in excinfo.value.hint
     assert _states(root) == []
     as_person("ekc")
     result = cli_runner.invoke(app, ["--project", str(root), "run", "nmr_kinetic_fit", str(config)])

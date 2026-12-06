@@ -74,7 +74,7 @@ def validate(
 
     ``optional_severity`` is the severity of a malformed ``additives`` or
     ``varies`` cell: an error for the inputs import, which reads them, and
-    a warning for ``nerd run create``, which ignores them.
+    a warning for ``nerd create samples``, which ignores them.
     """
     issues: List[Issue] = []
 
