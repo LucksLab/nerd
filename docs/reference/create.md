@@ -23,7 +23,7 @@ Start a config with `nerd config init create`.
 | `additives` | str \| mapping \| list[mapping] |  |  | Additives (name, kind, default_unit). |
 | `probes` | str \| mapping \| list[mapping] |  |  | Probes (name, disp_name, solvent). |
 | `sequencing_runs` | str \| mapping \| list[mapping] |  |  | Sequencing runs (run_name, date, sequencer, run_manager). |
-| `reaction_groups` | str \| mapping \| list[mapping] |  |  | Reaction groups (label, varies) whose samples name them in reaction_group. |
+| `reaction_groups` | str \| mapping \| list[mapping] |  |  | Reaction groups (label, varies, samples). Members are the samples that name the group in reaction_group, plus any the group names in samples (sample names or smp_ IDs, of this import or already imported). |
 | `derived_samples` | str \| mapping \| list[mapping] |  |  | Derived samples (subsampled or filtered children of a sample). |
 | `check_files` | bool | `true` |  | Check that local FASTQs exist. |
 | `force` | bool | `false` |  | Make new result versions even when identical results exist (skip the cache). |

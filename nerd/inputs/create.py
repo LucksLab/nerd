@@ -561,7 +561,8 @@ def _plan(conn: Optional[sqlite3.Connection], read: _Read, lab_list: Sequence[re
     # that error is fixed; checking it now would only report the same row again.
     unresolved_labels.update(label for sample, row in zip(read.samples, sample_rows)
                              if row is None or row.rejected for label in sample.groups)
-    _plan_groups(conn, plan, read.groups, declared, unresolved_labels, names)
+    named = _plan_group_samples(conn, read.groups, plan, unresolved_labels)
+    _plan_groups(conn, plan, read.groups, declared, unresolved_labels, names, named)
     _plan_nmr(conn, nmr_rows, plan, names)
     _plan_people(conn, plan, people)
     return plan
@@ -760,9 +761,84 @@ def _plan_samples(conn, rows: Sequence[_SampleRow], runs: Sequence[normalize.Seq
         plan.samples.append(row)
 
 
+def _plan_group_samples(conn, declarations: Sequence[normalize.GroupDeclaration], plan: _Plan,
+                        unresolved: Set[str]) -> Dict[str, Dict[str, _SampleRow]]:
+    """The members groups name in ``samples:``, beyond the rows that name the group.
+
+    A name or ``smp_`` ID is first looked up among this import's sample rows
+    (which then join the group like a row naming it in ``reaction_group``),
+    then among the samples already in the project, which join the group and
+    stay in the groups they are in: label -> {sample ID: row}. A name that
+    matches no sample, or several, is an error and the group is not checked
+    further.
+    """
+    issues = plan.issues
+    wanted = [(decl, ref) for decl in declarations for ref in decl.samples]
+    named: Dict[str, Dict[str, _SampleRow]] = {}
+    if not wanted:
+        return named
+    by_name: Dict[str, List[_SampleRow]] = {}
+    by_id: Dict[str, _SampleRow] = {}
+    for row in plan.samples:
+        by_name.setdefault(row.source.sample_name, []).append(row)
+        if row.status != "new":
+            by_id[row.id] = row
+    refs = sorted({ref for _, ref in wanted})
+    sample_ids = [ref for ref in refs if ids.is_id(ref, "sample")]
+    sample_names = [ref for ref in refs if not ids.is_id(ref, "sample")]
+    stored: Dict[str, Dict[str, Any]] = {}
+    if conn is not None:
+        clauses, params = [], []
+        if sample_ids:
+            clauses.append("id IN (%s)" % ",".join("?" * len(sample_ids)))
+            params += sample_ids
+        if sample_names:
+            clauses.append("sample_name IN (%s)" % ",".join("?" * len(sample_names)))
+            params += sample_names
+        stored = _sample_query(conn, " OR ".join(clauses), params)
+    stored_by_name: Dict[str, List[Dict[str, Any]]] = {}
+    for item in stored.values():
+        stored_by_name.setdefault(item["sample_name"], []).append(item)
+    for decl, ref in wanted:
+        label = decl.label
+
+        def error(code: str, message: str, hint: str) -> None:
+            issues.error(code, "reaction group %s: %s" % (label, message), hint=hint, where=decl.where,
+                         field="samples", value=ref, kind="reaction_group", name=label)
+            unresolved.add(label)
+
+        if ids.is_id(ref, "sample"):
+            found = [by_id[ref]] if ref in by_id else []
+            in_import = bool(found)
+            if not found and ref in stored:
+                found = [_stored_sample_row(stored[ref])]
+        else:
+            found = list(by_name.get(ref, []))
+            in_import = bool(found)
+            if not found:
+                found = [_stored_sample_row(item) for item in stored_by_name.get(ref, [])]
+        if not found:
+            error("unknown_sample", "sample %r is not in this import or the project." % ref,
+                  "Name an imported sample by its sample_name or smp_ ID; `nerd query \"SELECT sample_id, "
+                  "sample_name, reaction_groups FROM v_samples\"` lists them.")
+            continue
+        if len(found) > 1:
+            error("ambiguous_sample", "%d samples are named %s (sequencing runs %s), so nerd cannot tell "
+                  "which is meant." % (len(found), ref, ", ".join(sorted({r.sequencing_run_id for r in found}))),
+                  "Name the sample by its smp_ ID instead.")
+            continue
+        row = found[0]
+        if in_import:
+            if label not in row.groups:
+                row.groups.append(label)
+        else:
+            named.setdefault(label, {})[row.id] = row
+    return named
+
+
 def _plan_groups(conn, plan: _Plan, declarations: Sequence[normalize.GroupDeclaration],
                  declared: Mapping[str, List[Tuple[str, Where]]], unresolved: Set[str],
-                 names: Mapping[str, str]) -> None:
+                 names: Mapping[str, str], named: Optional[Mapping[str, Mapping[str, _SampleRow]]] = None) -> None:
     issues = plan.issues
     labels: List[str] = []
     for decl in declarations:
@@ -799,6 +875,8 @@ def _plan_groups(conn, plan: _Plan, declarations: Sequence[normalize.GroupDeclar
         for row in plan.samples:
             if label in row.groups:
                 members[row.id] = row
+        for sample_id, row in (named or {}).get(label, {}).items():
+            members.setdefault(sample_id, row)
         values = declared.get(label, [])
         distinct = list(dict.fromkeys(value for value, _ in values))
         if len(distinct) > 1:

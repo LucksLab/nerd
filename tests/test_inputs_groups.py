@@ -188,3 +188,71 @@ def test_a_control_shared_by_two_groups_on_two_identical_rows(tmp_path):
     assert report.ok, [i.line() for i in report.issues]
     assert report.counts["samples"] == {"new": 5}
     assert report.counts["reaction_group_members"]["new"] == 6
+
+
+# -- groups that name their members (`nerd create group`) ------------------------------------------
+
+def _three_time_courses(tmp_path):
+    """Time courses at 25, 37 and 45 °C (30/60/120 s, one control each), imported."""
+    names = ["t%d_%d" % (temp, i) for temp in (25, 37, 45) for i in range(4)]
+    folder = fastq_dir(tmp_path, names)
+    rows = []
+    for temp in (25, 37, 45):
+        label = "tc%d" % temp
+        for i, time in enumerate((30, 60, 120)):
+            rows.append(sample("t%d_%d" % (temp, i), folder, temperature_c=temp, reaction_time_s=time,
+                               reaction_group=label))
+        rows.append(sample("t%d_3" % temp, folder, temperature_c=temp, reaction_time_s=120, reaction_group=label,
+                           treated=0, probe="etoh", probe_concentration_m=0))
+    report = _import(tmp_path, rows)
+    assert report.ok and report.written, [i.line() for i in report.issues]
+    return tmp_path / "inputs.sqlite"
+
+
+def _regroup(tmp_path, groups, *, dry_run=False):
+    # The lab _three_time_courses made.
+    return run(tmp_path / "inputs.sqlite", {"reaction_groups": groups}, lab=tmp_path / "lab", dry_run=dry_run)
+
+
+def test_a_group_of_samples_already_imported_keeps_them_in_their_groups(tmp_path):
+    store = _three_time_courses(tmp_path)
+    ids = {row["sample_name"]: row["id"] for row in query(store, "SELECT id, sample_name FROM samples")}
+    # The 120 s endpoint of each time course, one by name and one by ID, plus a control.
+    members = ["t25_2", ids["t37_2"], "t45_2", "t45_3"]
+    report = _regroup(tmp_path, [{"label": "end120", "varies": "temperature", "samples": members}])
+    assert report.ok and report.written, [i.line() for i in report.issues]
+    group = _group(report, "end120")
+    assert (group["varies"], group["members"], group["status"]) == ("temperature", 4, "new")
+    assert report.counts["samples"] == {} and report.counts["reaction_group_members"]["new"] == 4
+
+    (stored,) = query(store, "SELECT * FROM reaction_groups WHERE label = 'end120'")
+    assert stored["temperature_c"] is None and stored["reaction_time_s"] == 120.0
+    labels = [row["label"] for row in query(
+        store, "SELECT g.label FROM reaction_group_members m JOIN reaction_groups g ON g.id = m.group_id "
+               "WHERE m.sample_id = ? ORDER BY g.label", [ids["t37_2"]])]
+    assert labels == ["end120", "tc37"]
+
+
+def test_a_named_group_is_checked_like_an_import(tmp_path):
+    store = _three_time_courses(tmp_path)
+    before = query(store, "SELECT COUNT(*) AS n FROM reaction_groups")[0]["n"]
+    # Temperature and time both differ among these treated samples.
+    report = _regroup(tmp_path, [{"label": "mixed", "varies": "temperature", "samples": ["t25_0", "t37_2"]}])
+    assert not report.written
+    assert "group_condition_differs" in codes(report)
+    assert query(store, "SELECT COUNT(*) AS n FROM reaction_groups")[0]["n"] == before
+
+
+def test_a_named_member_must_exist_and_be_unambiguous(tmp_path):
+    _three_time_courses(tmp_path)
+    report = _regroup(tmp_path, [{"label": "x", "varies": "temperature", "samples": ["t25_2", "nope"]}])
+    assert issue(report, "unknown_sample").message.startswith("reaction group x: sample 'nope'")
+
+
+def test_a_named_group_also_works_in_one_import_with_its_samples(tmp_path):
+    folder = fastq_dir(tmp_path, ["a", "b"])
+    rows = [sample("a", folder, temperature_c=25, reaction_group=None),
+            sample("b", folder, temperature_c=37, reaction_group=None)]
+    report = _import(tmp_path, rows, groups=[{"label": "temps", "samples": "a;b"}])
+    assert report.ok and report.written, [i.line() for i in report.issues]
+    assert _group(report, "temps")["varies"] == "temperature"

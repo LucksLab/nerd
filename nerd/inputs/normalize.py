@@ -58,7 +58,9 @@ _RUN_KEYS: Dict[str, str] = {
     "run_name": "run_name", "name": "run_name", "date": "date", "sequencer": "sequencer",
     "run_manager": "run_manager", "operator": "run_manager",
 }
-_GROUP_KEYS: Dict[str, str] = {"label": "label", "reaction_group": "label", "varies": "varies"}
+_GROUP_KEYS: Dict[str, str] = {
+    "label": "label", "reaction_group": "label", "varies": "varies", "samples": "samples",
+}
 _NMR_KEYS: Dict[str, str] = {
     "reaction_type": "reaction_type",
     "temperature_c": "temperature_c", "temperature": "temperature_c",
@@ -127,6 +129,9 @@ class GroupDeclaration:
     where: Where
     label: str
     varies: Optional[str]
+    #: Members the group names itself (sample names or smp_ IDs): rows of the
+    #: same import, or samples already in the project.
+    samples: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -360,7 +365,7 @@ def read_groups(rows: Sequence[Mapping[str, Any]], issues: Issues, origin: Optio
         varies = cells.get("varies", parse_varies)
         if cells.bad:
             continue
-        groups.append(GroupDeclaration(where, _text(values["label"]), varies))
+        groups.append(GroupDeclaration(where, _text(values["label"]), varies, _labels(values.get("samples"))))
     return groups
 
 

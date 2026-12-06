@@ -161,7 +161,9 @@ class CreateOptions(WorkflowOptions):
     sequencing_runs: Optional[SheetOrRecords] = opt(
         None, "Sequencing runs (run_name, date, sequencer, run_manager).")
     reaction_groups: Optional[SheetOrRecords] = opt(
-        None, "Reaction groups (label, varies) whose samples name them in reaction_group.")
+        None, "Reaction groups (label, varies, samples). Members are the samples that name the group in "
+              "reaction_group, plus any the group names in samples (sample names or smp_ IDs, of this import "
+              "or already imported).")
     derived_samples: Optional[SheetOrRecords] = opt(
         None, "Derived samples (subsampled or filtered children of a sample).")
     check_files: bool = opt(True, "Check that local FASTQs exist.")

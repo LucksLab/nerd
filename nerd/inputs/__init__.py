@@ -39,7 +39,9 @@ mappings (keys are strict; old create spellings are accepted):
     probe_concentration_m, reaction_time_s, treated, replicate,
     rt_protocol, done_by, reaction_group (``;`` between several), varies
 ``reaction_groups``
-    label, varies
+    label, varies, samples (optional: members named by sample_name or
+    ``smp_`` ID, either rows of the same import or samples already in the
+    project, ``;`` between several; a sample stays in its other groups)
 ``nmr_reactions``
     reaction_type, temperature_c, replicate, num_scans, time_per_read_min,
     total_kinetic_reads, total_kinetic_time_s, probe, probe_concentration_m,
