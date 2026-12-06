@@ -175,3 +175,22 @@ def test_executor_check_gives_up_at_its_timeout(experiment):
 def test_executor_check_of_local_needs_no_connection(experiment):
     found = who.check_executor("local", root=experiment.root, runner_factory=None)
     assert found["ok"] is True and found["host"] == "localhost"
+    # nerd's own local executor, with no experiment to define it.
+    assert who.check_executor("local")["ok"] is True
+
+
+def test_an_undefined_executor_is_an_error_naming_the_defined_ones(experiment):
+    from nerd.settings.errors import SettingsError
+
+    with pytest.raises(SettingsError, match="not defined") as caught:
+        who.check_executor("nowhere", root=experiment.root)
+    assert "local" in caught.value.hint
+
+
+def test_an_empty_experiment_was_last_active_when_opened(tmp_path):
+    from nerd.settings.services import project_new
+
+    project_new(tmp_path / "empty")
+    (item,) = who.experiments()["experiments"]
+    assert item["loaded"] is True and item["counts"]["samples"] == 0
+    assert item["last_activity"] == item["opened_at"] is not None

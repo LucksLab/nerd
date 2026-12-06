@@ -163,7 +163,7 @@ def _summary(path: Path, *, entry: Optional[Mapping[str, Any]] = None,
         item["problem"] = "%s: %s" % (type(exc).__name__, exc)
         return item
     item.update(activity, loaded=True, kind=_kind(activity["counts"]))
-    item["last_activity"] = activity["last_activity"] or item["last_activity"]
+    item["last_activity"] = activity["last_activity"] or entry.get("opened_at")
     if me_id is not None and item["owner"] is not None:
         item["role"] = "owner" if item["owner"] == me_id else "collaborator"
     return item
@@ -469,19 +469,25 @@ def check_executor(name: str, *, root: Optional[Path] = None, runner_factory: An
 
         project = load_project(Path(root))
     settings = settings_for(project, environ=environ)
+    out: Dict[str, Any] = {"ok": False, "executor": name, "host": None, "user": None, "remote_base_dir": None,
+                           "entries": None, "message": "", "hint": None, "checked_at": checked_at}
+    local = "%s runs on this computer; nothing to connect to." % name
+    if name == "local" and name not in settings.executor_names():
+        out.update(ok=True, host="localhost", message=local)  # nerd's built-in local executor
+        return out
     try:
         profile = executor_profile_for(name, settings)
-    except ValueError as exc:
+    except SettingsError:
+        raise
+    except ValueError as exc:  # a profile that does not validate
         raise SettingsError(str(exc), hint="`nerd executor show %s` lists its fields." % name) from exc
     resolved_user = settings.executor(name).user
     host = profile.options.get("host")
     user = profile.options.get("user") or (resolved_user.value if resolved_user is not None else None)
     base = profile.options.get("remote_base_dir")
-    out: Dict[str, Any] = {"ok": False, "executor": name, "host": host, "user": user,
-                           "remote_base_dir": str(base) if base else None, "entries": None, "message": "",
-                           "hint": None, "checked_at": checked_at}
+    out.update(host=host, user=user, remote_base_dir=str(base) if base else None)
     if profile.executor_type == "local":
-        out.update(ok=True, host="localhost", message="%s runs on this computer; nothing to connect to." % name)
+        out.update(ok=True, host="localhost", message=local)
         return out
     if not host:
         out.update(message="Executor %s has no host." % name, hint="Run `nerd executor add %s`." % name)
