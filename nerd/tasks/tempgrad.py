@@ -1,4 +1,4 @@
-"""The tempgrad_fit task: one tempgrad result per temperature series.
+"""The tempgrad task: one tempgrad result per temperature series.
 
 Name the series' members (``reaction_groups`` or ``nmr_reactions``) and the
 task makes that one series. Name none, and ``filters`` choose: every
@@ -35,7 +35,7 @@ from nerd.steps.common import (
 from nerd.steps.stores import Workspace
 from nerd.store import schema
 from nerd.tasks.base import Skipped, StepTask, TaskRun
-from nerd.tasks.options import TempgradFilters, TempgradTaskOptions, as_list
+from nerd.specs.workflows import TempgradFilters, TempgradOptions as TempgradTaskOptions, as_list
 
 
 def _lookup(ws: Workspace, table: str, kind: str, text: str, columns: Sequence[str]) -> str:
@@ -64,7 +64,7 @@ def _close(a: Any, b: Any) -> bool:
 
 
 class TempgradTask(StepTask):
-    workflow = "tempgrad_fit"
+    workflow = "tempgrad"
     step = "tempgrad"
     options: TempgradTaskOptions
 
@@ -100,7 +100,7 @@ class TempgradTask(StepTask):
             refs_key = "reaction_groups"
         explicit = bool(o.nmr_reactions or o.reaction_groups)
         if not series:
-            raise SelectionError("tempgrad_fit selected no series.",
+            raise SelectionError("tempgrad selected no series.",
                                  hint="; ".join(item.reason for item in self.skipped[:3]) or
                                  "Name the groups or reactions, or loosen the filters.")
         used_keys: set = set()
@@ -122,7 +122,7 @@ class TempgradTask(StepTask):
             raise SelectionError("uses names %s, which is in no series." % ", ".join(unknown),
                                  hint="Map the series' groups, reactions or samples to result IDs.")
         if not units:
-            raise SelectionError("tempgrad_fit selected no series it could assemble.",
+            raise SelectionError("tempgrad selected no series it could assemble.",
                                  hint="; ".join(item.reason for item in self.skipped[:3]))
         return units
 
@@ -152,7 +152,7 @@ class TempgradTask(StepTask):
 
     def _nmr_series(self, ws: Workspace, f: TempgradFilters) -> List[List[str]]:
         if not f.reaction_type:
-            raise ConfigError("An nmr tempgrad_fit needs nmr_reactions or filters.reaction_type.",
+            raise ConfigError("An nmr tempgrad needs nmr_reactions or filters.reaction_type.",
                               hint="For example filters: {reaction_type: deg}.")
         sql, params = "SELECT * FROM nmr_reactions WHERE reaction_type = ?", [str(f.reaction_type)]
         if f.substrate:

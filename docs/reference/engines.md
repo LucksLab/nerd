@@ -46,9 +46,9 @@ Least-squares ODE fit of NTP adduction (k_add) with probe degradation (k_deg).
 | `k_deg_init` | number | `0.001` | 1/s | Starting probe degradation rate constant k_deg. |
 | `S_factor` | number | `1.0` |  | Fixed scale applied to the probe (DMS) trace before fitting. |
 
-## probe_timecourse (`probe_timecourse.engine`)
+## timecourse (`timecourse.engine`)
 
-Options go under `probe_timecourse.engine_options`.
+Options go under `timecourse.engine_options`.
 
 ### `ode_fit`
 
@@ -66,7 +66,7 @@ Three-round Python engine replicating the legacy workflow.
 |---|---|---|---|---|
 | `initial_kdeg` | number |  | 1/s | Starting kdeg for the fits (translated to log space internally). |
 | `initial_log_kdeg` | number |  | ln(1/s) | Starting ln(kdeg); wins over initial_kdeg. |
-| `initialize_kdeg_arrhenius` | str |  |  | target_label of a tempgrad_fit Arrhenius fit; its kdeg at each reaction group's temperature becomes initial_kdeg. |
+| `initialize_kdeg_arrhenius` | str |  |  | target_label of a tempgrad Arrhenius fit (optionally res_...:LABEL); its kdeg at each reaction group's temperature becomes initial_kdeg. |
 | `constrained_kdeg` | number |  | 1/s | kdeg to hold fixed in the constrained round when no global fit is available. |
 | `constrained_log_kdeg` | number |  | ln(1/s) | ln(kdeg) to hold fixed in the constrained round; wins over constrained_kdeg. |
 | `global_selection` | ac_only \| acg_only \| all |  |  | Bases used by the global round: ac_only, acg_only or all. |
@@ -98,7 +98,7 @@ Execute the three-round timecourse workflow via an R/NLME backend.
 |---|---|---|---|---|
 | `initial_kdeg` | number |  | 1/s | Starting kdeg for the fits (translated to log space internally). |
 | `initial_log_kdeg` | number |  | ln(1/s) | Starting ln(kdeg); wins over initial_kdeg. |
-| `initialize_kdeg_arrhenius` | str |  |  | target_label of a tempgrad_fit Arrhenius fit; its kdeg at each reaction group's temperature becomes initial_kdeg. |
+| `initialize_kdeg_arrhenius` | str |  |  | target_label of a tempgrad Arrhenius fit (optionally res_...:LABEL); its kdeg at each reaction group's temperature becomes initial_kdeg. |
 | `constrained_kdeg` | number |  | 1/s | kdeg to hold fixed in the constrained round when no global fit is available. |
 | `constrained_log_kdeg` | number |  | ln(1/s) | ln(kdeg) to hold fixed in the constrained round; wins over constrained_kdeg. |
 | `global_selection` | ac_only \| acg_only \| all |  |  | Bases used by the global round: ac_only, acg_only or all. |
@@ -121,9 +121,9 @@ Old spellings (errors):
 - `kdeg_initial`: renamed `initial_kdeg`
 - `log_kdeg_initial`: renamed `initial_log_kdeg`
 
-## tempgrad_fit (`tempgrad_fit.engine`)
+## tempgrad (`tempgrad.engine`)
 
-Options go under `tempgrad_fit.engine_options`.
+Options go under `tempgrad.engine_options`.
 
 ### `arrhenius_python`
 
@@ -135,13 +135,13 @@ Log-linear Arrhenius regression.
 
 Old spellings (errors):
 
-- `melt_threshold_c`: renamed `tempgrad_fit.filters.melt_threshold_c`
-- `temperature_threshold_c`: renamed `tempgrad_fit.filters.melt_threshold_c`
-- `min_points`: renamed `tempgrad_fit.filters.min_points`
-- `group_by`: renamed `tempgrad_fit.group_by`
-- `outliers`: renamed `tempgrad_fit.outliers`
-- `seed_from_fit`: renamed `tempgrad_fit.seed_from_fit`
-- `model`: renamed `tempgrad_fit.model`
+- `melt_threshold_c`: renamed `tempgrad.filters.temperature_min`
+- `temperature_threshold_c`: renamed `tempgrad.filters.temperature_min`
+- `min_points`: renamed `tempgrad.filters.min_points`
+- `model`: renamed `tempgrad.model`
+- `group_by`: removed; every set of conditions is its own series; tempgrad.filters choose which.
+- `outliers`: removed; not supported by tempgrad yet; leave the group or reaction out instead.
+- `seed_from_fit`: removed; not supported by the 0.3 tasks yet.
 
 ### `arrhenius_r`
 
@@ -158,13 +158,13 @@ Pass-through: Any other key is passed unchanged to the R runner in the payload's
 
 Old spellings (errors):
 
-- `melt_threshold_c`: renamed `tempgrad_fit.filters.melt_threshold_c`
-- `temperature_threshold_c`: renamed `tempgrad_fit.filters.melt_threshold_c`
-- `min_points`: renamed `tempgrad_fit.filters.min_points`
-- `group_by`: renamed `tempgrad_fit.group_by`
-- `outliers`: renamed `tempgrad_fit.outliers`
-- `seed_from_fit`: renamed `tempgrad_fit.seed_from_fit`
-- `model`: renamed `tempgrad_fit.model`
+- `melt_threshold_c`: renamed `tempgrad.filters.temperature_min`
+- `temperature_threshold_c`: renamed `tempgrad.filters.temperature_min`
+- `min_points`: renamed `tempgrad.filters.min_points`
+- `model`: renamed `tempgrad.model`
+- `group_by`: removed; every set of conditions is its own series; tempgrad.filters choose which.
+- `outliers`: removed; not supported by tempgrad yet; leave the group or reaction out instead.
+- `seed_from_fit`: removed; not supported by the 0.3 tasks yet.
 
 ### `arrhenius_r_bayesian`
 
@@ -182,13 +182,13 @@ Pass-through: Keys starting with `bayes_` are passed to brms with the prefix rem
 
 Old spellings (errors):
 
-- `melt_threshold_c`: renamed `tempgrad_fit.filters.melt_threshold_c`
-- `temperature_threshold_c`: renamed `tempgrad_fit.filters.melt_threshold_c`
-- `min_points`: renamed `tempgrad_fit.filters.min_points`
-- `group_by`: renamed `tempgrad_fit.group_by`
-- `outliers`: renamed `tempgrad_fit.outliers`
-- `seed_from_fit`: renamed `tempgrad_fit.seed_from_fit`
-- `model`: renamed `tempgrad_fit.model`
+- `melt_threshold_c`: renamed `tempgrad.filters.temperature_min`
+- `temperature_threshold_c`: renamed `tempgrad.filters.temperature_min`
+- `min_points`: renamed `tempgrad.filters.min_points`
+- `model`: renamed `tempgrad.model`
+- `group_by`: removed; every set of conditions is its own series; tempgrad.filters choose which.
+- `outliers`: removed; not supported by tempgrad yet; leave the group or reaction out instead.
+- `seed_from_fit`: removed; not supported by the 0.3 tasks yet.
 
 ### `two_state_melt`
 
@@ -201,10 +201,10 @@ Two-state melt fitting with free and global Kobs modes.
 
 Old spellings (errors):
 
-- `melt_threshold_c`: renamed `tempgrad_fit.filters.melt_threshold_c`
-- `temperature_threshold_c`: renamed `tempgrad_fit.filters.melt_threshold_c`
-- `min_points`: renamed `tempgrad_fit.filters.min_points`
-- `group_by`: renamed `tempgrad_fit.group_by`
-- `outliers`: renamed `tempgrad_fit.outliers`
-- `seed_from_fit`: renamed `tempgrad_fit.seed_from_fit`
-- `model`: renamed `tempgrad_fit.model`
+- `melt_threshold_c`: renamed `tempgrad.filters.temperature_min`
+- `temperature_threshold_c`: renamed `tempgrad.filters.temperature_min`
+- `min_points`: renamed `tempgrad.filters.min_points`
+- `model`: renamed `tempgrad.model`
+- `group_by`: removed; every set of conditions is its own series; tempgrad.filters choose which.
+- `outliers`: removed; not supported by tempgrad yet; leave the group or reaction out instead.
+- `seed_from_fit`: removed; not supported by the 0.3 tasks yet.

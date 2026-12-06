@@ -5,7 +5,7 @@ A :class:`Session` names the project root, the person running the task
 owner (the only person who writes the inputs store) and the project's
 UUID. :func:`open_session` finds them: the project from ``.nerd/project.toml``
 (found from the config, or given), the person from the user config
-(``nerd setup``), and the UUID from the project file or, for a project
+(``nerd setup``; your OS login until then, as for ``nerd init``), and the UUID from the project file or, for a project
 made before 0.3, from its inputs store.
 """
 
@@ -20,7 +20,7 @@ from nerd.errors import ConfigError
 from nerd.project import ProjectConfig, ProjectContext
 from nerd.steps.stores import Workspace, inputs_path, results_path
 from nerd.store import schema
-from nerd.store.connect import open_store, read_meta
+from nerd.store.connect import open_store, read_meta, refuse_legacy_project
 from nerd.store.errors import StoreError
 from nerd.tasks.records import StoreTaskRecords
 
@@ -145,10 +145,12 @@ def open_session(
         context = ProjectContext(project=Path(project) if project is not None else None)
         loaded = context.resolve_project(config_path=Path(config_path) if config_path else None, required=True)
     root = Path(loaded.root)
+    # A 0.2 project (its database, no inputs store) is refused, never migrated.
+    refuse_legacy_project(root, getattr(loaded, "database", None))
     if person is None:
-        from nerd.settings.services import current_netid
+        from nerd.settings.services import current_person
 
-        person = current_netid()
+        person = current_person()
     owner = loaded.owner or _owner_from_inputs(root)
     if not owner:
         raise ConfigError("Project %s names no owner, so nerd cannot tell who writes its inputs." % root,

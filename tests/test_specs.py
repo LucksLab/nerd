@@ -8,61 +8,85 @@ import pytest
 import yaml
 
 import nerd
-from nerd.cli import RunStep, WORKFLOW_SUMMARIES, app
+from nerd.cli import WORKFLOW_SUMMARIES, app
 from nerd.configuration import ConfigValidationError, validate_block
-from nerd.pipeline.tasks import TASK_REGISTRY
-from nerd.specs import WORKFLOW_SPECS, block_errors, engine_specs, workflow_schema
+from nerd.errors import ConfigError
+from nerd.specs import (
+    ALIASES, REMOVED_WORKFLOWS, WORKFLOW_SPECS, block_errors, engine_specs, workflow_name, workflow_schema,
+)
+from nerd.tasks.service import TASKS
 
 
 def test_every_registration_is_derived_from_the_specs():
-    assert [step.value for step in RunStep] == list(WORKFLOW_SPECS)
-    assert set(TASK_REGISTRY) == set(WORKFLOW_SPECS)
+    assert set(TASKS) == set(WORKFLOW_SPECS)
+    assert list(WORKFLOW_SPECS) == ["create", "mut_count", "timecourse", "nmr_kinetic_fit", "tempgrad"]
     assert WORKFLOW_SUMMARIES == {name: spec.summary for name, spec in WORKFLOW_SPECS.items()}
     for name, spec in WORKFLOW_SPECS.items():
-        assert TASK_REGISTRY[name] is spec.load_task()
+        assert TASKS[name] is spec.load_task()
         assert spec.qc_checks, name
+
+
+def test_workflow_names_aliases_and_0_2_names():
+    assert workflow_name("timecourse") == "timecourse"
+    assert workflow_name("NMR_CREATE") == "create" and ALIASES == {"nmr_create": "create"}
+    for old, new in [("probe_timecourse", "`timecourse`"), ("tempgrad_fit", "`tempgrad`"), ("drop", "`exclude:`")]:
+        with pytest.raises(ConfigError) as info:
+            workflow_name(old)
+        assert new in str(info.value) and "CHANGELOG" in info.value.hint
+        assert block_errors(old, {}) == [REMOVED_WORKFLOWS[old]]
+    with pytest.raises(ConfigError, match="Did you mean 'timecourse'"):
+        workflow_name("timecours")
 
 
 # Old spelling -> the message it must produce. This is the canonical-name table.
 RENAMED = [
-    ("probe_timecourse", {"rg_ids": [1]}, "`rg_ids` was renamed `reaction_groups`"),
-    ("probe_timecourse", {"reaction_group_ids": [1]}, "`reaction_group_ids` was renamed `reaction_groups`"),
-    ("probe_timecourse", {"rg": [1]}, "`rg` was renamed `reaction_groups`"),
-    ("probe_timecourse", {"reaction_group": 1}, "`reaction_group` was renamed `reaction_groups`"),
-    ("probe_timecourse", {"reaction_groups": [1], "RT_protocol": "MRT"}, "`RT_protocol` was renamed `rt_protocol`"),
-    ("probe_timecourse", {"reaction_groups": [1], "engine_options": {"kdeg_initial": 1e-3}},
+    ("timecourse", {"rg_ids": [1]}, "`rg_ids` was renamed `reaction_groups`"),
+    ("timecourse", {"reaction_group_ids": [1]}, "`reaction_group_ids` was renamed `reaction_groups`"),
+    ("timecourse", {"rg": [1]}, "`rg` was renamed `reaction_groups`"),
+    ("timecourse", {"reaction_group": 1}, "`reaction_group` was renamed `reaction_groups`"),
+    ("timecourse", {"reaction_groups": [1], "RT_protocol": "MRT"}, "`RT_protocol` was renamed `rt_protocol`"),
+    ("timecourse", {"reaction_groups": [1], "engine_options": {"kdeg_initial": 1e-3}},
      "`kdeg_initial` was renamed `initial_kdeg`"),
-    ("probe_timecourse", {"reaction_groups": [1], "global_metadata": {"initial_kdeg": 1e-3}},
+    ("timecourse", {"reaction_groups": [1], "global_metadata": {"initial_kdeg": 1e-3}},
      "`global_metadata.initial_kdeg` was renamed `engine_options.initial_kdeg`"),
+    # A4b's key mapping: force, exclude and uses replace the 0.2 keys.
+    ("timecourse", {"reaction_groups": [1], "force_run": True}, "`force_run` was renamed `force`"),
+    ("timecourse", {"reaction_groups": [1], "overwrite": True}, "`overwrite` was renamed `force`"),
+    ("timecourse", {"reaction_groups": [1], "include_dropped_samples": True}, "in `exclude`"),
+    ("timecourse", {"reaction_groups": [1], "fmod_run_id": 3}, "in `uses`"),
     ("mut_count", {"plugin": "shapemapper", "reaction_group": "1"}, "`reaction_group` was renamed `reaction_groups`"),
     ("mut_count", {"plugin": "shapemapper", "rg_ids": [1]}, "`rg_ids` was renamed `reaction_groups`"),
     ("mut_count", {"plugin": "shapemapper", "samples": ["s"], "threads": 4}, "`threads` was renamed `params.n_proc`"),
     ("mut_count", {"plugin": "shapemapper", "samples": ["s"], "dms_mode": True}, "`dms_mode` was renamed `params.dms_mode`"),
     ("mut_count", {"plugin": "shapemapper", "samples": ["s"], "dry_run": True}, "--dry-run"),
     ("mut_count", {"plugin": "shapemapper", "sample_names": ["s"]}, "`sample_names` was renamed `samples`"),
-    ("drop", {"sample_names": ["s"]}, "`sample_names` was renamed `samples`"),
-    ("drop", {"sample_name": "s"}, "`sample_name` was renamed `samples`"),
-    ("drop", {"samples_yaml": "x.yaml"}, "`samples_yaml` was renamed `samples_file`"),
-    ("drop", {"config": "x.yaml"}, "`config` was renamed `samples_file`"),
+    ("mut_count", {"plugin": "shapemapper", "samples": ["s"], "overwrite": True}, "`overwrite` was renamed `force`"),
     ("nmr_kinetic_fit", {"fit_type": "degradation", "reaction_ids": [1]}, "`reaction_ids` was renamed `nmr_reactions`"),
     ("nmr_kinetic_fit", {"fit_type": "degradation", "reactions": [1]}, "`reactions` was renamed `nmr_reactions`"),
     ("nmr_kinetic_fit", {"fit_type": "degradation", "select": [1]}, "`select` was renamed `nmr_reactions`"),
     ("nmr_kinetic_fit", {"fit_type": "degradation", "fit_params": {}}, "`fit_params` was removed"),
-    ("tempgrad_fit", {"mode": "arrhenius", "filters": {"temperature_ge": 20}}, "`temperature_ge` was renamed `temperature_min`"),
-    ("tempgrad_fit", {"mode": "arrhenius", "filters": {"probe_conc": 0.01}}, "`probe_conc` was renamed `probe_concentration`"),
-    ("tempgrad_fit", {"mode": "arrhenius", "filters": {"rg_label": "x"}}, "`rg_label` was renamed `reaction_group`"),
-    ("tempgrad_fit", {"mode": "arrhenius", "filters": {"buffer_name": "x"}}, "`buffer_name` was renamed `buffer`"),
-    ("tempgrad_fit", {"mode": "arrhenius", "filters": {"species": "dms"}}, "`species` was renamed `substrate`"),
-    ("tempgrad_fit", {"mode": "two_state_melt", "engine_options": {"melt_threshold_c": 60}},
-     "`melt_threshold_c` was renamed `tempgrad_fit.filters.melt_threshold_c`"),
-    ("tempgrad_fit", {"mode": "arrhenius", "series": [{"label": "a", "temperature_c": [1], "rates": [1]}]},
-     "`label` was renamed `series_id`"),
-    ("tempgrad_fit", {"mode": "arrhenius", "series": [{"temperatures": [1], "rates": [1]}]},
-     "`temperatures` was renamed `temperature_c`"),
-    ("tempgrad_fit", {"mode": "arrhenius", "use_probe_tc": True}, "`use_probe_tc` was renamed `data_source"),
-    ("tempgrad_fit", {"mode": "arrhenius", "group_by": ["probe_conc"]}, "`probe_conc` was renamed `probe_concentration`"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "filters": {"temperature_ge": 20}},
+     "`temperature_ge` was renamed `temperature_min`"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "filters": {"probe_conc": 0.01}},
+     "`probe_conc` was renamed `probe_concentration`"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "filters": {"rg_label": "x"}},
+     "tempgrad.reaction_groups"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "filters": {"buffer_name": "x"}},
+     "`buffer_name` was renamed `buffer`"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "filters": {"species": "dms"}},
+     "`species` was renamed `substrate`"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "filters": {"base": "A"}}, "filters.sites"),
+    ("tempgrad", {"mode": "two_state_melt", "data_source": "timecourse", "engine_options": {"melt_threshold_c": 60}},
+     "`melt_threshold_c` was renamed `tempgrad.filters.temperature_min`"),
+    ("tempgrad", {"mode": "arrhenius", "use_probe_tc": True}, "`use_probe_tc` was renamed `data_source"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "group_by": ["probe_concentration"]},
+     "`group_by` was removed"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "series": [{"label": "a"}]}, "`series` was removed"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "temperature_unit": "c"},
+     "`temperature_unit` was removed"),
     ("create", {"construct": {"name": "x"}}, "`construct` was renamed `constructs`"),
     ("create", {"sample": "s.csv"}, "`sample` was renamed `samples`"),
+    ("create", {"overwrite": True}, "`overwrite` was renamed `force`"),
 ]
 
 
@@ -79,12 +103,11 @@ def test_old_spellings_are_errors_that_name_the_replacement(workflow, block, mes
      "mut_count.params", "Did you mean 'n_proc'?"),
     ("mut_count", {"plugin": "shapemapper", "samples": ["s"], "tool": {"versoin": "2"}},
      "mut_count.tool", "Did you mean 'version'?"),
-    ("tempgrad_fit", {"mode": "arrhenius", "filters": {"subtrate": "dms"}},
-     "tempgrad_fit.filters", "Did you mean 'substrate'?"),
-    ("nmr_create", {"reactions": [{"reaction_typ": "deg"}]}, "nmr_create.reactions[0]",
-     "Did you mean 'reaction_type'?"),
-    ("probe_timecourse", {"reaction_groups": [1], "engine_options": {"global_filters": {"r2": 1}}},
-     "probe_timecourse.engine_options.global_filters", "unknown key 'r2'"),
+    ("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "filters": {"subtrate": "dms"}},
+     "tempgrad.filters", "Did you mean 'substrate'?"),
+    ("nmr_create", {"reaction": []}, "nmr_create", "Did you mean 'reactions'?"),
+    ("timecourse", {"reaction_groups": [1], "engine_options": {"global_filters": {"r2": 1}}},
+     "timecourse.engine_options.global_filters", "unknown key 'r2'"),
     ("nmr_kinetic_fit", {"fit_type": "degradation", "plugin_options": {"kdeg_init": 1}},
      "nmr_kinetic_fit.plugin_options", "This block takes no keys."),
 ])
@@ -93,15 +116,22 @@ def test_unknown_keys_fail_at_any_depth_with_a_suggestion(workflow, block, where
     assert any(line.startswith(where + ":") and suggestion in line for line in problems), problems
 
 
+def test_nmr_reaction_keys_are_checked_by_the_import(tmp_path):
+    # nmr_create's reactions are rows, checked (with a suggestion) by the inputs import.
+    from nerd.inputs import create_inputs
+
+    report = create_inputs(tmp_path / "inputs.sqlite", {"nmr_reactions": [{"reaction_typ": "deg"}]},
+                           owner="ppl_a", project_uuid="prj_" + "0" * 32, dry_run=True, lab=False)
+    assert any("Did you mean 'reaction_type'?" in issue.line() for issue in report.issues)
+
+
 def test_engine_names_are_checked_and_drift_is_fixed():
     assert "Did you mean 'arrhenius_python'" in " ".join(
-        block_errors("tempgrad_fit", {"mode": "arrhenius", "engine": "arhenius_python"}))
+        block_errors("tempgrad", {"mode": "arrhenius", "data_source": "nmr", "engine": "arhenius_python"}))
     assert "not implemented yet" in " ".join(
-        block_errors("probe_timecourse", {"reaction_groups": [1], "engine": "ode_fit"}))
-    assert "Unknown" not in " ".join(block_errors("drop", {"samples": ["s"], "replace_selection": True}))
-    assert block_errors("drop", {"samples": ["s"], "replace_selection": True}) == []
+        block_errors("timecourse", {"reaction_groups": [1], "engine": "ode_fit"}))
     for workflow, key in [("create", "source"), ("mut_count", "reaction_group_id"),
-                          ("probe_timecourse", "filters"), ("tempgrad_fit", "aggregate")]:
+                          ("timecourse", "filters"), ("tempgrad", "aggregate")]:
         assert block_errors(workflow, {key: 1}), (workflow, key)
 
 
@@ -143,7 +173,8 @@ def test_describe_engine_and_listing(cli_runner):
     assert "initial_kdeg" in schema["properties"]
     listing = cli_runner.invoke(app, ["describe"])
     assert listing.exit_code == 0
-    assert "probe_timecourse" in listing.output and "python_baseline" in listing.output
+    assert "timecourse" in listing.output and "python_baseline" in listing.output
+    assert "probe_timecourse" not in listing.output and "Aliases: nmr_create -> create" in listing.output
     bad = cli_runner.invoke(app, ["describe", "--engine", "python_baselin"])
     assert bad.exit_code == 1 and "Did you mean 'python_baseline'" in bad.output
 
@@ -160,7 +191,7 @@ def test_config_init_writes_a_commented_template(cli_runner, tmp_path, workflow)
     # Every key of the block is named in the template, set or commented out.
     for name in WORKFLOW_SPECS[workflow].options.model_fields:
         assert ("# %s:" % name) in text or ("%s:" % name) in text, name
-    assert "  # force_run: false  # bool, default false." in text
+    assert "  # force: false  # bool, default false." in text
 
 
 def _project(cli_runner, tmp_path):
@@ -170,24 +201,31 @@ def _project(cli_runner, tmp_path):
 
 
 def _counts(root):
-    conn = sqlite3.connect(root / ".nerd" / "nerd.sqlite")
-    try:
-        return {table: conn.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0]
-                for table in ("core_tasks", "meta_buffers")}
-    finally:
-        conn.close()
+    """Rows in every store file of the project, by table."""
+    found = {}
+    for path in [root / ".nerd" / "inputs.sqlite", *sorted((root / ".nerd" / "results").glob("*.sqlite"))]:
+        if not path.is_file():
+            continue
+        conn = sqlite3.connect(path)
+        try:
+            tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+            for table in tables:
+                found["%s:%s" % (path.name, table)] = conn.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0]
+        finally:
+            conn.close()
+    return found
 
 
 def test_run_validates_before_doing_anything(cli_runner, tmp_path, monkeypatch):
     root = _project(cli_runner, tmp_path)
     config = root / "typo.yaml"
-    config.write_text("run:\n  label: typo\ndrop:\n  sample_names: [s1]\n")
-    monkeypatch.setitem(TASK_REGISTRY, "drop", None)  # never reached
+    config.write_text("run:\n  label: typo\ntimecourse:\n  rg_ids: [g1]\n")
+    monkeypatch.setitem(TASKS, "timecourse", None)  # never reached
     before = _counts(root)
     for extra in ([], ["--detach"]):
-        result = cli_runner.invoke(app, ["run", "drop", str(config), *extra])
+        result = cli_runner.invoke(app, ["run", "timecourse", str(config), *extra])
         assert result.exit_code == 1, result.output
-        assert "`sample_names` was renamed `samples`" in result.output
+        assert "`rg_ids` was renamed `reaction_groups`" in result.output
         assert "hint: Run 'nerd describe WORKFLOW'" in result.output
         assert "Traceback" not in result.output
     assert _counts(root) == before
@@ -195,50 +233,57 @@ def test_run_validates_before_doing_anything(cli_runner, tmp_path, monkeypatch):
     assert not any((root / "outputs").iterdir())
 
 
+def test_a_0_2_block_is_refused_before_doing_anything(cli_runner, tmp_path):
+    root = _project(cli_runner, tmp_path)
+    config = root / "old.yaml"
+    config.write_text("run:\n  label: old\nprobe_timecourse:\n  reaction_groups: [g1]\n")
+    before = _counts(root)
+    result = cli_runner.invoke(app, ["run", "timecourse", str(config)])
+    assert result.exit_code == 1 and "`probe_timecourse` was renamed `timecourse`" in result.output
+    assert _counts(root) == before
+
+
 def test_dry_run_writes_no_rows_and_creates_no_directory(cli_runner, tmp_path):
     root = _project(cli_runner, tmp_path)
     config = root / "meta.yaml"
     config.write_text(
-        "run:\n  label: meta\ncreate:\n  buffers:\n    - {name: b1, disp_name: B1, pH: 7, composition: x}\n"
+        "run:\n  label: meta\ncreate:\n  buffers:\n    - {name: b1, disp_name: B1, ph: 7}\n"
         "  sequencing_runs:\n    - {run_name: R1, date: '240101', sequencer: MiSeq, run_manager: me}\n"
     )
     before = _counts(root)
     result = cli_runner.invoke(app, ["run", "create", str(config), "--dry-run"])
     assert result.exit_code == 0, result.output
-    assert "Dry run: create" in result.output and "B1" in result.output
+    assert "create (dry run): nothing was written" in result.output
+    assert "sequencing_runs" in result.output and "new=1" in result.output
     as_json = cli_runner.invoke(app, ["run", "create", str(config), "--dry-run", "--json"])
     payload = json.loads(as_json.stdout)
-    assert payload["status"] == "dry_run" and payload["counts"]["buffers"] == 1
-    assert payload["selection"]["sequencing_runs"] == ["R1"]
+    assert payload["status"] == "dry_run" and payload["schema_version"] == "2.0"
+    inputs = payload["plan"]["inputs"]
+    assert inputs["counts"]["sequencing_runs"] == {"new": 1} and not inputs["written"]
     assert _counts(root) == before
     assert not any((root / "outputs").iterdir())
-    # The real run then writes; a second dry run reports the cache hit.
+    # The real run then writes; the same config again is a cache hit (exit 0).
     assert cli_runner.invoke(app, ["run", "create", str(config)]).exit_code == 0
-    again = json.loads(cli_runner.invoke(app, ["run", "create", str(config), "--dry-run", "--json"]).stdout)
-    assert again["cached_task_id"] is not None
+    again = cli_runner.invoke(app, ["run", "create", str(config), "--json"])
+    assert again.exit_code == 0 and json.loads(again.stdout)["status"] == "cached"
 
 
-def test_dry_run_selects_samples_for_drop(cli_runner, tmp_path):
+def test_dry_run_and_detach_together_are_a_usage_error(cli_runner, tmp_path):
     root = _project(cli_runner, tmp_path)
-    config = root / "drop.yaml"
-    config.write_text("run:\n  label: drop\ndrop:\n  samples: [ghost]\n")
-    result = cli_runner.invoke(app, ["run", "drop", str(config), "--dry-run", "--json"])
-    assert result.exit_code == 0, result.output
-    payload = json.loads(result.stdout)
-    assert payload["selection"] == {"samples": [], "samples_not_found": ["ghost"]}
-    assert cli_runner.invoke(app, ["run", "drop", str(config), "--dry-run", "--detach"]).exit_code == 2
-
-
-class _Boom:
-    def exec(self, conn, cfg, verbose=False, dry_run=False):
-        raise RuntimeError("boom")
+    config = root / "meta.yaml"
+    config.write_text("run:\n  label: meta\ncreate:\n  buffers:\n    - {name: b1, ph: 7}\n")
+    assert cli_runner.invoke(app, ["run", "create", str(config), "--dry-run", "--detach"]).exit_code == 2
 
 
 def test_verbose_controls_tracebacks(cli_runner, tmp_path, monkeypatch):
     root = _project(cli_runner, tmp_path)
     config = root / "boom.yaml"
-    config.write_text("run:\n  label: boom\ncreate:\n  buffers: [{name: b}]\n")
-    monkeypatch.setitem(TASK_REGISTRY, "create", _Boom)
+    config.write_text("run:\n  label: boom\ncreate:\n  buffers: [{name: b, ph: 7}]\n")
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("nerd.tasks.service.run_task", boom)
     quiet = cli_runner.invoke(app, ["run", "create", str(config)])
     assert quiet.exit_code == 1
     assert "Run failed: RuntimeError: boom" in quiet.output

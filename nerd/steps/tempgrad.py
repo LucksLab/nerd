@@ -66,7 +66,7 @@ from nerd.steps.stores import Found, Workspace
 from nerd.store import results as R
 
 STEP = "tempgrad"
-QC_WORKFLOW = "tempgrad_fit"
+QC_WORKFLOW = "tempgrad"
 SOURCES: Tuple[str, ...] = ("timecourse", "endpoint", "nmr")
 MODES: Tuple[str, ...] = ("arrhenius", "two_state_melt")
 DEFAULT_ENGINES: Dict[str, str] = {"arrhenius": "arrhenius_python", "two_state_melt": "two_state_melt"}

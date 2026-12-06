@@ -115,14 +115,16 @@ _PATH_KEYS = {
     "output_dir", "fq_dir", "nt_info", "path", "script_path",
     "shapemapper_path", "sif_path", "cache_dir", "samples_file", "kinetic_data_dir",
 }
-# List items under these keys are paths (drop accepts several sample files).
+# List items under these keys are paths.
 _PATH_LIST_KEYS = {"samples_file"}
-# Keys that are paths only inside one workflow section; elsewhere (filters,
-# NMR reactions, drop's sample names) the same names hold plain identifiers.
+# Keys that are paths only inside one section (a sheet given in place of
+# inline records); elsewhere (filters, rows) the same names hold identifiers.
 _SECTION_PATH_KEYS = {
-    "create": {"samples", "constructs", "buffers", "sequencing_runs", "derived_samples"},
+    "create": {"samples", "constructs", "buffers", "additives", "probes", "sequencing_runs", "reaction_groups",
+               "derived_samples"},
+    "nmr_create": {"reactions"},
 }
-# Mappings whose string values are paths: nmr_create's ``trace_files`` maps a
+# Mappings whose string values are paths: an NMR reaction's ``trace_files`` maps a
 # role to a path (string form) or to ``{path: ..., species: ...}``.
 _PATH_VALUE_MAPPINGS = {"trace_files"}
 _REMOVED_KEYS = {
@@ -131,7 +133,7 @@ _REMOVED_KEYS = {
         "config file that contains it instead: for example, search root "
         "'../demo_data' plus trace path 'nmr/a.csv' becomes '../demo_data/nmr/a.csv'. "
         "Fit configs need no paths at all; they read the absolute trace paths "
-        "nmr_create stored in the database."
+        "the create task stored in the inputs store."
     ),
 }
 
@@ -222,6 +224,11 @@ def load_config(path: Union[str, Path]) -> LoadedConfig:
         raw = yaml.safe_load(f) or {}
     if not isinstance(raw, dict):
         raise TypeError("Configuration root must be a mapping.")
+    # A 0.2 workflow block (probe_timecourse:, tempgrad_fit:, drop:) is an
+    # error naming its replacement, like any old key spelling.
+    from nerd.specs.workflows import check_root_sections
+
+    check_root_sections(raw)
     loaded = LoadedConfig(raw, source_path)
     loaded.update(_normalize_paths(raw, source_path))
     return loaded

@@ -83,7 +83,7 @@ class GlobalFilters(StrictModel):
 
 
 class TimecourseOptions(StrictModel):
-    """Options every timecourse engine accepts (``probe_timecourse.engine_options``)."""
+    """Options every timecourse engine accepts (``timecourse.engine_options``)."""
 
     RENAMED: ClassVar[Dict[str, str]] = {
         "kdeg_initial": "initial_kdeg",
@@ -95,7 +95,7 @@ class TimecourseOptions(StrictModel):
     initial_log_kdeg: Optional[float] = opt(
         None, "Starting ln(kdeg); wins over initial_kdeg.", units="ln(1/s)")
     initialize_kdeg_arrhenius: Optional[str] = opt(
-        None, "target_label of a tempgrad_fit Arrhenius fit; its kdeg at each reaction group's "
+        None, "target_label of a tempgrad Arrhenius fit (optionally res_...:LABEL); its kdeg at each reaction group's "
         "temperature becomes initial_kdeg.")
     constrained_kdeg: Optional[float] = opt(
         None, "kdeg to hold fixed in the constrained round when no global fit is available.", units="1/s")
@@ -112,7 +112,7 @@ class TimecourseEngine(abc.ABC):
     name: str = "abstract"
     #: False for registered placeholders that cannot fit data yet; tasks refuse them.
     available: bool = True
-    #: The ``probe_timecourse.engine_options`` this engine accepts.
+    #: The ``timecourse.engine_options`` this engine accepts.
     OPTIONS: ClassVar[Type[StrictModel]] = NoOptions
 
     def __init__(self, **kwargs: Any) -> None:

@@ -38,7 +38,7 @@ from nerd.steps.common import Recorded, Unit, claim
 from nerd.steps.stores import Workspace
 from nerd.store import results as R
 from nerd.store import schema
-from nerd.tasks.options import TaskOptions
+from nerd.specs.workflows import WorkflowOptions as TaskOptions
 from nerd.tasks.records import StoreTaskRecords
 from nerd.tasks.session import Session
 from nerd.utils.config import output_dir_for
@@ -371,7 +371,7 @@ def summarize(run: TaskRun, *, observations: Sequence[Mapping[str, Any]] = (),
         counts=dict(counts), metrics=run_metrics, warnings=warnings, failures=issues, checks=checks,
         artifacts=[ArtifactReference("output_directory", str(run.run_dir), exists=run.run_dir.exists())],
         log_path=str(run.run_dir / "command.log") if (run.run_dir / "command.log").exists() else None,
-        database_path=str(run.records.path),
+        store_path=str(run.records.path),
         next_actions=["nerd task show %s" % run.task_id],
     )
     if write_files:
@@ -383,7 +383,7 @@ def summarize(run: TaskRun, *, observations: Sequence[Mapping[str, Any]] = (),
                 "status": rec.status if rec else "failed", "cached": outcome.cached,
                 "failed": rec is None or rec.status in ("failed", "failed_qc")}
         qc_path, report_path = qc.write_run_files(
-            None, summary, run.run_dir, thresholds=task.thresholds, observations=list(observations),
+            summary, run.run_dir, thresholds=task.thresholds, observations=list(observations),
             distributions=distributions, entities=entities, plots=list(plots))
         summary.artifacts.append(ArtifactReference("qc_json", str(qc_path), exists=True))
         summary.artifacts.append(ArtifactReference("report_html", str(report_path), exists=True))

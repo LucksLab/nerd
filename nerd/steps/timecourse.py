@@ -14,8 +14,7 @@
 **Round choice.** For each site and valtype, among the per-site fits with a
 finite ``kobs``, the best is the most advanced round (constrained > global
 or global_profiled > free); a tie goes to the later fit. This is 0.2's rule
-(``nerd.db.best_fit``) within one result; across results the default is the
-most recent result.
+within one result; across results the default is the most recent result.
 """
 
 from __future__ import annotations
@@ -41,7 +40,7 @@ from nerd.steps.stores import Workspace
 from nerd.store import results as R
 
 STEP = "timecourse"
-QC_WORKFLOW = "probe_timecourse"
+QC_WORKFLOW = "timecourse"
 DEFAULT_ENGINE = "python_baseline"
 DEFAULT_ROUNDS: Tuple[str, ...] = (ROUND_FREE, ROUND_GLOBAL, ROUND_CONSTRAINED)
 PARAM_DOMAIN = "timecourse"

@@ -1,8 +1,27 @@
 """The workflow specs: one entry per public workflow, the single source of truth.
 
-``RunStep``, the ``nerd run`` workflow list, ``TASK_REGISTRY``, config
-validation, ``nerd config init`` templates, ``nerd describe`` and the
-generated reference docs are all derived from :data:`WORKFLOW_SPECS`.
+The ``nerd run`` workflow argument, :data:`nerd.tasks.service.TASKS`,
+config validation, ``nerd config init`` templates, ``nerd describe`` and
+the generated reference docs are all derived from :data:`WORKFLOW_SPECS`.
+
+Keys keep their 0.2 spelling where their meaning is unchanged (``plugin``,
+``tool``, ``params``, ``reaction_groups``, ``engine_options``, ``rounds``,
+``min_points``, ...). Keys whose meaning changed with the 0.3 stores use
+the glossary's words, and the 0.2 spellings are errors naming them:
+
+``force``
+    Make new result versions even when identical ones exist. Replaces
+    ``force_run`` and ``overwrite``: results are never overwritten, so the
+    two meant the same thing.
+``exclude``
+    Samples to leave out. Each result lists them as uses with role
+    ``excluded``. Replaces 0.2's ``drop`` workflow and
+    ``include_dropped_samples``.
+``uses``
+    The upstream result a subject uses instead of the most recent one.
+    Replaces ``fmod_run_id``.
+``owner``
+    Use only this person's upstream results (default: anyone's most recent).
 """
 
 from __future__ import annotations
@@ -13,12 +32,13 @@ from typing import Any, Callable, ClassVar, Dict, List, Literal, Mapping, Option
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
-from .base import StrictModel, opt
+from nerd.errors import ConfigError
+
+from .base import StrictModel, model_errors, opt, suggest
 
 
-TemperatureUnit = Literal["c", "k", "f", "celsius", "kelvin", "fahrenheit"]
-ReactionGroups = Union[List[Union[int, str]], int, str]
 Names = Union[List[str], str]
+Refs = Union[List[Union[int, str]], int, str]
 SheetOrRecords = Union[str, Dict[str, Any], List[Dict[str, Any]]]
 
 _RG_RENAMED = {
@@ -26,10 +46,19 @@ _RG_RENAMED = {
     "rg": "reaction_groups", "reaction_group": "reaction_groups",
     "rg_id": "reaction_groups", "reaction_group_id": "reaction_groups",
 }
+_FORCE_RENAMED = {"force_run": "force", "overwrite": "force"}
 
 
 def _plain(message: str) -> PydanticCustomError:
     return PydanticCustomError("plain", message)
+
+
+def as_list(value: Any) -> List[str]:
+    """``x`` or ``[x, y]`` as a list of non-empty strings."""
+    if value is None:
+        return []
+    items = value if isinstance(value, (list, tuple, set)) else [value]
+    return [str(item).strip() for item in items if str(item).strip()]
 
 
 class WorkflowOptions(StrictModel):
@@ -38,11 +67,10 @@ class WorkflowOptions(StrictModel):
     WORKFLOW: ClassVar[str] = ""
     #: At least one of these keys must be set (and truthy), with this message.
     REQUIRE_ONE_OF: ClassVar[Tuple[Tuple[str, ...], str]] = ((), "")
+    RENAMED = dict(_FORCE_RENAMED)
 
-    force_run: bool = opt(False, "Run even when an identical config already completed (skip the cache).")
-    overwrite: bool = opt(False, "Replace results this config already wrote; implies force_run.")
-    qc: Optional[Dict[str, Any]] = opt(
-        None, "QC thresholds: check name -> {warn, fail} (see docs/cli/qc.md).")
+    force: bool = opt(False, "Make new result versions even when identical results exist (skip the cache).")
+    qc: Optional[Dict[str, Any]] = opt(None, "QC thresholds: check name -> {warn, fail} (see docs/cli/qc.md).")
 
     @field_validator("qc")
     @classmethod
@@ -99,34 +127,69 @@ class RunOptions(StrictModel):
 
 
 # ---------------------------------------------------------------------------
-# create
+# create (and its nmr_create section)
 # ---------------------------------------------------------------------------
 
 class CreateOptions(WorkflowOptions):
-    """Sheets (CSV paths) or inline records to import. Relative paths resolve
-    against this config file; paths inside a sheet resolve against the sheet."""
+    """Inputs to import into the project's inputs store: CSV sheets or inline
+    records. Relative paths resolve against this config file; paths inside a
+    sheet resolve against the sheet. Each row's keys are checked by the
+    import (unknown keys are errors). Constructs, buffers, additives and
+    probes resolve against the joined lab's registry, then nerd's built-in
+    probes (dms, etoh)."""
 
     WORKFLOW = "create"
     REQUIRE_ONE_OF = (
-        ("samples", "constructs", "buffers", "sequencing_runs", "derived_samples"),
-        "create requires at least one of samples, constructs, buffers, sequencing_runs "
-        "or derived_samples.",
+        ("samples", "constructs", "buffers", "additives", "probes", "sequencing_runs", "reaction_groups",
+         "derived_samples"),
+        "create requires at least one of samples, constructs, buffers, additives, probes, sequencing_runs, "
+        "reaction_groups or derived_samples.",
     )
     RENAMED = {
-        "sample": "samples", "construct": "constructs", "buffer": "buffers",
-        "sequencing_run": "sequencing_runs",
+        **_FORCE_RENAMED, "sample": "samples", "construct": "constructs", "buffer": "buffers",
+        "sequencing_run": "sequencing_runs", "additive": "additives", "probe": "probes",
     }
 
     samples: Optional[SheetOrRecords] = opt(
         None, "Sequencing samples and their probing reactions: a CSV sheet or inline records.",
         example="samples.csv", template=True)
     constructs: Optional[SheetOrRecords] = opt(
-        None, "Constructs (family, name, version, sequence, disp_name, nt_info).")
-    buffers: Optional[SheetOrRecords] = opt(None, "Buffers (name, disp_name, pH, composition).")
+        None, "Constructs (name, disp_name, sequence, family, version, nt_info).")
+    buffers: Optional[SheetOrRecords] = opt(None, "Buffers (name, disp_name, pH, composition, components).")
+    additives: Optional[SheetOrRecords] = opt(None, "Additives (name, kind, default_unit).")
+    probes: Optional[SheetOrRecords] = opt(None, "Probes (name, disp_name, solvent).")
     sequencing_runs: Optional[SheetOrRecords] = opt(
         None, "Sequencing runs (run_name, date, sequencer, run_manager).")
+    reaction_groups: Optional[SheetOrRecords] = opt(
+        None, "Reaction groups (label, varies) whose samples name them in reaction_group.")
     derived_samples: Optional[SheetOrRecords] = opt(
-        None, "Derived samples (subsampled or filtered children of a parent sample).")
+        None, "Derived samples (subsampled or filtered children of a sample).")
+    check_files: bool = opt(True, "Check that local FASTQs exist.")
+
+
+class NmrCreateOptions(StrictModel):
+    """NMR kinetic reactions to import, in a create config's ``nmr_create:``
+    block. Each reaction is a mapping with reaction_type (deg or add),
+    temperature, replicate, num_scans, time_per_read (min),
+    total_kinetic_reads, total_kinetic_time (s), probe, probe_conc (M),
+    probe_solvent, substrate, substrate_conc (M), buffer, nmr_machine and
+    kinetic_data_dir, plus optional mnova_analysis_dir, raw_fid_dir,
+    additives and trace_files (role -> path, or -> {path, species}). Its
+    keys are checked by the import."""
+
+    RENAMED = dict(_FORCE_RENAMED)
+
+    reactions: Union[str, List[Dict[str, Any]]] = opt(
+        meaning="The reactions to import: a list of mappings, or a CSV sheet.")
+
+    @field_validator("reactions", mode="before")
+    @classmethod
+    def _one_reaction(cls, value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return [value]
+        if isinstance(value, list) and not value:
+            raise _plain("nmr_create.reactions must be a non-empty list.")
+        return value
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +224,8 @@ class ToolOptions(StrictModel):
 
 
 class MutCountOptions(WorkflowOptions):
-    """Count mutations per sample with a mut_count plugin (ShapeMapper)."""
+    """Count mutations per sample with a mut_count plugin (ShapeMapper); one
+    result per sample (or derived sample)."""
 
     WORKFLOW = "mut_count"
     REQUIRE_ONE_OF = (
@@ -169,181 +233,73 @@ class MutCountOptions(WorkflowOptions):
         "mut_count requires samples, derived_samples, reaction_groups, or missing_only: true.",
     )
     RENAMED = {
-        **_RG_RENAMED,
-        "sample_names": "samples",
-        "threads": "params.n_proc",
-        "amplicon": "params.amplicon", "dms_mode": "params.dms_mode",
-        "output_N7": "params.output_N7", "output_parsed_mutations": "params.output_parsed_mutations",
+        **_FORCE_RENAMED, **_RG_RENAMED, "sample_names": "samples", "threads": "params.n_proc",
+        "amplicon": "params.amplicon", "dms_mode": "params.dms_mode", "output_N7": "params.output_N7",
+        "output_parsed_mutations": "params.output_parsed_mutations",
         "per_read_histograms": "params.per_read_histograms", "unpaired_mode": "params.unpaired_mode",
     }
     REMOVED = {
-        "dry_run": "use 'nerd run mut_count CONFIG --dry-run' to see the ShapeMapper "
-                   "commands without running them.",
+        "dry_run": "use 'nerd run mut_count CONFIG --dry-run' to see the ShapeMapper commands "
+                   "without running them.",
     }
 
-    plugin: str = opt(meaning="mut_count plugin.", example="shapemapper", template=True)
+    plugin: str = opt("shapemapper", "mut_count plugin.", example="shapemapper", template=True)
     tool: Optional[ToolOptions] = opt(None, "Which ShapeMapper binary or container to run.")
     params: Optional[Dict[str, Any]] = opt(None, "Plugin options (see the plugin's options below).")
-    samples: Optional[List[str]] = opt(None, "Sample names to count.")
-    derived_samples: Optional[List[str]] = opt(None, "Derived sample child_names to materialize and count.")
-    reaction_groups: Optional[ReactionGroups] = opt(
-        None, "Reaction groups (labels or ids) whose samples to count; several groups fan out "
-        "into one task each.", example=["1"], template=True)
-    missing_only: bool = opt(False, "Only samples without a mut_count run yet.")
+    samples: Optional[Names] = opt(None, "Samples (names or smp_ IDs) to count.")
+    derived_samples: Optional[Names] = opt(None, "Derived samples (child names or IDs) to materialize and count.")
+    reaction_groups: Optional[Refs] = opt(
+        None, "Reaction groups (labels or grp_ IDs) whose samples to count.", example=["group-label"],
+        template=True)
+    exclude: Optional[Names] = opt(None, "Samples to leave out of the reaction groups named.")
+    missing_only: bool = opt(False, "Only samples without a mut_count result yet (all samples when none are named).")
+    owner: Optional[str] = opt(None, "With missing_only: count only this person's results as existing.")
 
 
 # ---------------------------------------------------------------------------
-# nmr_create
-# ---------------------------------------------------------------------------
-
-class TraceFile(StrictModel):
-    """A trace file with the species it reports."""
-
-    path: str = opt(meaning="Trace CSV path (relative to this config).")
-    species: Optional[str] = opt(None, "Species the trace reports, e.g. ATP_C8.")
-
-
-class NmrReaction(StrictModel):
-    """One NMR kinetic experiment."""
-
-    reaction_type: str = opt(meaning="deg (probe degradation) or add (adduction).", example="deg")
-    temperature: float = opt(meaning="Reaction temperature.", units="°C", example=25.0)
-    replicate: int = opt(meaning="Replicate number.", example=1)
-    num_scans: int = opt(meaning="Scans per spectrum.", example=64)
-    time_per_read: float = opt(meaning="Time per spectrum.", units="min", example=5.0)
-    total_kinetic_reads: int = opt(meaning="Number of spectra.", example=96)
-    total_kinetic_time: float = opt(meaning="Total kinetic time.", units="s", example=28800.0)
-    probe: str = opt(meaning="Probe, e.g. dms.", example="dms")
-    probe_conc: float = opt(meaning="Probe concentration.", units="M", example=0.01585)
-    probe_solvent: str = opt(meaning="Probe solvent, e.g. etoh.", example="etoh")
-    substrate: str = opt(meaning="Substrate (none for degradation).", example="none")
-    substrate_conc: float = opt(meaning="Substrate concentration.", units="M", example=0.0)
-    buffer: Optional[str] = opt(None, "Buffer name or disp_name (or set buffer_id).",
-                                example="buffer-name", template=True)
-    buffer_id: Optional[int] = opt(None, "Buffer id (instead of buffer).")
-    nmr_machine: str = opt(meaning="Instrument name.", example="instrument-name")
-    kinetic_data_dir: str = opt(meaning="Directory with the kinetic data.", example="data/reaction-01")
-    mnova_analysis_dir: Optional[str] = opt(None, "MestReNova analysis directory.")
-    raw_fid_dir: Optional[str] = opt(None, "Raw FID directory.")
-    trace_files: Optional[Dict[str, Union[str, TraceFile]]] = opt(
-        None, "Trace role -> CSV path, or -> {path, species}. Roles: decay_trace (deg); "
-        "peak_trace and dms_trace (add).")
-
-    @model_validator(mode="after")
-    def _buffer(self) -> "NmrReaction":
-        if self.buffer in (None, "") and self.buffer_id is None:
-            raise _plain("an NMR reaction needs buffer or buffer_id.")
-        return self
-
-
-class NmrCreateOptions(WorkflowOptions):
-    """Register NMR reactions and their trace files."""
-
-    WORKFLOW = "nmr_create"
-
-    reactions: List[NmrReaction] = opt(meaning="The reactions to register.", template=True)
-
-    @field_validator("reactions", mode="before")
-    @classmethod
-    def _one_reaction(cls, value: Any) -> Any:
-        if isinstance(value, Mapping):
-            return [value]
-        if isinstance(value, list) and not value:
-            raise _plain("nmr_create.reactions must be a non-empty list.")
-        return value
-
-
-# ---------------------------------------------------------------------------
-# nmr_kinetic_fit
-# ---------------------------------------------------------------------------
-
-class NmrKineticFitOptions(WorkflowOptions):
-    """Fit NMR degradation or adduction traces."""
-
-    WORKFLOW = "nmr_kinetic_fit"
-    RENAMED = {"reaction_ids": "nmr_reactions", "reactions": "nmr_reactions", "select": "nmr_reactions"}
-    REMOVED = {
-        "fit_params": "no plugin read it; put plugin settings under plugin_options.",
-    }
-
-    fit_type: Literal["degradation", "adduction"] = opt(
-        meaning="degradation fits kdeg; adduction fits kadd.", example="degradation", template=True)
-    plugin: Optional[str] = opt(
-        None, "Fit plugin (default lmfit_deg for degradation, ode_lsq_ntp_add for adduction).",
-        example="lmfit_deg", template=True)
-    plugin_options: Optional[Dict[str, Any]] = opt(None, "Plugin options (see the plugin's options below).")
-    nmr_reactions: Optional[Union[int, List[int]]] = opt(
-        None, "NMR reaction ids to fit (default: every reaction of the fit type).")
-    species: Optional[Names] = opt(None, "Species to fit, e.g. dms or [ATP_C8].", example="dms", template=True)
-    substrates: Optional[Names] = opt(None, "Substrates to fit (adduction only).")
-    trace_roles: Optional[Dict[str, str]] = opt(
-        None, "Plugin trace role -> stored trace role, when they differ.")
-    model: Optional[str] = opt(None, "Model name recorded with each fit (default: the plugin name).")
-
-
-# ---------------------------------------------------------------------------
-# drop
-# ---------------------------------------------------------------------------
-
-class DropOptions(WorkflowOptions):
-    """Set or clear the to_drop flag on sequencing samples."""
-
-    WORKFLOW = "drop"
-    REQUIRE_ONE_OF = (("samples", "samples_file"), "drop requires samples or samples_file.")
-    RENAMED = {
-        "sample_name": "samples", "sample_names": "samples",
-        "samples_yaml": "samples_file", "samples_config": "samples_file", "config": "samples_file",
-        "config_path": "samples_file", "yaml": "samples_file",
-    }
-
-    samples: Optional[Names] = opt(None, "Sample names to flag.",
-                                   example=["EKC.07.00.000_sample_001"], template=True)
-    samples_file: Optional[Names] = opt(
-        None, "YAML file(s) listing sample names (a list, or a mapping with samples).")
-    to_drop: Union[bool, int] = opt(1, "Flag value to set: 1/true drops, 0/false restores.")
-    on_missing: Literal["warn", "error", "ignore"] = opt(
-        "warn", "What to do when a sample name is not in the database.", example="warn", template=True)
-    replace_selection: bool = opt(False, "Also clear the flag on every sample not listed.")
-
-
-# ---------------------------------------------------------------------------
-# probe_timecourse
+# timecourse
 # ---------------------------------------------------------------------------
 
 _ENGINE_OPTION_KEYS = {
-    "initial_kdeg", "initial_log_kdeg", "kdeg_initial", "log_kdeg_initial",
-    "constrained_kdeg", "constrained_log_kdeg", "global_profiled_bounds",
-    "global_profiled_bounds_lo", "global_profiled_bounds_hi",
+    "initial_kdeg", "initial_log_kdeg", "kdeg_initial", "log_kdeg_initial", "constrained_kdeg",
+    "constrained_log_kdeg", "global_profiled_bounds", "global_profiled_bounds_lo", "global_profiled_bounds_hi",
 }
 
 
-class ProbeTimecourseOptions(WorkflowOptions):
-    """Fit fmod timecourses per reaction group in rounds (free, global, constrained)."""
+class TimecourseOptions(WorkflowOptions):
+    """Fit each time-axis reaction group's timecourse in rounds (free, global,
+    constrained); one result per group."""
 
-    WORKFLOW = "probe_timecourse"
+    WORKFLOW = "timecourse"
     REQUIRE_ONE_OF = (("reaction_groups", "missing_only"),
-                      "probe_timecourse requires reaction_groups or missing_only: true.")
-    RENAMED = {**_RG_RENAMED, "RT_protocol": "rt_protocol"}
+                      "timecourse requires reaction_groups or missing_only: true.")
+    RENAMED = {**_FORCE_RENAMED, **_RG_RENAMED, "RT_protocol": "rt_protocol", "nt_ids": "sites"}
+    REMOVED = {
+        "include_dropped_samples": "0.3 has no drop flags. Name the samples to leave out in `exclude`; "
+                                   "a sample not named there is fitted.",
+        "fmod_run_id": "name the mut_count result a sample uses in `uses` (sample: res_...).",
+    }
 
     engine: str = opt("python_baseline", "Timecourse engine.", example="python_baseline", template=True)
-    engine_options: Optional[Dict[str, Any]] = opt(None, "Engine options (see the engine's options below).")
-    rounds: Optional[Names] = opt(
-        None, "Rounds to run, in order (default round1_free, round2_global, round3_constrained; "
-        "round2_global_profiled is the profiled global round).")
-    reaction_groups: Optional[ReactionGroups] = opt(
-        None, "Reaction groups (labels or ids) to fit; each becomes its own task when detached.",
-        example=[1], template=True)
-    missing_only: bool = opt(False, "Only groups without a probe_timecourse fit yet.")
+    engine_options: Optional[Dict[str, Any]] = opt(
+        None, "Engine options (see the engine's options below); initialize_kdeg_arrhenius seeds kdeg from a "
+              "tempgrad Arrhenius fit.")
+    rounds: Optional[Names] = opt(None, "Rounds to run, in order (default round1_free, round2_global, "
+                                        "round3_constrained; round2_global_profiled is the profiled global round).")
+    reaction_groups: Optional[Refs] = opt(None, "Time-axis reaction groups (labels or grp_ IDs) to fit.",
+                                          example=["group-label"], template=True)
+    missing_only: bool = opt(False, "Only groups without a timecourse result yet (all groups when none are named).")
     valtype: Names = opt("modrate", "fmod value type(s) to fit.", example="modrate", template=True)
-    nt_ids: Optional[Union[int, List[int]]] = opt(None, "Only these nucleotide ids.")
-    fmod_run_id: Optional[int] = opt(None, "Prefer this mut_count run's values.")
-    include_dropped_samples: bool = opt(False, "Include samples flagged to_drop.")
-    outliers: Optional[Names] = opt(None, "Points to exclude, as 'rg_id:sample_name:site_base:valtype'.")
-    rt_protocol: Optional[Names] = opt(None, "Only reactions with these RT protocols.")
-    done_by: Optional[Names] = opt(None, "Only reactions done by these people.")
+    sites: Optional[Union[int, List[int]]] = opt(None, "Only these sites.")
+    outliers: Optional[Names] = opt(None, "Points to leave out, as [GROUP:]SAMPLE:SITE_BASE:VALTYPE.")
+    rt_protocol: Optional[Names] = opt(None, "Only samples with these RT protocols; others are excluded.")
+    done_by: Optional[Names] = opt(None, "Only samples done by these people; others are excluded.")
     min_points: int = opt(3, "Skip sites with fewer time points.", example=3, template=True)
     global_metadata: Optional[Dict[str, Any]] = opt(
         None, "Free-form notes stored with each fit (analyst, notes). Engine settings go in engine_options.")
+    exclude: Optional[Names] = opt(None, "Samples (names or IDs) to leave out of their groups.")
+    uses: Optional[Dict[str, str]] = opt(None, "Sample -> the mut_count result ID it uses.")
+    owner: Optional[str] = opt(None, "Use only this person's mut_count results.")
 
     @field_validator("global_metadata")
     @classmethod
@@ -351,131 +307,143 @@ class ProbeTimecourseOptions(WorkflowOptions):
         if isinstance(value, Mapping):
             moved = sorted(str(key) for key in value if str(key) in _ENGINE_OPTION_KEYS)
             if moved:
-                raise _plain("probe_timecourse.global_metadata: %s" % " ".join(
-                    "`global_metadata.%s` was renamed `engine_options.%s`." % (key, key)
-                    for key in moved))
+                raise _plain("timecourse.global_metadata: %s" % " ".join(
+                    "`global_metadata.%s` was renamed `engine_options.%s`." % (key, key) for key in moved))
         return value
 
 
 # ---------------------------------------------------------------------------
-# tempgrad_fit
+# tempgrad
 # ---------------------------------------------------------------------------
-
-GROUP_BY_FIELDS = (
-    "construct", "construct_name", "buffer", "buffer_name", "probe", "probe_concentration",
-    "rt_protocol", "base", "valtype", "nt_id", "reaction_group",
-)
-GROUP_BY_RENAMED = {
-    "construct_id": "construct", "construct_label": "construct_name", "buffer_id": "buffer",
-    "buffer_label": "buffer_name", "probe_conc": "probe_concentration", "protocol": "rt_protocol",
-    "nt_base": "base", "nt": "nt_id", "rg": "reaction_group", "rg_label": "reaction_group",
-}
-
 
 class TempgradFilters(StrictModel):
-    """Which upstream fits become series. NMR sources use reaction_type, substrate,
-    buffer, plugin and model; probe_tc sources use the rest."""
+    """Which upstream results become series, when no groups or reactions are named."""
 
     RENAMED = {
+        "buffer_id": "buffer", "construct_id": "construct", "nt_id": "sites", "valtype": "valtypes",
         "temperature_ge": "temperature_min", "temperature_le": "temperature_max",
-        "probe_conc": "probe_concentration", "rg_label": "reaction_group",
-        "buffer_name": "buffer", "species": "substrate",
-        "temperature_threshold_c": "melt_threshold_c", "data_source": "tempgrad_fit.data_source",
+        "probe_conc": "probe_concentration", "buffer_name": "buffer", "species": "substrate",
+        "data_source": "tempgrad.data_source",
+    }
+    REMOVED = {
+        "plugin": "every nmr_kinetic_fit result of a reaction is a candidate; choose one in `uses`.",
+        "model": "every nmr_kinetic_fit result of a reaction is a candidate; choose one in `uses`.",
+        "reaction_group": "name the groups in tempgrad.reaction_groups.",
+        "rg_label": "name the groups in tempgrad.reaction_groups.",
+        "base": "name the sites in filters.sites.",
+        "melt_threshold_c": "use temperature_min.",
+        "temperature_threshold_c": "use temperature_min.",
     }
 
-    reaction_type: Optional[str] = opt(None, "NMR: deg or add.")
-    substrate: Optional[str] = opt(None, "NMR: fit species or reaction substrate, e.g. dms or ATP.")
-    plugin: Optional[str] = opt(None, "NMR: only fits from this plugin.")
-    model: Optional[str] = opt(None, "NMR: only fits with this model name.")
-    buffer: Optional[Names] = opt(None, "Buffer name(s) or disp_name(s).")
-    buffer_id: Optional[Union[int, List[int]]] = opt(None, "probe_tc: buffer id(s) (instead of buffer).")
-    construct: Optional[Names] = opt(None, "probe_tc: construct disp_name(s) or name(s).")
-    construct_id: Optional[Union[int, List[int]]] = opt(None, "probe_tc: construct id(s) (instead of construct).")
-    probe: Optional[str] = opt(None, "probe_tc: probe, e.g. dms.")
-    probe_concentration: Optional[float] = opt(None, "probe_tc: probe concentration.", units="M")
-    rt_protocol: Optional[str] = opt(None, "probe_tc: RT protocol.")
-    reaction_group: Optional[Names] = opt(None, "probe_tc: reaction group label(s).")
-    valtype: Optional[Names] = opt(None, "probe_tc: fmod value type(s) (default modrate).")
-    base: Optional[Names] = opt(None, "probe_tc: nucleotide base(s), e.g. A.")
-    nt_id: Optional[Union[int, List[int]]] = opt(None, "probe_tc: nucleotide id(s).")
-    fit_kind: str = opt("best", "probe_tc: which timecourse fit to use: best, or a round name.")
-    min_points: Optional[int] = opt(None, "probe_tc: minimum temperatures per series (3 arrhenius, 2 melt).")
-    temperature_min: Optional[float] = opt(None, "probe_tc: lowest temperature to use.", units="°C")
-    temperature_max: Optional[float] = opt(None, "probe_tc: highest temperature to use.", units="°C")
-    melt_threshold_c: Optional[float] = opt(
-        None, "two_state_melt: only temperatures above this (the melted regime).", units="°C")
+    reaction_type: Optional[str] = opt(None, "nmr: deg or add.")
+    substrate: Optional[str] = opt(None, "nmr: the reactions' substrate (none for degradation).")
+    buffer: Optional[str] = opt(None, "Buffer name, disp_name or buf_ ID.")
+    construct: Optional[Names] = opt(None, "timecourse: construct disp_name(s), name(s) or con_ ID(s).")
+    probe: Optional[str] = opt(None, "timecourse: probe name or prb_ ID.")
+    probe_concentration: Optional[float] = opt(None, "timecourse: probe concentration.", units="M")
+    rt_protocol: Optional[str] = opt(None, "timecourse: RT protocol.")
+    done_by: Optional[Names] = opt(None, "timecourse: groups whose samples were done by these people.")
+    valtypes: Optional[Names] = opt(None, "timecourse/endpoint: value type(s) (default modrate).")
+    sites: Optional[Union[int, List[int]]] = opt(None, "timecourse/endpoint: only these sites.")
+    fit_kind: str = opt("best", "timecourse: which round's kobs: best, or a round name.")
+    min_points: Optional[int] = opt(None, "Fewest temperatures a curve needs to be fitted (default 3).")
+    temperature_min: Optional[float] = opt(None, "Lowest temperature to use.", units="°C")
+    temperature_max: Optional[float] = opt(None, "Highest temperature to use.", units="°C")
 
 
-class SeriesEntry(StrictModel):
-    """A series given directly in the config (instead of read from the database)."""
+class TempgradFit(StrictModel):
+    """One engine fit of a series."""
 
-    RENAMED = {"label": "series_id", "temperatures": "temperature_c", "temp_c": "temperature_c",
-               "k_values": "rates"}
-    REMOVED = {"errors": "use rate_errors (arrhenius) or response_errors (two_state_melt)."}
-
-    series_id: Optional[str] = opt(None, "Series name (default series_<index>).")
-    temperature_c: List[float] = opt(meaning="Temperatures (in temperature_unit).", units="°C")
-    rates: Optional[List[float]] = opt(None, "Arrhenius: rate constants, one per temperature.", units="1/s")
-    responses: Optional[List[float]] = opt(None, "two_state_melt: responses, one per temperature.")
-    rate_errors: Optional[List[float]] = opt(None, "Arrhenius: rate errors (weights the fit).", units="1/s")
-    response_errors: Optional[List[float]] = opt(None, "two_state_melt: response errors.")
-    temperature_unit: Optional[TemperatureUnit] = opt(None, "Unit of temperature_c (default c).")
-    metadata: Optional[Dict[str, Any]] = opt(None, "Free-form metadata stored with the series.")
-    scope_kind: Optional[str] = opt(None, "Scope kind recorded with the fit.")
-    scope_id: Optional[int] = opt(None, "Scope id recorded with the fit.")
-    tg_id: Optional[int] = opt(None, "Temperature-gradient group id.")
-    nt_id: Optional[int] = opt(None, "Nucleotide id.")
-    rg_id: Optional[int] = opt(None, "Reaction group id.")
+    mode: Literal["arrhenius", "two_state_melt"] = opt(meaning="Model family.")
+    view: Optional[str] = opt(None, "endpoint: reactivity or rate.")
+    engine: Optional[str] = opt(None, "Engine (default arrhenius_python or two_state_melt).")
+    engine_options: Optional[Dict[str, Any]] = opt(None, "Engine options.")
+    model: Optional[Literal["free_kadd", "global_kadd"]] = opt(None, "two_state_melt model.")
 
 
-class TempgradFitOptions(WorkflowOptions):
-    """Fit Arrhenius or two-state melt models to rates across temperatures."""
+class TempgradOptions(WorkflowOptions):
+    """Fit Arrhenius or two-state melt models to rates across temperatures;
+    one result per series (one set of conditions)."""
 
-    WORKFLOW = "tempgrad_fit"
-    RENAMED = {"use_probe_tc": "data_source (nmr or probe_tc)"}
+    WORKFLOW = "tempgrad"
+    RENAMED = {**_FORCE_RENAMED, **_RG_RENAMED, "reactions": "nmr_reactions", "use_probe_tc": "data_source"}
+    REMOVED = {
+        "group_by": "every set of conditions is its own series; filters choose which.",
+        "series": "series given in the config are not results of other steps; fit them with the engine directly.",
+        "fit_name": "a series is identified by its key; use the result ID.",
+        "seed_from_fit": "not supported by the 0.3 tasks yet.",
+        "outliers": "not supported by tempgrad yet; leave the group or reaction out instead.",
+        "temperature_unit": "temperatures are in °C.",
+    }
 
-    mode: Literal["arrhenius", "two_state_melt"] = opt(
-        meaning="Model family.", example="arrhenius", template=True)
+    data_source: Literal["nmr", "timecourse", "probe_tc", "endpoint"] = opt(
+        meaning="Where the points come from: nmr fits, timecourse fits (probe_tc is the same), or endpoint "
+                "samples.", example="nmr", template=True)
+    mode: Optional[Literal["arrhenius", "two_state_melt"]] = opt(
+        None, "Model family of the one fit.", example="arrhenius", template=True)
     engine: Optional[str] = opt(
-        None, "Engine (default arrhenius_python for arrhenius, two_state_melt for two_state_melt).",
+        None, "Engine of the one fit (default arrhenius_python for arrhenius, two_state_melt for two_state_melt).",
         example="arrhenius_python", template=True)
-    data_source: Literal["nmr", "probe_tc", "manual"] = opt(
-        "manual", "Where series come from: NMR fits, probe timecourse fits, or `series` only.",
-        example="nmr", template=True)
-    filters: Optional[TempgradFilters] = opt(None, "Which upstream fits become series.")
-    engine_options: Optional[Dict[str, Any]] = opt(None, "Engine options (see the engine's options below).")
-    metadata: Optional[Dict[str, Any]] = opt(None, "Free-form metadata stored with the fit.")
-    group_by: Optional[Names] = opt(
-        None, "probe_tc: fields that split sites into series (default construct, buffer, probe, "
-        "probe_concentration, rt_protocol). Choices: %s." % ", ".join(GROUP_BY_FIELDS))
-    series: Optional[List[SeriesEntry]] = opt(None, "Series given directly in the config.")
-    model: Optional[Literal["free_kadd", "global_kadd"]] = opt(
-        None, "two_state_melt model: free_kadd (default) or global_kadd.")
-    fit_name: Optional[str] = opt(None, "Name stored with the fit (seed_from_fit refers to it).")
-    outliers: Optional[Union[str, int, List[Any]]] = opt(
-        None, "Points to exclude: rg ids, nt ids, or 'rg_id:nt_id' pairs.")
-    seed_from_fit: Optional[str] = opt(None, "fit_name of an earlier fit whose parameters seed this one.")
-    temperature_unit: Optional[TemperatureUnit] = opt(
-        None, "Unit of temperatures in `series` (default c).")
+    engine_options: Optional[Dict[str, Any]] = opt(None, "Engine options of the one fit (see the engine's options "
+                                                         "below).")
+    model: Optional[Literal["free_kadd", "global_kadd"]] = opt(None, "two_state_melt model of the one fit.")
+    view: Optional[str] = opt(None, "endpoint: which view the one fit uses (reactivity or rate).")
+    fits: Optional[List[TempgradFit]] = opt(None, "Several fits (instead of mode/engine/...).")
+    reaction_groups: Optional[Refs] = opt(None, "timecourse: one time-axis group per temperature; "
+                                                "endpoint: one temperature-axis group.")
+    nmr_reactions: Optional[Names] = opt(None, "nmr: reactions (nmr_ IDs or kinetic data folders).")
+    filters: Optional[TempgradFilters] = opt(None, "Choose the series when no groups or reactions are named.")
+    exclude: Optional[Names] = opt(None, "endpoint: samples to leave out.")
+    uses: Optional[Dict[str, str]] = opt(None, "Group, reaction or sample -> the result ID it uses.")
+    owner: Optional[str] = opt(None, "Use only this person's upstream results.")
+    metadata: Optional[Dict[str, Any]] = opt(None, "Free-form notes stored with the series.")
 
-    @field_validator("group_by")
-    @classmethod
-    def _group_by(cls, value: Any) -> Any:
-        values = [value] if isinstance(value, str) else list(value or [])
-        problems = []
-        for item in values:
-            name = str(item).strip().lower()
-            if name in GROUP_BY_FIELDS:
-                continue
-            if name in GROUP_BY_RENAMED:
-                problems.append("`%s` was renamed `%s`." % (name, GROUP_BY_RENAMED[name]))
-            else:
-                from .base import suggest
-                problems.append("unknown field %r.%s Choices: %s." % (
-                    name, suggest(name, GROUP_BY_FIELDS), ", ".join(GROUP_BY_FIELDS)))
-        if problems:
-            raise _plain("tempgrad_fit.group_by: %s" % " ".join(problems))
-        return value
+    @model_validator(mode="after")
+    def _one_way(self) -> "TempgradOptions":
+        single = [key for key in ("mode", "engine", "engine_options", "model", "view") if getattr(self, key)]
+        if self.fits and single:
+            raise _plain("tempgrad: give either fits or %s, not both." % ", ".join(single))
+        return self
+
+    def fit_specs(self) -> List[Dict[str, Any]]:
+        if self.fits:
+            return [{k: v for k, v in fit.model_dump().items() if v is not None} for fit in self.fits]
+        if self.mode is None:
+            return []
+        spec = {"mode": self.mode, "engine": self.engine, "engine_options": self.engine_options,
+                "model": self.model, "view": self.view}
+        return [{k: v for k, v in spec.items() if v is not None}]
+
+    @property
+    def source(self) -> str:
+        return "timecourse" if self.data_source == "probe_tc" else str(self.data_source)
+
+
+# ---------------------------------------------------------------------------
+# nmr_kinetic_fit
+# ---------------------------------------------------------------------------
+
+class NmrKineticFitOptions(WorkflowOptions):
+    """Fit NMR degradation or adduction traces; one result per reaction."""
+
+    WORKFLOW = "nmr_kinetic_fit"
+    RENAMED = {**_FORCE_RENAMED, "reaction_ids": "nmr_reactions", "reactions": "nmr_reactions",
+               "select": "nmr_reactions"}
+    REMOVED = {"fit_params": "no plugin read it; put plugin settings under plugin_options."}
+
+    fit_type: Literal["degradation", "adduction"] = opt(
+        meaning="degradation fits kdeg; adduction fits kadd.", example="degradation", template=True)
+    plugin: Optional[str] = opt(
+        None, "Fit plugin (default lmfit_deg for degradation, ode_lsq_ntp_add for adduction).",
+        example="lmfit_deg", template=True)
+    plugin_options: Optional[Dict[str, Any]] = opt(None, "Plugin options (see the plugin's options below).")
+    nmr_reactions: Optional[Names] = opt(None, "Reactions (nmr_ IDs or kinetic data folders); default all of the type.")
+    species: Optional[Names] = opt(None, "Species to fit, e.g. dms or [ATP_C8].", example="dms", template=True)
+    substrates: Optional[Names] = opt(None, "Substrates to fit (adduction only).")
+    trace_roles: Optional[Dict[str, str]] = opt(None, "Plugin trace role -> stored trace role, when they differ.")
+    model: Optional[str] = opt(None, "Model name recorded with each fit (default: the plugin name).")
+    missing_only: bool = opt(False, "Only reactions without an nmr_kinetic_fit result yet.")
+    owner: Optional[str] = opt(None, "With missing_only: count only this person's results as existing.")
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +479,8 @@ class WorkflowSpec(BaseModel):
     requires: Tuple[str, ...] = ()
     produces: Tuple[str, ...] = ()
     engine: Optional[EngineSlot] = None
+    #: The step its results record (None: create writes inputs, not results).
+    step: Optional[str] = None
 
     def load_task(self) -> type:
         module, _, attr = self.task.partition(":")
@@ -541,45 +511,38 @@ _TEMPGRAD_DEFAULT_ENGINE = {"arrhenius": "arrhenius_python", "two_state_melt": "
 
 WORKFLOW_SPECS: Dict[str, WorkflowSpec] = {spec.name: spec for spec in (
     WorkflowSpec(
-        name="create", summary="Ingest sequencing samples and reactions from a YAML config.",
-        task="nerd.pipeline.tasks.create:CreateTask", options=CreateOptions,
-        produces=("constructs", "buffers", "sequencing_runs", "samples", "reaction_groups"),
+        name="create",
+        summary="Import constructs, buffers, samples, reaction groups and NMR reactions into the inputs store.",
+        task="nerd.tasks.create:CreateTask", options=CreateOptions,
+        produces=("samples", "reaction_groups", "nmr_reactions"),
     ),
     WorkflowSpec(
-        name="mut_count", summary="Count mutations with an external tool and import the profiles.",
-        task="nerd.pipeline.tasks.mut_count:MutCountTask", options=MutCountOptions,
-        requires=("samples",), produces=("fmod_values",),
+        name="mut_count", summary="Count mutations with ShapeMapper; one result per sample.",
+        task="nerd.tasks.mut_count:MutCountTask", options=MutCountOptions, step="mut_count",
+        requires=("samples",), produces=("mut_count results",),
         engine=EngineSlot(key="plugin", options_key="params", family="mutcount"),
     ),
     WorkflowSpec(
-        name="nmr_create", summary="Ingest NMR reactions from a YAML config.",
-        task="nerd.pipeline.tasks.nmr_create:NmrCreateTask", options=NmrCreateOptions,
-        requires=("buffers",), produces=("nmr_reactions",),
+        name="timecourse", summary="Fit chemical probing timecourses; one result per reaction group.",
+        task="nerd.tasks.timecourse:TimecourseTask", options=TimecourseOptions, step="timecourse",
+        requires=("mut_count results",), produces=("timecourse results",),
+        engine=EngineSlot(key="engine", options_key="engine_options", family="timecourse",
+                          default=lambda block: "python_baseline"),
     ),
     WorkflowSpec(
-        name="nmr_kinetic_fit", summary="Fit NMR degradation or adduction kinetics.",
-        task="nerd.pipeline.tasks.nmr_kinetic_fit:NmrKineticFitTask", options=NmrKineticFitOptions,
-        requires=("nmr_reactions",), produces=("nmr_fits",),
+        name="nmr_kinetic_fit", summary="Fit NMR degradation or adduction kinetics; one result per reaction.",
+        task="nerd.tasks.nmr_kinetic_fit:NmrKineticFitTask", options=NmrKineticFitOptions, step="nmr_kinetic_fit",
+        requires=("nmr_reactions",), produces=("nmr_kinetic_fit results",),
         engine=EngineSlot(key="plugin", options_key="plugin_options", family="nmr_fit",
                           default=lambda block: _NMR_DEFAULT_PLUGIN.get(
                               str(block.get("fit_type") or "").strip().lower())),
     ),
     WorkflowSpec(
-        name="drop", summary="Flag sequencing samples so later workflows skip them.",
-        task="nerd.pipeline.tasks.drop:DropTask", options=DropOptions,
-        requires=("samples",), produces=("sample_drop_flags",),
-    ),
-    WorkflowSpec(
-        name="probe_timecourse", summary="Fit chemical probing timecourses for reaction groups.",
-        task="nerd.pipeline.tasks.timecourse:ProbeTimecourseTask", options=ProbeTimecourseOptions,
-        requires=("fmod_values",), produces=("probe_tc_fits",),
-        engine=EngineSlot(key="engine", options_key="engine_options", family="timecourse",
-                          default=lambda block: "python_baseline"),
-    ),
-    WorkflowSpec(
-        name="tempgrad_fit", summary="Fit Arrhenius or two-state melt models to temperature gradients.",
-        task="nerd.pipeline.tasks.tempgrad_fit:TempgradFitTask", options=TempgradFitOptions,
-        requires=("nmr_fits|probe_tc_fits",), produces=("tempgrad_fits",),
+        name="tempgrad",
+        summary="Fit Arrhenius or two-state melt models across temperatures; one result per series.",
+        task="nerd.tasks.tempgrad:TempgradTask", options=TempgradOptions, step="tempgrad",
+        requires=("nmr_kinetic_fit results|timecourse results|mut_count results",),
+        produces=("tempgrad results",),
         engine=EngineSlot(key="engine", options_key="engine_options", family="tempgrad",
                           default=lambda block: _TEMPGRAD_DEFAULT_ENGINE.get(
                               str(block.get("mode") or "").strip().lower())),
@@ -587,6 +550,85 @@ WORKFLOW_SPECS: Dict[str, WorkflowSpec] = {spec.name: spec for spec in (
 )}
 
 WORKFLOWS: Tuple[str, ...] = tuple(WORKFLOW_SPECS)
+#: Config sections that are not workflows but belong to one: a create config
+#: may hold NMR reactions in ``nmr_create:``.
+SECTION_MODELS: Dict[str, Type[StrictModel]] = {"nmr_create": NmrCreateOptions}
+#: Other names a workflow answers to (as a ``nerd run`` argument).
+ALIASES: Dict[str, str] = {"nmr_create": "create"}
+#: 0.2 workflow names: the error each gives, as a workflow argument or a config block.
+REMOVED_WORKFLOWS: Dict[str, str] = {
+    "probe_timecourse": "`probe_timecourse` was renamed `timecourse`.",
+    "tempgrad_fit": "`tempgrad_fit` was renamed `tempgrad`.",
+    "drop": "`drop` was removed: 0.3 has no drop flags; name the samples to leave out in `exclude:` "
+            "in the mut_count, timecourse or tempgrad block.",
+}
 #: Top-level config sections. ``qc`` at the root holds project-wide thresholds
 #: inherited from .nerd/project.toml; in YAML, thresholds go in the workflow block.
-ROOT_SECTIONS: Tuple[str, ...] = WORKFLOWS + ("run", "executors", "containers", "qc")
+ROOT_SECTIONS: Tuple[str, ...] = WORKFLOWS + tuple(SECTION_MODELS) + ("run", "executors", "containers", "qc")
+#: The step each workflow records (create records none).
+WORKFLOW_STEPS: Dict[str, Optional[str]] = {name: spec.step for name, spec in WORKFLOW_SPECS.items()}
+OPTION_MODELS: Dict[str, Type[WorkflowOptions]] = {name: spec.options for name, spec in WORKFLOW_SPECS.items()}
+
+
+def removed_workflow_error(name: str) -> ConfigError:
+    """The error for a 0.2 workflow name, with a hint."""
+    return ConfigError(REMOVED_WORKFLOWS[name],
+                       hint="Workflows: %s. See CHANGELOG.md (0.3.0)." % ", ".join(WORKFLOWS))
+
+
+def workflow_name(name: str) -> str:
+    """A workflow name from a workflow name or alias; an unknown or 0.2 name is an error."""
+    text = str(name or "").strip().lower()
+    if text in REMOVED_WORKFLOWS:
+        raise removed_workflow_error(text)
+    text = ALIASES.get(text, text)
+    if text not in WORKFLOW_SPECS:
+        known = list(WORKFLOWS) + sorted(ALIASES)
+        raise ConfigError("No workflow %r.%s" % (name, suggest(text, known)),
+                          hint="Workflows: %s." % ", ".join(WORKFLOWS))
+    return text
+
+
+def check_root_sections(cfg: Mapping[str, Any]) -> None:
+    """Raise for a 0.2 workflow block (``probe_timecourse:``, ``tempgrad_fit:``, ``drop:``)."""
+    for key in cfg:
+        if str(key) in REMOVED_WORKFLOWS:
+            raise removed_workflow_error(str(key))
+
+
+def block_of(cfg: Mapping[str, Any], workflow: str) -> Tuple[str, Dict[str, Any]]:
+    """(the key it was under, the workflow's block) of a config."""
+    if workflow not in cfg:
+        raise ConfigError("The config has no %s block." % workflow,
+                          hint="Add a `%s:` block with the workflow's keys." % workflow)
+    block = cfg.get(workflow) or {}
+    if not isinstance(block, Mapping):
+        raise ConfigError("%s must be a mapping." % workflow, hint="Indent the keys under `%s:`." % workflow)
+    return workflow, dict(block)
+
+
+def parse_options(workflow: str, cfg: Mapping[str, Any]) -> WorkflowOptions:
+    """Validate a config's run block and workflow block; return the workflow's options."""
+    workflow = workflow_name(workflow)
+    check_root_sections(cfg)
+    problems = model_errors(RunOptions, cfg.get("run") or {}, "run") if cfg.get("run") is not None else []
+    model = OPTION_MODELS[workflow]
+    if workflow == "create":
+        if "create" not in cfg and "nmr_create" not in cfg:
+            raise ConfigError("The config has no create or nmr_create block.",
+                              hint="Add a `create:` block (samples, constructs, ...) or an `nmr_create:` block "
+                                   "with reactions.")
+        if cfg.get("nmr_create") is not None:
+            problems += model_errors(NmrCreateOptions, cfg.get("nmr_create"), "nmr_create")
+        block = dict(cfg.get("create") or {}) if "create" in cfg else None
+        if block is not None:
+            problems += model_errors(model, block, "create")
+    else:
+        _, block = block_of(cfg, workflow)
+        problems += model_errors(model, block, workflow)
+    if problems:
+        raise ConfigError(problems[0] if len(problems) == 1 else "; ".join(problems),
+                          hint="Run 'nerd describe %s' to see every key." % workflow)
+    if workflow == "create" and block is None:
+        return model.model_construct(**{name: field.default for name, field in model.model_fields.items()})
+    return model.model_validate(block)

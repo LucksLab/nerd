@@ -332,7 +332,7 @@ def _result_payload(
 
 
 class TwoStateMeltOptions(TempgradOptions):
-    """Options for the two_state_melt engine. Choose the model with tempgrad_fit.model
+    """Options for the two_state_melt engine. Choose the model with tempgrad.model
     (free_kadd, the default, or global_kadd)."""
 
     weighted: bool = opt(False, "Weight each point by 1/error of its rate.")

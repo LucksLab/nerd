@@ -49,7 +49,7 @@ from nerd.steps.stores import Workspace
 from nerd.store import schema
 from nerd.tasks.base import Skipped, StepTask, TaskRun
 from nerd.tasks.derived import materializer_for
-from nerd.tasks.options import MutCountTaskOptions, as_list
+from nerd.specs.workflows import MutCountOptions as MutCountTaskOptions, as_list
 
 ACTIVE_STATUSES = tuple(schema.USABLE_STATUSES) + ("pending", "running")
 SEPARATOR = "#" * 80

@@ -2,13 +2,13 @@
 
 # `mut_count` reference
 
-Count mutations with an external tool and import the profiles.
+Count mutations with ShapeMapper; one result per sample.
 
-Count mutations per sample with a mut_count plugin (ShapeMapper).
+Count mutations per sample with a mut_count plugin (ShapeMapper); one result per sample (or derived sample).
 
-- Task: `nerd.pipeline.tasks.mut_count.MutCountTask`
+- Task: `nerd.tasks.mut_count.MutCountTask`
 - Requires: samples
-- Produces: fmod_values
+- Produces: mut_count results
 
 Run it with `nerd run mut_count CONFIG` (add `--dry-run` to see what it would select).
 Start a config with `nerd config init mut_count`.
@@ -17,15 +17,16 @@ Start a config with `nerd config init mut_count`.
 
 | Key | Type | Default | Units | Meaning |
 |---|---|---|---|---|
-| `plugin` | str | required |  | mut_count plugin. |
+| `plugin` | str | `shapemapper` |  | mut_count plugin. |
 | `tool` | mapping |  |  | Which ShapeMapper binary or container to run. |
 | `params` | mapping |  |  | Plugin options (see the plugin's options below). |
-| `samples` | list[str] |  |  | Sample names to count. |
-| `derived_samples` | list[str] |  |  | Derived sample child_names to materialize and count. |
-| `reaction_groups` | list[int \| str] \| int \| str |  |  | Reaction groups (labels or ids) whose samples to count; several groups fan out into one task each. |
-| `missing_only` | bool | `false` |  | Only samples without a mut_count run yet. |
-| `force_run` | bool | `false` |  | Run even when an identical config already completed (skip the cache). |
-| `overwrite` | bool | `false` |  | Replace results this config already wrote; implies force_run. |
+| `samples` | list[str] \| str |  |  | Samples (names or smp_ IDs) to count. |
+| `derived_samples` | list[str] \| str |  |  | Derived samples (child names or IDs) to materialize and count. |
+| `reaction_groups` | list[int \| str] \| int \| str |  |  | Reaction groups (labels or grp_ IDs) whose samples to count. |
+| `exclude` | list[str] \| str |  |  | Samples to leave out of the reaction groups named. |
+| `missing_only` | bool | `false` |  | Only samples without a mut_count result yet (all samples when none are named). |
+| `owner` | str |  |  | With missing_only: count only this person's results as existing. |
+| `force` | bool | `false` |  | Make new result versions even when identical results exist (skip the cache). |
 | `qc` | mapping |  |  | QC thresholds: check name -> {warn, fail} (see docs/cli/qc.md). |
 
 #### `tool`
@@ -63,6 +64,8 @@ These keys are errors; the message names the replacement.
 
 | Old key | Status | Use instead |
 |---|---|---|
+| `force_run` | renamed | force |
+| `overwrite` | renamed | force |
 | `rg_ids` | renamed | reaction_groups |
 | `reaction_group_ids` | renamed | reaction_groups |
 | `rg` | renamed | reaction_groups |
@@ -109,7 +112,7 @@ Thresholds go under `mut_count.qc` (see [QC checks](../cli/qc.md)).
 
 | Check | Passes when | Observes |
 |---|---|---|
-| `read_depth_median` | higher | Median per-nucleotide read depth of each sample (probe_fmod_values.read_depth). |
+| `read_depth_median` | higher | Median per-site read depth of each sample (mut_count_values.read_depth). |
 | `read_depth_min` | higher | Minimum per-nucleotide read depth of each sample. |
 | `zero_depth_fraction` | lower | Fraction of a sample's nucleotides with read depth 0. |
 | `below_depth_floor_fraction` | lower | Fraction of a sample's nucleotides with read depth below `floor` (set `floor`; without it nothing is observed). |

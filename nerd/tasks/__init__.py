@@ -15,9 +15,8 @@ runs, records its task in the inputs store.
 * :func:`reap_stale_claims`: release results whose task died;
 * the task classes: :data:`TASKS`.
 
-Names are loaded on first use, so importing a submodule (as
-``nerd.pipeline.tasks.derived`` imports :mod:`nerd.tasks.derived`) does not
-import the whole task layer.
+Names are loaded on first use, so importing one submodule (such as
+:mod:`nerd.tasks.derived`) does not import the whole task layer.
 """
 
 from importlib import import_module

@@ -1,8 +1,8 @@
 """Reading ShapeMapper output: profiles, logs and per-read histograms.
 
-These are pure functions over files and rows, shared by the mut_count task
-(``nerd.pipeline.tasks.mut_count``) and the 0.3 mut_count step
-(``nerd.steps.mut_count``), so both import the same profiles the same way.
+These are pure functions over files and rows, used by the mut_count step
+(``nerd.steps.mut_count``) and kept apart from it so they can be tested on
+plain files.
 """
 
 from __future__ import annotations

@@ -289,3 +289,12 @@ def all_field_names(model: Type[BaseModel], seen: Optional[set] = None) -> set:
             seen.add(doc.model)
             names |= all_field_names(doc.model, seen)
     return names
+
+
+def model_errors(model: Type[StrictModel], data: Any, prefix: str) -> List[str]:
+    """Readable problems with ``data`` against ``model`` (empty when valid)."""
+    try:
+        model.model_validate(data if data is not None else {})
+    except ValidationError as exc:
+        return format_errors(exc, prefix)
+    return []

@@ -11,7 +11,7 @@ from nerd.steps.common import Recorded, Unit
 from nerd.steps.stores import Workspace
 from nerd.store import schema
 from nerd.tasks.base import Skipped, StepTask, TaskRun
-from nerd.tasks.options import NmrKineticFitTaskOptions, as_list
+from nerd.specs.workflows import NmrKineticFitOptions as NmrKineticFitTaskOptions, as_list
 
 ACTIVE_STATUSES = tuple(schema.USABLE_STATUSES) + ("pending", "running")
 

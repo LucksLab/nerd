@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "2.0"
 
 # Statuses a finished run can report. ``completed_with_warnings`` and
 # ``failed_qc`` come from QC checks (see nerd.qc); the others predate QC.
@@ -91,8 +91,8 @@ class TaskSummary:
     status: str
     workflow: str
     schema_version: str = SCHEMA_VERSION
-    task_id: Optional[int] = None
-    source_task_id: Optional[int] = None
+    task_id: Optional[str] = None
+    source_task_id: Optional[str] = None
     label: Optional[str] = None
     plugin: Optional[str] = None
     engine: Optional[str] = None
@@ -108,7 +108,9 @@ class TaskSummary:
     checks: List[QCCheck] = field(default_factory=list)
     artifacts: List[ArtifactReference] = field(default_factory=list)
     log_path: Optional[str] = None
-    database_path: Optional[str] = None
+    #: The store the task recorded in: the inputs store (create) or the
+    #: person's results file.
+    store_path: Optional[str] = None
     next_actions: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -134,7 +136,7 @@ class TaskSummary:
             "checks": [check.to_dict() for check in self.checks],
             "artifacts": [artifact.to_dict() for artifact in self.artifacts],
             "log_path": self.log_path,
-            "database_path": self.database_path,
+            "store_path": self.store_path,
             "next_actions": list(self.next_actions),
         })
 
@@ -163,9 +165,13 @@ def render_human(summary: TaskSummary) -> str:
             "%s=%s" % item for item in sorted(summary.counts.items())
         ))
     if summary.metrics:
-        lines.append("metrics: " + ", ".join(
-            "%s=%s" % item for item in sorted(summary.metrics.items())
-        ))
+        # Nested metrics (an import report, per-result details) are for --json.
+        shown = ["%s=%s" % (key, value) for key, value in sorted(summary.metrics.items())
+                 if not isinstance(value, (dict, list, tuple))]
+        nested = sorted(key for key, value in summary.metrics.items() if isinstance(value, (dict, list, tuple)))
+        if nested:
+            shown.append("%s (see --json)" % ", ".join(nested))
+        lines.append("metrics: " + ", ".join(shown))
     for issue in summary.warnings:
         lines.append("warning [%s]: %s" % (issue.code, issue.message))
     for issue in summary.failures:
@@ -176,8 +182,8 @@ def render_human(summary: TaskSummary) -> str:
         lines.append("elapsed: %.3fs" % summary.duration_seconds)
     if summary.log_path:
         lines.append("log: %s" % summary.log_path)
-    if summary.database_path:
-        lines.append("database: %s" % summary.database_path)
+    if summary.store_path:
+        lines.append("store: %s" % summary.store_path)
     if summary.artifacts:
         lines.append("artifacts: " + ", ".join(item.path for item in summary.artifacts))
     if summary.next_actions:

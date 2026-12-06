@@ -2,13 +2,13 @@
 
 # `create` reference
 
-Ingest sequencing samples and reactions from a YAML config.
+Import constructs, buffers, samples, reaction groups and NMR reactions into the inputs store.
 
-Sheets (CSV paths) or inline records to import. Relative paths resolve against this config file; paths inside a sheet resolve against the sheet.
+Inputs to import into the project's inputs store: CSV sheets or inline records. Relative paths resolve against this config file; paths inside a sheet resolve against the sheet. Each row's keys are checked by the import (unknown keys are errors). Constructs, buffers, additives and probes resolve against the joined lab's registry, then nerd's built-in probes (dms, etoh).
 
-- Task: `nerd.pipeline.tasks.create.CreateTask`
+- Task: `nerd.tasks.create.CreateTask`
 - Requires: nothing
-- Produces: constructs, buffers, sequencing_runs, samples, reaction_groups
+- Produces: samples, reaction_groups, nmr_reactions
 
 Run it with `nerd run create CONFIG` (add `--dry-run` to see what it would select).
 Start a config with `nerd config init create`.
@@ -18,15 +18,18 @@ Start a config with `nerd config init create`.
 | Key | Type | Default | Units | Meaning |
 |---|---|---|---|---|
 | `samples` | str \| mapping \| list[mapping] |  |  | Sequencing samples and their probing reactions: a CSV sheet or inline records. |
-| `constructs` | str \| mapping \| list[mapping] |  |  | Constructs (family, name, version, sequence, disp_name, nt_info). |
-| `buffers` | str \| mapping \| list[mapping] |  |  | Buffers (name, disp_name, pH, composition). |
+| `constructs` | str \| mapping \| list[mapping] |  |  | Constructs (name, disp_name, sequence, family, version, nt_info). |
+| `buffers` | str \| mapping \| list[mapping] |  |  | Buffers (name, disp_name, pH, composition, components). |
+| `additives` | str \| mapping \| list[mapping] |  |  | Additives (name, kind, default_unit). |
+| `probes` | str \| mapping \| list[mapping] |  |  | Probes (name, disp_name, solvent). |
 | `sequencing_runs` | str \| mapping \| list[mapping] |  |  | Sequencing runs (run_name, date, sequencer, run_manager). |
-| `derived_samples` | str \| mapping \| list[mapping] |  |  | Derived samples (subsampled or filtered children of a parent sample). |
-| `force_run` | bool | `false` |  | Run even when an identical config already completed (skip the cache). |
-| `overwrite` | bool | `false` |  | Replace results this config already wrote; implies force_run. |
+| `reaction_groups` | str \| mapping \| list[mapping] |  |  | Reaction groups (label, varies) whose samples name them in reaction_group. |
+| `derived_samples` | str \| mapping \| list[mapping] |  |  | Derived samples (subsampled or filtered children of a sample). |
+| `check_files` | bool | `true` |  | Check that local FASTQs exist. |
+| `force` | bool | `false` |  | Make new result versions even when identical results exist (skip the cache). |
 | `qc` | mapping |  |  | QC thresholds: check name -> {warn, fail} (see docs/cli/qc.md). |
 
-At least one of `samples`, `constructs`, `buffers`, `sequencing_runs`, `derived_samples` must be set.
+At least one of `samples`, `constructs`, `buffers`, `additives`, `probes`, `sequencing_runs`, `reaction_groups`, `derived_samples` must be set.
 
 ## Old spellings
 
@@ -34,10 +37,24 @@ These keys are errors; the message names the replacement.
 
 | Old key | Status | Use instead |
 |---|---|---|
+| `force_run` | renamed | force |
+| `overwrite` | renamed | force |
 | `sample` | renamed | samples |
 | `construct` | renamed | constructs |
 | `buffer` | renamed | buffers |
 | `sequencing_run` | renamed | sequencing_runs |
+| `additive` | renamed | additives |
+| `probe` | renamed | probes |
+
+## The `nmr_create` block
+
+`nerd run create` (or its alias `nerd run nmr_create`) also imports a config's `nmr_create:` block.
+
+NMR kinetic reactions to import, in a create config's ``nmr_create:`` block. Each reaction is a mapping with reaction_type (deg or add), temperature, replicate, num_scans, time_per_read (min), total_kinetic_reads, total_kinetic_time (s), probe, probe_conc (M), probe_solvent, substrate, substrate_conc (M), buffer, nmr_machine and kinetic_data_dir, plus optional mnova_analysis_dir, raw_fid_dir, additives and trace_files (role -> path, or -> {path, species}). Its keys are checked by the import.
+
+| Key | Type | Default | Units | Meaning |
+|---|---|---|---|---|
+| `reactions` | str \| list[mapping] | required |  | The reactions to import: a list of mappings, or a CSV sheet. |
 
 ## QC checks
 

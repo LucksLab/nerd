@@ -1,4 +1,4 @@
-"""The probe_timecourse task: one timecourse result per time-axis reaction group.
+"""The timecourse task: one timecourse result per time-axis reaction group.
 
 Besides what :func:`nerd.steps.timecourse.select_timecourse` does, the task
 ports three 0.2 selection features:
@@ -37,7 +37,7 @@ from nerd.steps.stores import Workspace
 from nerd.store import results as R
 from nerd.store import schema
 from nerd.tasks.base import Skipped, StepTask, TaskRun
-from nerd.tasks.options import TimecourseTaskOptions, as_list
+from nerd.specs.workflows import TimecourseOptions as TimecourseTaskOptions, as_list
 from nerd.qc import observe
 
 SEED_ROLE = "kdeg_seed"
@@ -120,7 +120,7 @@ def resolve_seed(ws: Workspace, value: str, owner: Optional[str] = None) -> Arrh
         if not candidates:
             raise SelectionError("No completed tempgrad result has an Arrhenius fit named %r%s." % (
                 label, " by %s" % schema.person_id(owner) if owner else ""),
-                hint="Fit it with tempgrad_fit first, or name a result: res_...:<target label>.")
+                hint="Fit it with tempgrad first, or name a result: res_...:<target label>.")
     _, result_id, conn, fit_index, target = max(candidates, key=lambda item: (item[0], item[1]))
     slope = _fit_param(conn, result_id, fit_index, "slope")
     intercept = _fit_param(conn, result_id, fit_index, "intercept")
@@ -143,7 +143,7 @@ def _matches(value: Any, allowed: Sequence[str]) -> bool:
 
 
 class TimecourseTask(StepTask):
-    workflow = "probe_timecourse"
+    workflow = "timecourse"
     step = "timecourse"
     options: TimecourseTaskOptions
 
@@ -240,7 +240,7 @@ class TimecourseTask(StepTask):
                 mark_existing(ws, unit)
             units.append(unit)
         if not units:
-            raise SelectionError("probe_timecourse selected no reaction groups to fit.",
+            raise SelectionError("timecourse selected no reaction groups to fit.",
                                  hint="; ".join(item.reason for item in self.skipped[:3]) or
                                  "Name time-axis reaction groups.")
         return units

@@ -1,10 +1,13 @@
 """Every config key a task reads is declared in its workflow (or engine) spec.
 
-The test parses each task module and collects the string keys read from
-the config-derived mappings (``block.get("x")``, ``inputs["x"]``,
-``"x" in filters``...). Each must be a key declared somewhere in the
-workflow's spec tree, an engine option, or one of the task's own internal
-keys listed below (values ``prepare()`` computes and stores in ``inputs``).
+A 0.3 task reads its block through the validated option model
+(``self.options.x``), so most reads are attribute reads, and pydantic
+refuses an undeclared one at run time. The few dict reads left (engine
+options, tool params, plan details) are found by parsing each task and step
+module for string keys read from the config-derived mappings
+(``block.get("x")``, ``inputs["x"]``, ``"x" in filters``...). Each must be a
+key declared somewhere in the workflow's spec tree, an engine option, or one
+of the internal keys listed below (values the task computes and reads back).
 """
 
 import ast
@@ -16,47 +19,31 @@ from nerd.specs import WORKFLOW_SPECS, engines
 from nerd.specs.base import all_field_names
 from nerd.specs.workflows import RunOptions
 
-TASKS = Path(__file__).resolve().parents[1] / "nerd" / "pipeline" / "tasks"
+NERD = Path(__file__).resolve().parents[1] / "nerd"
 
 #: Names of local variables that hold the workflow block or something derived from it.
 RECEIVERS = {
     "block", "mc", "inputs", "probe", "filters", "options", "entry", "param_opts", "tool_cfg",
     "engine_options_template", "reaction", "create_cfg", "cfg_block", "data", "original",
-    "residual", "options_for_rg",
+    "residual", "options_for_rg", "params", "engine_options", "tool",
 }
 
-#: Keys a task computes in prepare() (or reads from a database row) and then reads back.
+#: Keys a task computes (or reads from a store row) and then reads back.
 INTERNAL = {
-    # create.prepare() maps the plural sections to singular internal keys.
-    "create": {"buffer", "construct", "sequencing_run", "rg_id"},
-    "mut_count": {"_container_execution", "_resolved_sample_ids_by_name",
-                  "_scope_resolution_cache", "_shared_filesystem", "id"},
-    "nmr_create": set(),
-    # prepare() normalizes nmr_reactions to reaction_ids and species to species_list.
-    "nmr_kinetic_fit": {"fit_params", "reaction_ids", "species_list"},
-    # sample_name is a key inside a samples_file, not in the config.
-    "drop": {"missing_policy", "sample_name", "sample_names"},
-    "probe_timecourse": {"_groups_resolved", "fmod", "metadata", "rg_ids", "valtypes"},
-    # Per-series aggregation dicts built from database rows.
-    "tempgrad_fit": {
-        "buffer_disp", "buffer_name", "construct_disp", "construct_disps_set",
-        "construct_ids_set", "construct_name", "construct_names_set", "construct_version",
-        "done_by", "group_key", "group_label", "group_labels", "group_values", "kobs_values",
-        "log_errs", "log_kappa", "log_kappa_values", "log_kdeg_values", "log_kobs", "nt_base",
-        "nt_bases", "nt_ids", "nt_site", "nt_sites", "point_metadata", "point_nt_ids",
-        "point_rg_ids", "probe_conc", "replicates", "rg_ids", "temps", "valtypes",
-    },
+    "create": set(),
+    "mut_count": set(),
+    "timecourse": {"metadata", "points"},
+    "nmr_kinetic_fit": set(),
+    "tempgrad": {"model", "view"},
 }
 
-#: Modules whose reads belong to a workflow.
+#: Modules whose reads belong to a workflow: its task and its step.
 MODULES = {
-    "create": ["create.py"],
-    "mut_count": ["mut_count.py"],
-    "nmr_create": ["nmr_create.py"],
-    "nmr_kinetic_fit": ["nmr_kinetic_fit.py", "nmr_deg_kinetics.py", "nmr_add_kinetics.py"],
-    "drop": ["drop.py"],
-    "probe_timecourse": ["timecourse.py"],
-    "tempgrad_fit": ["tempgrad_fit.py"],
+    "create": ["tasks/create.py"],
+    "mut_count": ["tasks/mut_count.py", "steps/mut_count.py"],
+    "timecourse": ["tasks/timecourse.py", "steps/timecourse.py"],
+    "nmr_kinetic_fit": ["tasks/nmr_kinetic_fit.py", "steps/nmr_kinetic_fit.py"],
+    "tempgrad": ["tasks/tempgrad.py", "steps/tempgrad.py"],
 }
 
 
@@ -83,24 +70,47 @@ def _keys_read(path: Path):
     return found
 
 
+def _option_attributes(path: Path):
+    """``self.options.x`` and ``options.x`` reads (methods of the model excluded)."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if not isinstance(node, ast.Attribute):
+            continue
+        owner = node.value
+        if (isinstance(owner, ast.Attribute) and owner.attr == "options") or \
+                (isinstance(owner, ast.Name) and owner.id == "options"):
+            found.add(node.attr)
+    return found - {"get", "pop", "items", "keys", "values", "model_dump", "model_fields"}
+
+
+def _methods(workflow: str):
+    """The option model's methods (``fit_specs()``...): attributes, but not keys."""
+    model = WORKFLOW_SPECS[workflow].options
+    return {name for name in dir(model) if not name.startswith("_") and callable(getattr(model, name, None))}
+
+
 def _declared(workflow: str):
     spec = WORKFLOW_SPECS[workflow]
-    names = all_field_names(spec.options) | all_field_names(RunOptions)
+    names = all_field_names(spec.options) | all_field_names(RunOptions) | _methods(workflow)
     if spec.engine is not None:
         for cls in engines(spec.engine.family).values():
             names |= all_field_names(cls.OPTIONS)
     return names
 
 
+def test_every_workflow_has_its_modules_listed():
+    assert set(MODULES) == set(WORKFLOW_SPECS)
+
+
 @pytest.mark.parametrize("workflow", list(WORKFLOW_SPECS))
 def test_every_key_a_task_reads_is_declared(workflow):
     read = set()
     for module in MODULES[workflow]:
-        read |= _keys_read(TASKS / module)
+        read |= _keys_read(NERD / module) | _option_attributes(NERD / module)
     undeclared = sorted(read - _declared(workflow) - INTERNAL[workflow])
     assert undeclared == [], (
         "%s reads keys its spec does not declare: %s. Declare them in nerd/specs "
-        "(or, for values prepare() computes, add them to INTERNAL here)." % (workflow, undeclared))
+        "(or, for values the task computes, add them to INTERNAL here)." % (workflow, undeclared))
 
 
 @pytest.mark.parametrize("workflow", list(WORKFLOW_SPECS))
@@ -108,12 +118,6 @@ def test_old_spellings_are_not_read_any_more(workflow):
     options = WORKFLOW_SPECS[workflow].options
     old = set(options.RENAMED) | set(options.REMOVED)
     for module in MODULES[workflow]:
-        tree = ast.parse((TASKS / module).read_text())
-        literals = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                    and node.func.attr == "get" and isinstance(node.func.value, ast.Name) \
-                    and node.func.value.id in {"block", "mc"} and node.args \
-                    and isinstance(node.args[0], ast.Constant):
-                literals.add(node.args[0].value)
+        # The block is read through the model, so its attributes are the top-level keys read.
+        literals = _option_attributes(NERD / module) - _methods(workflow)
         assert not (literals & old), (module, sorted(literals & old))

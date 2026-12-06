@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from difflib import get_close_matches
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import yaml
 
@@ -129,14 +128,22 @@ def _strip_qc(hash_data: Any) -> None:
             block.pop("qc", None)
 
 
-def selected_workflow(cfg: Mapping[str, Any], requested: Optional[str] = None) -> str:
+def _present(cfg: Mapping[str, Any]) -> list:
+    """Workflows a config has a block for (an ``nmr_create:`` block is create's)."""
     present = [name for name in WORKFLOWS if name in cfg]
+    if "create" not in present and "nmr_create" in cfg:
+        present.insert(0, "create")
+    return present
+
+
+def selected_workflow(cfg: Mapping[str, Any], requested: Optional[str] = None) -> str:
+    present = _present(cfg)
     if requested:
-        if requested not in WORKFLOWS:
-            raise ConfigValidationError(
-                "Unknown workflow %r.%s" % (requested, _suggest(requested, WORKFLOWS))
-            )
-        if requested not in cfg:
+        try:
+            requested = _specs.workflow_name(requested)
+        except ConfigError as exc:
+            raise ConfigValidationError(str(exc), hint=exc.hint) from None
+        if requested not in present:
             raise ConfigValidationError("Configuration must contain a %r section." % requested)
         return requested
     if len(present) != 1:
@@ -148,6 +155,10 @@ def selected_workflow(cfg: Mapping[str, Any], requested: Optional[str] = None) -
 
 
 def _check_known_sections(cfg: Mapping[str, Any]) -> None:
+    try:
+        _specs.check_root_sections(cfg)
+    except ConfigError as exc:
+        raise ConfigValidationError(str(exc), hint=exc.hint) from None
     for key in cfg:
         if key not in ROOT_SECTIONS:
             raise ConfigValidationError(
@@ -183,9 +194,14 @@ def validate_block(workflow: str, block: Any) -> None:
 
 def validate_config(
     cfg: Mapping[str, Any], *, workflow: Optional[str] = None,
-    check_inputs: bool = True,
+    check_inputs: bool = True, warnings: Optional[List[str]] = None,
 ) -> str:
-    """Validate non-mutating structure, workflow, executor, and direct inputs."""
+    """Validate non-mutating structure, workflow, executor, and direct inputs.
+
+    With ``check_inputs`` a create config's inputs are also checked by a dry
+    run of the inputs import (rows, references, files); its warnings are
+    appended to ``warnings`` when a list is given.
+    """
     if not isinstance(cfg, Mapping):
         raise ConfigValidationError("Configuration root must be a mapping.")
     _check_known_sections(cfg)
@@ -196,10 +212,15 @@ def validate_config(
             "run.label is required and is a per-run label (for example, baseline-import); "
             "it does not need to repeat the project identifier."
         )
-    block = cfg.get(chosen)
-    if not isinstance(block, dict):
-        raise ConfigValidationError("%s must be a mapping." % chosen)
-    validate_block(chosen, block)
+    if chosen == "create" and "create" not in cfg:
+        block: Any = {}
+    else:
+        block = cfg.get(chosen)
+        if not isinstance(block, dict):
+            raise ConfigValidationError("%s must be a mapping." % chosen)
+        validate_block(chosen, block)
+    if chosen == "create" and cfg.get("nmr_create") is not None:
+        validate_block("nmr_create", cfg.get("nmr_create"))
     try:
         from nerd.qc import thresholds_for
         thresholds_for(cfg, chosen)
@@ -219,6 +240,10 @@ def validate_config(
         raise ConfigValidationError(str(exc)) from exc
     if check_inputs:
         _validate_input_paths(cfg, chosen)
+        if chosen == "create":
+            found = check_create_inputs(cfg, getattr(cfg, "project", None))
+            if warnings is not None:
+                warnings.extend(found)
     return chosen
 
 
@@ -233,10 +258,86 @@ def _validate_input_paths(cfg: Mapping[str, Any], workflow: str) -> None:
             raise ConfigValidationError(
                 "Input %s: %s" % (location, missing_path_message(path, "path"))
             )
-    # --- T6: load every sheet the config names and check its rows and
-    # references, not only that the file exists (raises ConfigValidationError).
-    from nerd.samples import check_config_sheets
-    check_config_sheets(cfg, workflow)
+
+
+#: Import issues a sibling config may resolve (create_meta.yaml before
+#: create_probing_samples.yaml): warnings in `config validate`, errors at import.
+DEFERRED_CODES = ("not_in_registry", "unknown_sequencing_run", "unknown_sample")
+_MAX_LISTED = 5
+
+
+def _create_inputs_of(cfg: Mapping[str, Any]) -> Dict[str, Any]:
+    """The sections a create config (or a sheet run as one) imports, as create_inputs takes them."""
+    from nerd.inputs import InputsConfigError, load_sheet_inputs, read_create_config
+    from nerd.samples.runconfig import is_sheet_path
+    from nerd.tasks.create import TASK_KEYS
+
+    source = Path(cfg.source_path)
+    try:
+        inputs = load_sheet_inputs(source) if is_sheet_path(source) else read_create_config(source)
+    except InputsConfigError as exc:
+        raise ConfigValidationError(str(exc), hint=exc.hint) from None
+    for key in TASK_KEYS:
+        inputs.pop(key, None)
+    return inputs
+
+
+def _store_owner(store: Path) -> Optional[str]:
+    from nerd.store.connect import open_store, read_meta
+    from nerd.store.errors import StoreError
+
+    if not store.is_file():
+        return None
+    try:
+        conn = open_store(store, "inputs", read_only=True)
+    except StoreError:
+        return None
+    try:
+        return read_meta(conn).get("owner")
+    finally:
+        conn.close()
+
+
+def check_create_inputs(cfg: Mapping[str, Any], project: Optional[ProjectConfig] = None) -> List[str]:
+    """Dry-run the inputs import a create config describes; nothing is written.
+
+    Every row, reference and file is checked against the project's inputs
+    store, the lab registry and nerd's built-in probes, exactly as
+    `nerd run create` checks them. Errors raise ConfigValidationError,
+    except references another config may define first
+    (:data:`DEFERRED_CODES`), which are returned with the warnings as lines.
+    Derived samples are checked at import, since they may name samples the
+    same import adds.
+    """
+    from nerd.inputs import create_inputs
+    from nerd.settings.user import load_user_config
+
+    if getattr(cfg, "source_path", None) is None:
+        return []
+    inputs = _create_inputs_of(cfg)
+    inputs.pop("derived_samples", None)
+    source = Path(cfg.source_path)
+    root = Path(project.root) if project is not None else source.parent
+    store = Path(project.inputs_store) if project is not None else root / ".nerd" / "inputs.sqlite"
+    # Validation needs no ownership: check as whoever owns the store (or
+    # will), so a labmate can validate the owner's config too.
+    owner = _store_owner(store) or (project.owner if project is not None else None) \
+        or load_user_config().netid or "nerd"
+    project_uuid = (project.project_uuid if project is not None else None) or "prj_" + "0" * 32
+    try:
+        report = create_inputs(store, inputs, owner=owner, project_uuid=project_uuid, project_root=root,
+                               origin=source, dry_run=True,
+                               executors=(project.executors if project is not None else None) or None)
+    except (ConfigError, ValueError, TypeError, OSError) as exc:
+        raise ConfigValidationError("create inputs: %s" % exc, hint=getattr(exc, "hint", None)) from None
+    errors = [issue for issue in report.errors if issue.code not in DEFERRED_CODES]
+    if errors:
+        listed = "; ".join(issue.line() for issue in errors[:_MAX_LISTED])
+        more = len(errors) - min(len(errors), _MAX_LISTED)
+        raise ConfigValidationError(
+            "create inputs have %d error(s): %s%s" % (len(errors), listed, " (and %d more)" % more if more else ""),
+            hint="Run `nerd run create %s --dry-run` to see every issue and its fix." % source.name)
+    return [issue.line() for issue in report.issues if issue not in errors]
 
 
 # Keys that name something nerd creates or a label, not an input to check.
@@ -267,7 +368,8 @@ def resolved_view(
             "id": project.name if project else None,
             "root": str(project.root) if project else None,
         },
-        "database": str(project.database) if project else None,
+        "inputs_store": str(project.inputs_store) if project else None,
+        "results_file": _results_file(project),
         "output_directory": str(output_dir_for(cfg)),
         "config_base": str(cfg.base_dir),
         "config_file": str(cfg.source_path),
@@ -283,34 +385,49 @@ def resolved_view(
     return redact(values)
 
 
+def _results_file(project: Optional[ProjectConfig]) -> Optional[str]:
+    """Your results file in ``project`` (it is created on your first result)."""
+    if project is None:
+        return None
+    from nerd.read.files import results_dir
+    from nerd.settings.services import current_person
+
+    return str(results_dir(project.root) / ("%s.sqlite" % current_person()))
+
+
+#: Sheet columns that hold a path, per create section.
+_SHEET_PATH_COLUMNS = {"samples": ("fq_dir",), "constructs": ("nt_info", "nt_info_csv", "nt_info_path")}
+
+
 def _collect_paths(cfg: Mapping[str, Any], workflow: str) -> Dict[str, str]:
     """Every resolved path: YAML keys, NMR trace paths, and sheet path columns.
 
     Uses the same resolver as the workflows (``nerd.utils.config``), so what
-    this prints is what a run would use.
+    this prints is what a run would use: a path in a sheet resolves against
+    the sheet.
     """
+    from nerd.inputs.sheets import _table_rows
+    from nerd.utils.config import ConfigPathError, resolve_relative
+
     found: Dict[str, str] = {
         location: str(path) for location, path in resolved_paths(dict(cfg)).items()
     }
     if workflow == "create":
-        from nerd.pipeline.tasks.create import CreateTask
-
         block = cfg.get("create") or {}
-        sections = {
-            "constructs": "construct", "buffers": "buffer",
-            "sequencing_runs": "sequencing_run", "samples": "samples",
-            "derived_samples": "derived_samples",
-        }
-        for key, section in sections.items():
+        for key, columns in _SHEET_PATH_COLUMNS.items():
             sheet = block.get(key)
             if not isinstance(sheet, str) or not Path(sheet).is_file():
                 continue
-            rows = CreateTask()._load_sheet_rows(section, sheet, getattr(cfg, "source_path", None))
-            for index, row in enumerate(rows, start=2):
-                for column in ("fq_dir", "nt_info"):
+            for row in _table_rows(Path(sheet)):
+                for column in columns:
                     value = row.get(column)
-                    if hasattr(value, "written"):
-                        found["create.%s[%s row %d].%s" % (key, Path(sheet).name, index, column)] = str(value)
+                    if not value or str(value).startswith("remote_hpc:"):
+                        continue
+                    try:
+                        resolved = resolve_relative(str(value), Path(sheet))
+                    except ConfigPathError:
+                        continue
+                    found["create.%s[%s row %s].%s" % (key, Path(sheet).name, row["row"], column)] = str(resolved)
     return found
 
 

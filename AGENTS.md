@@ -2,21 +2,19 @@
 
 <!-- Generated from nerd/specs by scripts/gen_docs.py; do not edit by hand. -->
 
-How to drive nerd in the nerd repository. nerd turns YAML configs into analysis runs recorded in a SQLite database (`.nerd/nerd.sqlite`).
+How to drive nerd in the nerd repository. nerd turns YAML configs into tasks. The project owner's imports go in `.nerd/inputs.sqlite`; each person's results go in `.nerd/results/<netid>.sqlite`.
 
 ## Workflows, in step order
 
 | Step | Workflow | Requires | Produces | Summary |
 |---|---|---|---|---|
-| 1 | `create` | - | constructs, buffers, sequencing_runs, samples, reaction_groups | Ingest sequencing samples and reactions from a YAML config. |
-| 2 | `mut_count` | samples | fmod_values | Count mutations with an external tool and import the profiles. |
-| 3 | `nmr_create` | buffers | nmr_reactions | Ingest NMR reactions from a YAML config. |
-| 4 | `nmr_kinetic_fit` | nmr_reactions | nmr_fits | Fit NMR degradation or adduction kinetics. |
-| 5 | `drop` | samples | sample_drop_flags | Flag sequencing samples so later workflows skip them. |
-| 6 | `probe_timecourse` | fmod_values | probe_tc_fits | Fit chemical probing timecourses for reaction groups. |
-| 7 | `tempgrad_fit` | nmr_fits or probe_tc_fits | tempgrad_fits | Fit Arrhenius or two-state melt models to temperature gradients. |
+| 1 | `create` | - | samples, reaction_groups, nmr_reactions | Import constructs, buffers, samples, reaction groups and NMR reactions into the inputs store. |
+| 2 | `mut_count` | samples | mut_count results | Count mutations with ShapeMapper; one result per sample. |
+| 3 | `timecourse` | mut_count results | timecourse results | Fit chemical probing timecourses; one result per reaction group. |
+| 4 | `nmr_kinetic_fit` | nmr_reactions | nmr_kinetic_fit results | Fit NMR degradation or adduction kinetics; one result per reaction. |
+| 5 | `tempgrad` | nmr_kinetic_fit results or timecourse results or mut_count results | tempgrad results | Fit Arrhenius or two-state melt models across temperatures; one result per series. |
 
-`drop` can run at any point after `create`; later workflows skip dropped samples.
+`nmr_create` is an alias of `create` (a create config may hold an `nmr_create:` block). The 0.2 names `probe_timecourse`, `tempgrad_fit` and `drop` are errors naming what replaces them; to leave samples out, name them in `exclude:` in the workflow block.
 
 ## Writing configs
 
@@ -28,22 +26,23 @@ How to drive nerd in the nerd repository. nerd turns YAML configs into analysis 
 
 ## Running
 
-- `nerd run WORKFLOW CONFIG --dry-run` validates and shows what would be selected (samples, reaction groups, sites and points, reactions, series, ShapeMapper commands). It writes no database row and no directory. Do this first.
+- `nerd run WORKFLOW CONFIG --dry-run` validates and shows what would be selected (samples, reaction groups, sites and points, reactions, series, ShapeMapper commands). It writes no store row and no directory. Do this first.
 - `nerd run WORKFLOW CONFIG` runs synchronously; `--detach` submits a durable task (`nerd task list|show|wait|logs`). `--json` writes one JSON result to stdout.
-- An identical config with unchanged inputs is a cache hit; set `force_run: true` in the workflow block to rerun.
+- An identical config with unchanged inputs is a cache hit; set `force: true` in the workflow block to make new result versions.
+- Only the project owner runs `create`; anyone with the project folder runs the other workflows and records results in their own results file.
 
 ## Sample sheets and environment checks
 
 - `nerd samples infer FASTQ_DIR -o SHEET.csv` builds a sample sheet from FASTQ names; `nerd samples check SHEET` checks rows and references; `nerd samples tokens` lists the filename pattern tokens.
 - `nerd run create SHEET.csv` imports a sheet without writing a YAML config.
-- `nerd doctor [CONFIG...]` checks the project, database, executors, ShapeMapper, R and FASTQs (`--offline` skips SSH checks).
+- `nerd doctor [CONFIG...]` checks the project, its store files, executors, ShapeMapper, R and FASTQs (`--offline` skips SSH checks).
 
 ## Reading results
 
-- `nerd status` shows the QC matrix: reaction groups by step, and NMR fits.
-- `nerd db schema [--json]` lists tables and views with column meaning and units; `nerd db summary` counts rows.
-- `nerd query "SELECT ..."` runs read-only SQL. Start from the `v_*` views (`v_probe_site_rates`, `v_probe_modrates`, `v_nmr_rates`, `v_tempgrad_fits`).
-- `nerd export mut_count|probe_timecourse` writes CSV.
+- `nerd status` shows the QC matrix: reaction groups by step, and NMR reactions.
+- `nerd db schema [--json]` lists tables and views with column meaning and units; `nerd db summary` counts rows; `nerd db check` checks that every reference resolves.
+- `nerd query "SELECT ..."` runs read-only SQL across the store files. Start from the `v_*` views (`v_samples`, `v_mut_count`, `v_timecourse_rates`, `v_nmr_rates`, `v_tempgrad_fits`, `v_results`).
+- `nerd export mut_count|timecourse|tempgrad|nmr_kinetic_fit` writes CSV.
 - Each run directory has `qc.json` and `report.html`.
 
 ## Exit codes
@@ -59,7 +58,7 @@ Errors print one line and a hint; add `--verbose` for the traceback.
 
 ## Developing nerd
 
-- Workflows and engines are declared once, in `nerd/specs/workflows.py` and each engine class's `OPTIONS`. `RunStep`, `TASK_REGISTRY`, validation, templates, `describe` and `docs/reference/` derive from them.
+- Workflows and engines are declared once, in `nerd/specs/workflows.py` and each engine class's `OPTIONS`. The `nerd run` workflow argument, the task classes (`nerd.tasks.service.TASKS`), validation, templates, `describe` and `docs/reference/` derive from them.
 - After changing a spec, run `python scripts/gen_docs.py`; `tests/test_generated_docs.py` fails when `docs/reference/` or this file is stale.
 - Tests: `python -m pytest -q`. Demo: `NERD="python -m nerd.cli" bash scripts/run_demo.sh`.
 - Breaking changes go in `CHANGELOG.md`.

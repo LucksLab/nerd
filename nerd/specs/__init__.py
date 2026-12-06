@@ -11,26 +11,20 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple, Type
 
 from pydantic import ValidationError
 
-from .base import NoOptions, StrictModel, format_errors, suggest
+from .base import NoOptions, StrictModel, format_errors, model_errors, suggest
 from .workflows import (
-    ENGINE_FAMILIES, ROOT_SECTIONS, WORKFLOW_SPECS, WORKFLOWS, EngineSlot, RunOptions,
-    WorkflowSpec, engines,
+    ALIASES, ENGINE_FAMILIES, OPTION_MODELS, REMOVED_WORKFLOWS, ROOT_SECTIONS, SECTION_MODELS, WORKFLOW_SPECS,
+    WORKFLOW_STEPS, WORKFLOWS, EngineSlot, RunOptions, WorkflowOptions, WorkflowSpec, as_list, block_of,
+    check_root_sections, engines, parse_options, removed_workflow_error, workflow_name,
 )
 
 __all__ = [
-    "ENGINE_FAMILIES", "ROOT_SECTIONS", "WORKFLOW_SPECS", "WORKFLOWS", "EngineSlot",
-    "RunOptions", "WorkflowSpec", "block_errors", "engine_class", "engine_specs",
-    "engine_schema", "engines", "model_errors", "suggest", "workflow_schema",
+    "ALIASES", "ENGINE_FAMILIES", "OPTION_MODELS", "REMOVED_WORKFLOWS", "ROOT_SECTIONS", "SECTION_MODELS",
+    "WORKFLOW_SPECS", "WORKFLOW_STEPS", "WORKFLOWS", "EngineSlot", "RunOptions", "WorkflowOptions",
+    "WorkflowSpec", "as_list", "block_errors", "block_of", "check_root_sections", "engine_class",
+    "engine_specs", "engine_schema", "engines", "model_errors", "parse_options", "removed_workflow_error",
+    "suggest", "workflow_name", "workflow_schema",
 ]
-
-
-def model_errors(model: Type[StrictModel], data: Any, prefix: str) -> List[str]:
-    """Readable problems with ``data`` against ``model`` (empty when valid)."""
-    try:
-        model.model_validate(data if data is not None else {})
-    except ValidationError as exc:
-        return format_errors(exc, prefix)
-    return []
 
 
 def engine_class(spec: WorkflowSpec, block: Mapping[str, Any]) -> Tuple[Optional[str], Optional[type], List[str]]:
@@ -55,7 +49,11 @@ def engine_class(spec: WorkflowSpec, block: Mapping[str, Any]) -> Tuple[Optional
 
 
 def block_errors(workflow: str, block: Any) -> List[str]:
-    """Every problem with one workflow block, including its engine options."""
+    """Every problem with one workflow block (or ``nmr_create`` section), including its engine options."""
+    if workflow in REMOVED_WORKFLOWS:
+        return [REMOVED_WORKFLOWS[workflow]]
+    if workflow in SECTION_MODELS:
+        return model_errors(SECTION_MODELS[workflow], block, workflow)
     spec = WORKFLOW_SPECS[workflow]
     if block is None:
         block = {}

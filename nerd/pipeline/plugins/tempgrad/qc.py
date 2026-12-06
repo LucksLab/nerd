@@ -1,6 +1,6 @@
 """QC observations and plots for tempgrad fits.
 
-Shared by the tempgrad_fit task and the 0.3 tempgrad step
+Shared by the tempgrad task and step
 (``nerd.steps.tempgrad``): per-series fit quality, the Arrhenius Ea error
 and the two-state Tm range.
 """

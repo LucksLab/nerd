@@ -2,13 +2,13 @@
 
 # `nmr_kinetic_fit` reference
 
-Fit NMR degradation or adduction kinetics.
+Fit NMR degradation or adduction kinetics; one result per reaction.
 
-Fit NMR degradation or adduction traces.
+Fit NMR degradation or adduction traces; one result per reaction.
 
-- Task: `nerd.pipeline.tasks.nmr_kinetic_fit.NmrKineticFitTask`
+- Task: `nerd.tasks.nmr_kinetic_fit.NmrKineticFitTask`
 - Requires: nmr_reactions
-- Produces: nmr_fits
+- Produces: nmr_kinetic_fit results
 
 Run it with `nerd run nmr_kinetic_fit CONFIG` (add `--dry-run` to see what it would select).
 Start a config with `nerd config init nmr_kinetic_fit`.
@@ -20,13 +20,14 @@ Start a config with `nerd config init nmr_kinetic_fit`.
 | `fit_type` | degradation \| adduction | required |  | degradation fits kdeg; adduction fits kadd. |
 | `plugin` | str |  |  | Fit plugin (default lmfit_deg for degradation, ode_lsq_ntp_add for adduction). |
 | `plugin_options` | mapping |  |  | Plugin options (see the plugin's options below). |
-| `nmr_reactions` | int \| list[int] |  |  | NMR reaction ids to fit (default: every reaction of the fit type). |
+| `nmr_reactions` | list[str] \| str |  |  | Reactions (nmr_ IDs or kinetic data folders); default all of the type. |
 | `species` | list[str] \| str |  |  | Species to fit, e.g. dms or [ATP_C8]. |
 | `substrates` | list[str] \| str |  |  | Substrates to fit (adduction only). |
 | `trace_roles` | mapping |  |  | Plugin trace role -> stored trace role, when they differ. |
 | `model` | str |  |  | Model name recorded with each fit (default: the plugin name). |
-| `force_run` | bool | `false` |  | Run even when an identical config already completed (skip the cache). |
-| `overwrite` | bool | `false` |  | Replace results this config already wrote; implies force_run. |
+| `missing_only` | bool | `false` |  | Only reactions without an nmr_kinetic_fit result yet. |
+| `owner` | str |  |  | With missing_only: count only this person's results as existing. |
+| `force` | bool | `false` |  | Make new result versions even when identical results exist (skip the cache). |
 | `qc` | mapping |  |  | QC thresholds: check name -> {warn, fail} (see docs/cli/qc.md). |
 
 ## Old spellings
@@ -35,6 +36,8 @@ These keys are errors; the message names the replacement.
 
 | Old key | Status | Use instead |
 |---|---|---|
+| `force_run` | renamed | force |
+| `overwrite` | renamed | force |
 | `reaction_ids` | renamed | nmr_reactions |
 | `reactions` | renamed | nmr_reactions |
 | `select` | renamed | nmr_reactions |

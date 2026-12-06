@@ -65,16 +65,18 @@ class TempgradResult:
 
 
 class TempgradOptions(StrictModel):
-    """Options every tempgrad engine accepts (``tempgrad_fit.engine_options``)."""
+    """Options every tempgrad engine accepts (``tempgrad.engine_options``)."""
 
     RENAMED: ClassVar[Dict[str, str]] = {
-        "melt_threshold_c": "tempgrad_fit.filters.melt_threshold_c",
-        "temperature_threshold_c": "tempgrad_fit.filters.melt_threshold_c",
-        "min_points": "tempgrad_fit.filters.min_points",
-        "group_by": "tempgrad_fit.group_by",
-        "outliers": "tempgrad_fit.outliers",
-        "seed_from_fit": "tempgrad_fit.seed_from_fit",
-        "model": "tempgrad_fit.model",
+        "melt_threshold_c": "tempgrad.filters.temperature_min",
+        "temperature_threshold_c": "tempgrad.filters.temperature_min",
+        "min_points": "tempgrad.filters.min_points",
+        "model": "tempgrad.model",
+    }
+    REMOVED: ClassVar[Dict[str, str]] = {
+        "group_by": "every set of conditions is its own series; tempgrad.filters choose which.",
+        "outliers": "not supported by tempgrad yet; leave the group or reaction out instead.",
+        "seed_from_fit": "not supported by the 0.3 tasks yet.",
     }
 
 
@@ -83,7 +85,7 @@ class TempgradEngine(abc.ABC):
 
     name: str = "abstract"
     version: str = "0.0.0"
-    #: The ``tempgrad_fit.engine_options`` this engine accepts.
+    #: The ``tempgrad.engine_options`` this engine accepts.
     OPTIONS: ClassVar[Type[StrictModel]] = TempgradOptions
 
     def __init__(self, **kwargs: Any) -> None:

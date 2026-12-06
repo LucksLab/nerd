@@ -46,7 +46,7 @@ from nerd.tasks.base import (
 from nerd.tasks.create import CreateTask
 from nerd.tasks.mut_count import MutCountTask, clear_retry_outputs
 from nerd.tasks.nmr_kinetic_fit import NmrKineticFitTask
-from nerd.tasks.options import parse_options, workflow_name
+from nerd.specs.workflows import parse_options, workflow_name
 from nerd.tasks.records import StoreTaskRecords
 from nerd.tasks.session import Session, open_session
 from nerd.tasks.stale import reap_stale_claims
@@ -60,8 +60,8 @@ PathLike = Union[str, os.PathLike]
 TASKS: Dict[str, Type[StepTask]] = {
     "create": CreateTask,
     "mut_count": MutCountTask,
-    "probe_timecourse": TimecourseTask,
-    "tempgrad_fit": TempgradTask,
+    "timecourse": TimecourseTask,
+    "tempgrad": TempgradTask,
     "nmr_kinetic_fit": NmrKineticFitTask,
 }
 UNRECORDED = "The task ended without recording this result."

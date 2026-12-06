@@ -1,6 +1,6 @@
 """QC observations and plots for one reaction group's timecourse fit.
 
-Shared by the probe_timecourse task and the 0.3 timecourse step
+Shared by the timecourse task and step
 (``nerd.steps.timecourse``). Everything is computed from the engine's own
 result: a site's reached round is the most advanced round that wrote a
 finite kobs for it.

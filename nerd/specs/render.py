@@ -11,7 +11,7 @@ from .workflows import ENGINE_FAMILIES, RunOptions, WORKFLOW_SPECS, engines
 
 
 #: Keys every workflow accepts; listed last in templates.
-COMMON_KEYS = ("force_run", "overwrite", "qc")
+COMMON_KEYS = ("force", "qc")
 
 
 def _yaml_value(value: Any) -> str:
@@ -130,7 +130,34 @@ def render_template(workflow: str, *, samples_file: str = "samples.csv") -> str:
     lines.append("%s:" % workflow)
     overrides = {"samples": samples_file} if workflow == "create" else {}
     lines.extend(_render_fields(spec.options, 2, active=True, workflow=workflow, overrides=overrides))
+    if workflow == "create":
+        # NMR reactions are imported by the same task, from their own block.
+        lines += ["# NMR reactions go in their own block (see 'nerd describe create'):",
+                  "# nmr_create:",
+                  "#   reactions:  # A list of reactions, or a CSV sheet."]
+        lines += ["#     %s%s" % ("- " if index == 0 else "", line) for index, line in enumerate(_NMR_EXAMPLE)]
     return "\n".join(lines) + "\n"
+
+
+#: One commented NMR reaction for the create template.
+_NMR_EXAMPLE = (
+    "reaction_type: deg  # deg (probe degradation) or add (adduction)",
+    "  temperature: 25.0  # °C",
+    "  replicate: 1",
+    "  num_scans: 64",
+    "  time_per_read: 5.0  # min",
+    "  total_kinetic_reads: 96",
+    "  total_kinetic_time: 28800.0  # s",
+    "  probe: dms",
+    "  probe_conc: 0.01585  # M",
+    "  probe_solvent: etoh",
+    "  substrate: none",
+    "  substrate_conc: 0.0  # M",
+    "  buffer: buffer-name",
+    "  nmr_machine: instrument-name",
+    "  kinetic_data_dir: data/reaction-01",
+    "  trace_files: {decay_trace: data/reaction-01.csv}",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +245,14 @@ def render_workflow_doc(workflow: str) -> str:
                   "These keys are errors; the message names the replacement.", "",
                   "| Old key | Status | Use instead |", "|---|---|---|"]
         lines += ["| `%s` | %s | %s |" % (old, kind, _cell(new)) for old, new, kind in renamed]
+    if workflow == "create":
+        from .workflows import NmrCreateOptions
+
+        lines += ["", "## The `nmr_create` block", "",
+                  "`nerd run create` (or its alias `nerd run nmr_create`) also imports a config's "
+                  "`nmr_create:` block.", ""]
+        lines += [" ".join((NmrCreateOptions.__doc__ or "").split()), ""]
+        lines += _table(NmrCreateOptions, "")
     if spec.engine is not None:
         lines += ["", "## Engines", "",
                   "Choose with `%s`; options go under `%s`. Unknown option keys are errors."
@@ -256,6 +291,11 @@ def render_index_doc() -> str:
         lines.append("| [`%s`](%s.md) | %s | %s | %s |" % (
             name, name, spec.summary, ", ".join(spec.requires).replace("|", " or ") or "-",
             ", ".join(spec.produces) or "-"))
+    from .workflows import ALIASES, REMOVED_WORKFLOWS
+
+    lines += ["", "Aliases: %s." % ", ".join("`%s` runs `%s`" % item for item in sorted(ALIASES.items())), "",
+              "0.2 workflow names are errors, as workflow arguments and as config blocks:", ""]
+    lines += ["- %s" % message for message in REMOVED_WORKFLOWS.values()]
     return "\n".join(lines) + "\n"
 
 

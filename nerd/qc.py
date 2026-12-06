@@ -25,7 +25,6 @@ from datetime import datetime
 import json
 import math
 from pathlib import Path
-import sqlite3
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from nerd.errors import QCError
@@ -61,17 +60,9 @@ CHECKS: Dict[str, Dict[str, CheckSpec]] = {
         CheckSpec("fastq_missing_or_empty", "<=",
                   "Local FASTQ files in the import that are missing or 0 bytes."),
     ),
-    "nmr_create": _specs(
-        CheckSpec("traces_missing", "<=",
-                  "Trace files named in the config that were not registered."),
-    ),
-    "drop": _specs(
-        CheckSpec("samples_not_found", "<=",
-                  "Requested sample names not found in sequencing_samples."),
-    ),
     "mut_count": _specs(
         CheckSpec("read_depth_median", ">=",
-                  "Median per-nucleotide read depth of each sample (probe_fmod_values.read_depth)."),
+                  "Median per-site read depth of each sample (mut_count_values.read_depth)."),
         CheckSpec("read_depth_min", ">=", "Minimum per-nucleotide read depth of each sample."),
         CheckSpec("zero_depth_fraction", "<=",
                   "Fraction of a sample's nucleotides with read depth 0."),
@@ -86,7 +77,7 @@ CHECKS: Dict[str, Dict[str, CheckSpec]] = {
         CheckSpec("samples_skipped", "<=",
                   "Requested samples whose results were not ingested."),
     ),
-    "probe_timecourse": _specs(
+    "timecourse": _specs(
         CheckSpec("round_success_rate", ">=",
                   "Fraction of a group's sites fitted successfully in a per-site round."),
         CheckSpec("r2_median", ">=", "Median per-site R^2 in a per-site round."),
@@ -117,7 +108,7 @@ CHECKS: Dict[str, Dict[str, CheckSpec]] = {
         CheckSpec("missing_trace_failures", "<=",
                   "Reactions that could not be fitted because a trace file was missing."),
     ),
-    "tempgrad_fit": _specs(
+    "tempgrad": _specs(
         CheckSpec("fit_r2", ">=", "R^2 of each series' fit (for two-state melts, on log k)."),
         CheckSpec("ea_rel_error", "<=",
                   "Activation-energy error / |Ea| of each Arrhenius series."),
@@ -128,6 +119,10 @@ CHECKS: Dict[str, Dict[str, CheckSpec]] = {
                   "Series dropped before fitting (too few points or malformed input)."),
     ),
 }
+
+
+#: 0.2 workflow names of a ``[qc]`` table, and the 0.3 name to use.
+RENAMED_WORKFLOWS = {"probe_timecourse": "timecourse", "tempgrad_fit": "tempgrad"}
 
 
 class QCConfigError(QCError):
@@ -202,6 +197,9 @@ def validate_project_qc(table: Any, where: str = "project.toml [qc]") -> Dict[st
         raise QCConfigError("%s must be a table of workflows." % where)
     result: Dict[str, Dict[str, Dict[str, float]]] = {}
     for workflow, block in table.items():
+        if workflow in RENAMED_WORKFLOWS:
+            raise QCConfigError("%s.%s: `%s` was renamed `%s`." % (
+                where, workflow, workflow, RENAMED_WORKFLOWS[workflow]))
         if workflow not in CHECKS:
             raise QCConfigError("%s has unknown workflow %r.%s" % (
                 where, workflow, _suggest(str(workflow), CHECKS)))
@@ -302,18 +300,7 @@ def entity_statuses(observations: Sequence[Mapping[str, Any]], checks: Sequence[
     return result
 
 
-def _record_artifact(conn: sqlite3.Connection, task_id: int, kind: str, path: Path) -> None:
-    try:
-        with conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO core_artifacts (task_id, kind, key, path) VALUES (?, ?, ?, ?)",
-                (task_id, kind, "run", str(path)),
-            )
-    except sqlite3.Error:
-        pass
-
-
-def write_run_files(conn: Optional[sqlite3.Connection], summary: Any, run_dir: Path, *,
+def write_run_files(summary: Any, run_dir: Path, *,
                     thresholds: Mapping[str, Any], observations: Sequence[Mapping[str, Any]],
                     distributions: Optional[Mapping[str, Any]] = None,
                     entities: Optional[Mapping[str, Any]] = None,
@@ -341,31 +328,21 @@ def write_run_files(conn: Optional[sqlite3.Connection], summary: Any, run_dir: P
                                   ensure_ascii=False) + "\n", encoding="utf-8")
     report_path = run_dir / REPORT_FILE
     report_path.write_text(render_report(summary, plots or []), encoding="utf-8")
-    if conn is not None and summary.task_id is not None:
-        _record_artifact(conn, int(summary.task_id), "qc_json", qc_path)
-        _record_artifact(conn, int(summary.task_id), "report_html", report_path)
     return qc_path, report_path
 
 
-def load_task_qc(conn: sqlite3.Connection, task_id: int) -> Optional[Dict[str, Any]]:
-    """Read the qc.json a task wrote, if it is still on disk and still its own."""
-    try:
-        row = conn.execute(
-            "SELECT path FROM core_artifacts WHERE task_id=? AND kind='qc_json' "
-            "ORDER BY id DESC LIMIT 1", (task_id,),
-        ).fetchone()
-    except sqlite3.Error:
+def load_qc_file(path: Any, task_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Read a task's qc.json, if it is still on disk and still the task's own."""
+    if not path:
         return None
-    if row is None:
-        return None
-    path = Path(str(row[0]))
+    path = Path(str(path))
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     # A rerun with the same config reuses the run directory; ignore a file
     # that a later task overwrote.
-    if payload.get("task_id") not in (None, task_id):
+    if task_id is not None and payload.get("task_id") not in (None, task_id):
         return None
     payload["_path"] = str(path)
     return payload

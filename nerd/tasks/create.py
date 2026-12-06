@@ -28,7 +28,7 @@ from nerd.inputs.issues import InputsReport, Issue
 from nerd.reporting.summary import TaskIssue, TaskSummary
 from nerd.steps.stores import netid_of
 from nerd.tasks.base import StepTask, TaskRun, summarize
-from nerd.tasks.options import CreateTaskOptions, TaskOptions
+from nerd.specs.workflows import CreateOptions as CreateTaskOptions, WorkflowOptions as TaskOptions
 
 #: Keys of a create block that configure the task, not inputs.
 TASK_KEYS = ("qc", "check_files", "force", "force_run", "overwrite")

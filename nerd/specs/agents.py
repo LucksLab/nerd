@@ -40,8 +40,9 @@ def render_agents_md(*, project: bool = False) -> str:
         "<!-- Generated from nerd/specs by %s; do not edit by hand. -->" % (
             "`nerd init`" if project else "scripts/gen_docs.py"),
         "",
-        "How to drive nerd in %s. nerd turns YAML configs into analysis runs "
-        "recorded in a SQLite database (`.nerd/nerd.sqlite`)." % where,
+        "How to drive nerd in %s. nerd turns YAML configs into tasks. The project "
+        "owner's imports go in `.nerd/inputs.sqlite`; each person's results go in "
+        "`.nerd/results/<netid>.sqlite`." % where,
         "",
         "## Workflows, in step order",
         "",
@@ -55,7 +56,9 @@ def render_agents_md(*, project: bool = False) -> str:
             ", ".join(spec.produces) or "-", spec.summary))
     lines += [
         "",
-        "`drop` can run at any point after `create`; later workflows skip dropped samples.",
+        "`nmr_create` is an alias of `create` (a create config may hold an `nmr_create:` block). "
+        "The 0.2 names `probe_timecourse`, `tempgrad_fit` and `drop` are errors naming what "
+        "replaces them; to leave samples out, name them in `exclude:` in the workflow block.",
         "",
         "## Writing configs",
         "",
@@ -75,11 +78,13 @@ def render_agents_md(*, project: bool = False) -> str:
         "",
         "- `nerd run WORKFLOW CONFIG --dry-run` validates and shows what would be selected "
         "(samples, reaction groups, sites and points, reactions, series, ShapeMapper "
-        "commands). It writes no database row and no directory. Do this first.",
+        "commands). It writes no store row and no directory. Do this first.",
         "- `nerd run WORKFLOW CONFIG` runs synchronously; `--detach` submits a durable task "
         "(`nerd task list|show|wait|logs`). `--json` writes one JSON result to stdout.",
-        "- An identical config with unchanged inputs is a cache hit; set `force_run: true` "
-        "in the workflow block to rerun.",
+        "- An identical config with unchanged inputs is a cache hit; set `force: true` "
+        "in the workflow block to make new result versions.",
+        "- Only the project owner runs `create`; anyone with the project folder runs the "
+        "other workflows and records results in their own results file.",
         "",
         "## Sample sheets and environment checks",
         "",
@@ -87,17 +92,18 @@ def render_agents_md(*, project: bool = False) -> str:
         "names; `nerd samples check SHEET` checks rows and references; `nerd samples tokens` "
         "lists the filename pattern tokens.",
         "- `nerd run create SHEET.csv` imports a sheet without writing a YAML config.",
-        "- `nerd doctor [CONFIG...]` checks the project, database, executors, ShapeMapper, "
+        "- `nerd doctor [CONFIG...]` checks the project, its store files, executors, ShapeMapper, "
         "R and FASTQs (`--offline` skips SSH checks).",
         "",
         "## Reading results",
         "",
-        "- `nerd status` shows the QC matrix: reaction groups by step, and NMR fits.",
+        "- `nerd status` shows the QC matrix: reaction groups by step, and NMR reactions.",
         "- `nerd db schema [--json]` lists tables and views with column meaning and units; "
-        "`nerd db summary` counts rows.",
-        "- `nerd query \"SELECT ...\"` runs read-only SQL. Start from the `v_*` views "
-        "(`v_probe_site_rates`, `v_probe_modrates`, `v_nmr_rates`, `v_tempgrad_fits`).",
-        "- `nerd export mut_count|probe_timecourse` writes CSV.",
+        "`nerd db summary` counts rows; `nerd db check` checks that every reference resolves.",
+        "- `nerd query \"SELECT ...\"` runs read-only SQL across the store files. Start from the "
+        "`v_*` views (`v_samples`, `v_mut_count`, `v_timecourse_rates`, `v_nmr_rates`, "
+        "`v_tempgrad_fits`, `v_results`).",
+        "- `nerd export mut_count|timecourse|tempgrad|nmr_kinetic_fit` writes CSV.",
         "- Each run directory has `qc.json` and `report.html`.",
         "",
         "## Exit codes",
@@ -118,8 +124,9 @@ def render_agents_md(*, project: bool = False) -> str:
             "## Developing nerd",
             "",
             "- Workflows and engines are declared once, in `nerd/specs/workflows.py` and each "
-            "engine class's `OPTIONS`. `RunStep`, `TASK_REGISTRY`, validation, templates, "
-            "`describe` and `docs/reference/` derive from them.",
+            "engine class's `OPTIONS`. The `nerd run` workflow argument, the task classes "
+            "(`nerd.tasks.service.TASKS`), validation, templates, `describe` and "
+            "`docs/reference/` derive from them.",
             "- After changing a spec, run `python scripts/gen_docs.py`; "
             "`tests/test_generated_docs.py` fails when `docs/reference/` or this file is stale.",
             "- Tests: `python -m pytest -q`. Demo: "

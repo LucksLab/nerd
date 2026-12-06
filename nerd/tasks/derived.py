@@ -13,8 +13,6 @@ make them, and any extra stage-out patterns to collect.
 * ``filter_singlehit`` (:class:`FilterSingleHitMaterializer`): a parent
   ShapeMapper scan with parsed mutations, then ``seqtk subseq`` keeps the
   reads with at most ``params.max_mutations`` (default 1) mutations.
-
-Moved here from ``nerd.pipeline.tasks.derived``, which re-exports it.
 """
 
 

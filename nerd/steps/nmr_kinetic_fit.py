@@ -76,7 +76,7 @@ def _reaction_rows(inputs, reaction_type: str, refs: Sequence[str]) -> List[Any]
                               "ORDER BY temperature_c, replicate, id", (reaction_type,)).fetchall()
         if not rows:
             raise SelectionError("No %s NMR reactions in the inputs." % reaction_type,
-                                 hint="Add them with nmr_create first.")
+                                 hint="Import them with nerd run create (an nmr_create: block) first.")
         return rows
     rows = []
     for ref in refs:
@@ -160,7 +160,7 @@ def select_nmr_kinetic_fit(
             trace = traces.get(stored_role)
             if trace is None:
                 raise SelectionError("NMR reaction %s has no %s trace." % (row["kinetic_data_dir"], stored_role),
-                                     hint="Register it with nmr_create, or map trace_roles to a role it has.")
+                                     hint="Import it in an nmr_create: block, or map trace_roles to a role it has.")
             # Stored relative to the project root; resolved where this computer sees it.
             files[plugin_role] = resolve_input_path(ws.project, str(trace["path"]))
             trace_species[plugin_role] = trace["species"]

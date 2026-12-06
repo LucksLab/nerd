@@ -6,10 +6,16 @@ One page per workflow, generated from its spec, plus [engines](engines.md).
 
 | Workflow | Summary | Requires | Produces |
 |---|---|---|---|
-| [`create`](create.md) | Ingest sequencing samples and reactions from a YAML config. | - | constructs, buffers, sequencing_runs, samples, reaction_groups |
-| [`mut_count`](mut_count.md) | Count mutations with an external tool and import the profiles. | samples | fmod_values |
-| [`nmr_create`](nmr_create.md) | Ingest NMR reactions from a YAML config. | buffers | nmr_reactions |
-| [`nmr_kinetic_fit`](nmr_kinetic_fit.md) | Fit NMR degradation or adduction kinetics. | nmr_reactions | nmr_fits |
-| [`drop`](drop.md) | Flag sequencing samples so later workflows skip them. | samples | sample_drop_flags |
-| [`probe_timecourse`](probe_timecourse.md) | Fit chemical probing timecourses for reaction groups. | fmod_values | probe_tc_fits |
-| [`tempgrad_fit`](tempgrad_fit.md) | Fit Arrhenius or two-state melt models to temperature gradients. | nmr_fits or probe_tc_fits | tempgrad_fits |
+| [`create`](create.md) | Import constructs, buffers, samples, reaction groups and NMR reactions into the inputs store. | - | samples, reaction_groups, nmr_reactions |
+| [`mut_count`](mut_count.md) | Count mutations with ShapeMapper; one result per sample. | samples | mut_count results |
+| [`timecourse`](timecourse.md) | Fit chemical probing timecourses; one result per reaction group. | mut_count results | timecourse results |
+| [`nmr_kinetic_fit`](nmr_kinetic_fit.md) | Fit NMR degradation or adduction kinetics; one result per reaction. | nmr_reactions | nmr_kinetic_fit results |
+| [`tempgrad`](tempgrad.md) | Fit Arrhenius or two-state melt models across temperatures; one result per series. | nmr_kinetic_fit results or timecourse results or mut_count results | tempgrad results |
+
+Aliases: `nmr_create` runs `create`.
+
+0.2 workflow names are errors, as workflow arguments and as config blocks:
+
+- `probe_timecourse` was renamed `timecourse`.
+- `tempgrad_fit` was renamed `tempgrad`.
+- `drop` was removed: 0.3 has no drop flags; name the samples to leave out in `exclude:` in the mut_count, timecourse or tempgrad block.
