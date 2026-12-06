@@ -96,7 +96,7 @@ The prototype assumes these, and nerd lacks them. They are the backend's job, an
 | S7 | **Progress** | `status_matrix` (JSON schema 2.0) | One service gives the state per subject and step: `none`, `ran`, `accepted`, `running`, `excluded` or `na`, with counts for groups. Both `nerd status` and the sidebar use it, so they always agree. |
 | S8 | **History** | tasks; `picked_at` is overwritten | An append-only `events` table in each results file: `(id, owner, at, kind, subject_kind, subject_id, result_id, detail_json)`. Kinds: run, accept, unaccept, stage_drop, unstage_drop, refit, save. History merges everyone's files (D7). |
 | S9 | **Quest check** | B2's `executor test` | `POST /api/executors/{name}/check` runs a quick SSH check (connect, list the remote base folder) with a timeout of 10 s or less. Nothing checks in the background. |
-| S10 | **Sample create** | `webui/app.py` and `nerd/sheetbuilder` (patterns, fills, groups, ladders, import) | Move this into `services.inputs`, and share one draft with the terminal wizard (`sample-draft.json`, with a revision counter). Allow **several name patterns**, tried in order. List the FASTQ folder locally or on Quest. Check, then import (all or nothing) or write config files. |
+| S10 | **Sample create** | `webui/app.py` and `nerd/sheetbuilder` (patterns, fills, groups, ladders, import) | Move this into the services (done: `nerd.services.draft`, beside `services.inputs`), and share one draft with the terminal wizard (`sample-draft.json`, with a revision counter). Allow **several name patterns**, tried in order. List the FASTQ folder locally or on Quest. Check, then import (all or nothing) or write config files. |
 
 ## 4. API contract
 
@@ -166,20 +166,30 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 |---|---|
 | `GET /experiments/{e}/history?before=&limit=` | events from every person, newest first |
 
-### Create (S10; project owner only, read-only for others)
-| Method and path | Returns |
-|---|---|
-| `GET` and `PUT /experiments/{e}/draft` | the draft, with `revision`. `PUT` is refused when its revision is stale. |
-| `POST /experiments/{e}/draft/list` | `{source: local\|quest, dir}` or `{listing}` or `{names}`. Pairs R1 and R2, and returns the rows plus `{files, pairs, unpaired}`. |
-| `POST /experiments/{e}/draft/patterns/preview` | `{patterns[]}`. Returns how each row parses, which pattern read it, and the unmatched rows. |
-| `POST /experiments/{e}/draft/patterns/suggest` | a pattern for a given unmatched name |
-| `GET /tokens`; `POST` and `DELETE /tokens/{name}` | name tokens |
-| `POST /experiments/{e}/draft/fill` | `{column, value, rows?: [..]}` |
-| `POST /experiments/{e}/draft/groups/find`; `POST .../groups/{label}/ladder` | groups and their ladders |
-| `GET` and `POST /ladders` | saved time ladders |
-| `POST /experiments/{e}/draft/check` | the checklist: `[{step, ok, message}]` |
-| `POST /experiments/{e}/draft/import` | the counts, or the errors. All or nothing. |
-| `POST /experiments/{e}/draft/write-config` | `{csv: bool}`. Returns the paths written. |
+### Create (S10; experiment owner only, read-only for others)
+
+There is one draft per experiment, `.nerd/sample-draft.json`, shared with `nerd webui create` and the terminal wizard. Every request that changes it carries the `revision` it was based on, and returns `{result, draft}`, where `draft` is at its next revision. A stale revision gets 409. Anyone but the owner gets 403 on a change and may read everything. The services are in `nerd/services/draft.py`, and the Pydantic models in `nerd/api/routes/create.py`.
+
+**The draft** is `{experiment, experiment_name, owner, can_edit, revision, updated_at, updated_by, label, source, fq_source, fq_dir, patterns[], label_template, columns[], rows[], counts: {rows, unmatched, read}, staged: {construct\|buffer\|sequencing_run: [..]}, resolution, groups[], last_import}`.
+- A row is `{uid, values, origins, context, unmatched, pattern, pattern_index}`. `values` are the sample sheet's columns (`sample_name`, `r1_file`, …). `origins` say where each cell came from: `fastq`, `pattern`, `group`, `batch` or `manual`.
+- A group is `{key_id, label, varies, fixed, rows: [uid], n_rows, timepoints, ladder: {name, points_s} \| null, needs_ladder, ladder_too_short}`. It keeps `inputs.json`'s `label`, `varies` and `fixed`. `rows` lists draft rows, since the samples have no IDs yet.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /experiments/{e}/draft` | | the draft |
+| `PUT /experiments/{e}/draft` | `{revision, label?, patterns?, label_template?, rows?: [{uid?, values}], staged?, groups?: [{key_id, label}]}`. `rows` becomes the sheet, in order. A row without `uid` is new, a changed value counts as typed by hand, and rows left out are deleted. | `{result: {changed}, draft}` |
+| `POST /experiments/{e}/draft/list` | `{revision, source: local\|quest, dir}`, or `{revision, listing}` (text or names), or `{revision, names}`; `replace?` | `result: {files, pairs, unpaired, added, rows, source, fq_source, fq_dir}`. `quest` is any `ssh_slurm` executor of the experiment, listed over SSH. |
+| `POST /experiments/{e}/draft/patterns/preview` | `{patterns?: [..], limit?}` (default: the draft's patterns) | `{revision, patterns: [{pattern, matched, warnings, error}], rows: [{uid, sample_name, pattern: index \| null, values, raw, trailing}], unmatched: [{uid, sample_name}], matched, total}`. Changes nothing. |
+| `POST /experiments/{e}/draft/patterns/suggest` | `{name?, patterns?}` (default: the first unread name) | `{revision, name, pattern \| null, based_on, values, raw, reads, unread, message}`. `based_on` is the pattern it edits, or null for a guess from the name. `reads` counts the unread names it reads. |
+| `POST /experiments/{e}/draft/patterns/apply` | `{revision, patterns: [..], rows?, force?}` | `result: {patterns: [{pattern, matched, warnings}], matched, unmatched, unmatched_rows, trailing, columns_written, protected_cells, warnings}`. The patterns become the draft's. Each row records the pattern that read it. |
+| `GET /tokens`; `POST /tokens/{name}`; `DELETE /tokens/{name}` | `POST`: `{column?, normalize?, values?, scale?, match?, description?}` | `{tokens: [{token, name, column, normalize, scale, values, match, description, source: builtin\|user, replaces_builtin}]}`; `POST` returns the token, and `DELETE` returns `{deleted, builtin_restored}`. Tokens are yours, kept in your user config, not the experiment's. |
+| `POST /experiments/{e}/draft/fill` | `{revision, column, value, rows?: [uid]}` | `result: {column, written}` |
+| `POST /experiments/{e}/draft/groups/find` | `{revision, label_template?, relabel?}` | `result: {groups, labels_written, times_written, groups_without_ladder, rows_without_timepoint, timepoints_out_of_range, out_of_range_count}` |
+| `POST /experiments/{e}/draft/groups/{label}/ladder` | `{revision, ladder: saved name}` or `{revision, points_s}` or `{revision, text}`, with `name?`. With none of them, the ladder is cleared. | `result`: as for find, plus `ladder: {name, points_s} \| null` |
+| `GET /ladders`; `POST /ladders` | `POST`: `{name, points_s \| text}` | `{ladders: [{name, points_s, source: lab\|user, path, added_by, added_at}], saves_to: lab\|user, lab, warning}`; `POST` returns `{ladder, saved_to, status: added\|unchanged\|replaced}`. With a lab, a ladder is a registry entry (`<lab>/registry/ladders/`), and other times under the same name are refused. Without one, it is kept in your user config. |
+| `POST /experiments/{e}/draft/check` | | `{revision, ok, checks: [{step: source\|names\|details\|groups, ok, message}], errors, warnings, summary}`. Each issue names its `step`. |
+| `POST /experiments/{e}/draft/import` | `{revision, dry_run?}` | `{ok, status, task_id, counts, errors, warnings, draft}`. Each issue is `{source: draft\|import, severity, code, rows, column, line, hint}`. All or nothing: on errors `ok` is false (still 200), and nothing is written, not even a task record when the checks find the problem. |
+| `POST /experiments/{e}/draft/write-config` | `{revision, csv?, ignore_errors?}` | `{revision, paths, configs, commands, mode, sample_count, entity_counts}`. Refused (400) while the sheet has errors, unless `ignore_errors`. |
 
 ### Changes made while building the API (B3c)
 The tables above now say these:
