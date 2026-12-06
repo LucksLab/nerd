@@ -76,3 +76,21 @@ def test_built_ui_is_served_when_present(tmp_path):
     client = TestClient(api_app.create_app(dist=tmp_path))
     assert "nerd" in client.get("/").text
     assert client.get("/api/openapi.json").status_code == 200
+
+
+def test_requests_naming_another_host_are_refused():
+    client = TestClient(api_app.create_app())
+    assert client.get("/api/openapi.json", headers={"host": "localhost:8600"}).status_code == 200
+    assert client.get("/api/openapi.json", headers={"host": "127.0.0.1:8600"}).status_code == 200
+    assert client.get("/api/openapi.json", headers={"host": "evil.example:8600"}).status_code == 400
+
+
+@pytest.mark.parametrize("bind,expected", [
+    (None, False), ("127.0.0.1", False), ("192.168.1.5", False), ("0.0.0.0", True), ("::", True),
+])
+def test_allowed_hosts_for_a_bind_address(bind, expected):
+    hosts = api_app.allowed_hosts_for(bind)
+    assert ("*" in hosts) is expected
+    if bind and not expected:
+        assert bind in hosts
+    assert "localhost" in hosts or expected

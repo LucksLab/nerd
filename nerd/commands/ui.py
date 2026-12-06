@@ -47,13 +47,13 @@ def ui(
         typer.echo("The webui extra isn't installed. Run: pip install -e \".[webui]\"", err=True)
         raise typer.Exit(code=1)
     from nerd.api import create_app
-    from nerd.api.app import DIST_DIR
+    from nerd.api.app import DIST_DIR, allowed_hosts_for
     from nerd.commands.webui import _ensure_webui_port_available
 
     try:
         _ensure_webui_port_available(host, port, "nerd ui")
         opened = _open_experiment(ctx, project)
-        server_app = create_app()
+        server_app = create_app(allowed_hosts=allowed_hosts_for(host))
     except (ContextResolutionError, ProjectConfigError, NerdUserError, OSError, ValueError) as exc:
         typer.echo("nerd ui startup failed: %s" % exc, err=True)
         if getattr(exc, "hint", None):
@@ -63,6 +63,9 @@ def ui(
     url = "http://%s:%s/" % ("[%s]" % host if ":" in host else host, port)
     built = (DIST_DIR / "index.html").is_file()
     typer.echo("Serving nerd at %s" % url)
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        typer.echo("warning: --host %s lets other computers reach this server, which acts as you on your "
+                   "files. Use it only on a network you trust." % host, err=True)
     if opened is not None:
         typer.echo("experiment: %s (%s)" % (opened["name"], opened["root"]))
     if not built:
