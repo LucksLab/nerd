@@ -4,7 +4,7 @@
 
 This release is a hard break. nerd 0.3 keeps a project in new store files
 and does not read or migrate a 0.2 database: re-create the project with
-`nerd project new` and import its inputs again with `nerd run create`.
+`nerd project new` and import its inputs again with `nerd create samples`.
 Configs written for 0.2 need the changes below; nerd reports each one with
 an error that names the replacement.
 
@@ -32,11 +32,15 @@ an error that names the replacement.
 |---|---|
 | `nerd run probe_timecourse`, `probe_timecourse:` block | `nerd run timecourse`, `timecourse:` block |
 | `nerd run tempgrad_fit`, `tempgrad_fit:` block | `nerd run tempgrad`, `tempgrad:` block |
-| `nerd run nmr_create` | an alias of `nerd run create`; a create config may hold an `nmr_create:` block |
+| `nerd run create CONFIG` | `nerd create samples CONFIG` (a create config or a sample sheet) |
+| `nerd run nmr_create CONFIG` | `nerd create nmr CONFIG` (a config with an `nmr_create:` block; `nerd create samples` also imports one beside a `create:` block) |
 | `nerd run drop` | removed: there are no drop flags. Name the samples to leave out in `exclude:` in the mut_count, timecourse or tempgrad block |
 
 The 0.2 names are errors that name the replacement, as `nerd run`
-arguments (exit 2) and as YAML blocks (exit 1).
+arguments (exit 2) and as YAML blocks (exit 1). `nerd run create` and
+`nerd run nmr_create` exit 2 naming `nerd create samples` and `nerd create
+nmr`; a create config given to `nerd run STEP` exits 1 with the same hint.
+An import runs in the foreground: `nerd create` has no `--detach`.
 
 **Config keys**
 
@@ -171,6 +175,49 @@ nerd now reads settings from three levels. See
 
 ### Added
 
+- **`nerd create`** imports inputs (the project owner only):
+  - `nerd create samples SHEET_OR_CONFIG` imports a create config or a
+    sample sheet (`--label` names a sheet's run); a FASTQ folder exits 2
+    with a hint to build a sheet with `nerd samples infer`;
+  - `nerd create nmr CONFIG` imports a config's `nmr_create:` block, and
+    stops when there is none;
+  - `nerd create group LABEL --varies V [--samples A,B] [--from-group G]`
+    makes a reaction group of samples already imported, checked like a
+    group in an import, recorded as a create task labelled `group_LABEL`.
+  Each takes `--dry-run`, `--json` and `--project`; a failure prints
+  `Create failed:`.
+- A `reaction_groups` entry (in a create config or sheet) may list
+  `samples:`, sample names or `smp_` IDs of the same import or already
+  imported. A sample can be in several groups. An unknown name is
+  `unknown_sample`, one matching several samples `ambiguous_sample`.
+- **`nerd run STEP [CONFIG]` flags.** `--missing`, `--groups A,B`,
+  `--samples A,B`, `--exclude A,B`, `--uses SUBJECT=RESULT_ID`, `--force`
+  and `--set KEY=VALUE` (a dotted key of the step's block, `run.KEY` for
+  the run block; values read as YAML, with `70_3` kept a string) set keys
+  of the step's block, with or without CONFIG. See
+  [Run a step with flags](docs/guides/projects-and-config.md#run-a-step-with-flags).
+  - The config is merged as lab defaults, project defaults, CONFIG, then
+    flags, and checked like a YAML file (strict keys, did-you-mean). A flag
+    the step has no key for is an error.
+  - `--dry-run` shows each value with its source (`lab default`,
+    `project default`, `project`, `file`, `flag`, `default`); the dry-run
+    JSON adds `config` and `sources`.
+  - With no CONFIG and nothing that selects (a flag, a `--set` or a
+    default), the run stops (exit 1); for mut_count the hint lists the
+    counted and uncounted reaction groups and suggests `--missing`.
+  - Without CONFIG, `run.label` defaults to the step name. Every real run
+    already writes its resolved config to `.nerd-submitted-config.yaml`.
+- **`nerd results`**: `list [--step] [--group] [--sample] [--subject]
+  [--all-versions] [--person]` (each person's latest version per subject
+  by default), `show RESULT_ID` (settings, uses, used by, QC, task, run
+  directory, report), and `pick|reject|unpick RESULT_ID...` for your own
+  results (all or none; another person's result fails naming them). JSON
+  is schema 1.0.
+- `nerd.services`: one layer under the CLI for projects, inputs, runs,
+  results, tasks and status. Services take explicit arguments, never print
+  or prompt, return JSON-serializable data, and raise nerd errors with
+  hints; the commands (now one module per group in `nerd/commands/`) are
+  thin wrappers over them.
 - `nerd setup --name NAME --netid NETID [--lab PATH]` writes the user
   config.
 - `nerd lab init PATH --name NAME` and `nerd lab join PATH` create a lab and
