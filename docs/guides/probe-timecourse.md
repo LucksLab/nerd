@@ -3,7 +3,7 @@
 Time-course probing captures RNA reactivity at multiple reaction times (e.g., 15 s, 30 s, …). Each time point is a quenched sample whose reactivity (`fmod`, `modrate`, or related metrics) is tracked per nucleotide. NERD’s timecourse engine converts those trajectories into kinetic parameters that summarize how quickly each nucleotide reacts.
 
 - **Inputs:** per-nucleotide reactivity values across time points (often `modrate` from mutational counting).
-- **Outputs:** the dimensionless ratio `kappa`, the rate constants `k_obs` and `k_deg`, and baseline offsets (`fmod0`) stored in the SQLite database and JSON artifacts.
+- **Outputs:** the dimensionless ratio `kappa`, the rate constants `k_obs` and `k_deg`, and baseline offsets (`fmod0`), recorded as one timecourse result per reaction group in your results file.
 
 A separate guide covers how reactivity values are computed; this page focuses on the fitting workflow.
 
@@ -69,10 +69,10 @@ Each engine plugs into the same CLI interface, so swapping is as simple as chang
 run:
   label: tc_fit_4U
 
-probe_timecourse:
+timecourse:
   engine: python_baseline
   rounds: [round1_free, round2_global, round3_constrained]
-  reaction_groups: [42]    # Reaction group ids or labels from `create`
+  reaction_groups: ["42_1"]   # Reaction group labels (quoted) or grp_ IDs from `create`
   valtype: modrate         # or fmod, etc.
   min_points: 3            # Require at least three time points
   engine_options:
@@ -85,32 +85,33 @@ probe_timecourse:
 - `reaction_groups`: which reaction groups to fit.
 - `valtype`: the reactivity metric to use. Defaults to `modrate`.
 - `engine_options.global_filters.r2_threshold`: filter for global fits (Tuning this is important for challenging data).
-- `rounds`: any subset of `round1_free`, `round2_global`, `round3_constrained`.
+- `rounds`: any subset of `round1_free`, `round2_global` (or `round2_global_profiled`), `round3_constrained`.
+- `exclude`: samples to leave out of their groups; `uses`: pin a sample to one mut_count result.
 
-The task reads per-nucleotide time series from the database (loaded by `mut_count` and `create` tasks) and submits them to the engine.
+The task reads per-nucleotide time series from each sample's most recent usable mut_count result (from anyone) and the reaction times imported by `create`, and submits them to the engine. See [timecourse](../cli/timecourse.md#which-counts-a-group-uses).
 
 ---
 
 ## Outputs & Interpretation
 
-Each round generates:
+Each round adds, to the group's timecourse result:
 
-- `nucleotides/<round>/...` entries in the JSON artifact with parameters and diagnostics.
-- Database inserts into `probe_tc_fit_runs` (one row per round + nucleotide set) and `probe_tc_fit_params` (per-parameter rows for `kappa`, `kobs`, `kdeg`, `fmod0`, errors, QC metrics).
+- `timecourse_fits` rows (one per round and site, plus a group-level row for the global round), with `is_best` marking each site's chosen round.
+- `timecourse_params` rows (per-parameter rows for `kappa`, `kobs`, `kdeg`, `fmod0`, errors, QC metrics).
 
 To inspect results:
 
-1. Open the JSON artifact under `outputs/<label>/probe_timecourse/.../results`.
+1. Open `report.html` in the run directory, `outputs/<label>/timecourse/timecourse_<time>__cfg-<hash>/`: fits over data for the lowest-R² sites of each group.
 2. Query the best fit per site, with the round it stopped at:
    ```bash
    nerd query "SELECT rg_label, site, base, kobs_per_s, kdeg_per_s, r2,
                       best_round, reached_constrained, round_note
-               FROM v_probe_site_rates ORDER BY rg_label, site"
+               FROM v_timecourse_rates ORDER BY rg_label, site"
    ```
-   `nerd export probe_timecourse` writes the same rows as CSV. See
-   [Database inspection and queries](../cli/db-and-query.md) for how the best
-   fit is chosen.
-3. For other rounds, join `probe_tc_fit_runs` (filter on `fit_kind`) with `probe_tc_fit_params`; join with `meta_nucleotides` or `probe_reactions` to annotate constructs, positions, or conditions.
+   `nerd export timecourse --all` writes the same rows as CSV. See
+   [Stores, status and queries](../cli/db-and-query.md#which-timecourse-fit-is-best)
+   for how the best fit is chosen.
+3. For other rounds, join `timecourse_fits` (filter on `fit_kind`) with `timecourse_params` on `result_id` and `fit_index`; `v_timecourse_rates` shows which `result_id` each group uses.
 
 Remember: the headline metric is **one \(k_{\text{obs}}\) per nucleotide per reaction group**. These composite rates feed directly into downstream analyses such as temperature-gradient fits or global kinetic comparisons.
 
@@ -122,7 +123,7 @@ Remember: the headline metric is **one \(k_{\text{obs}}\) per nucleotide per rea
 - Inspect free-fit diagnostics (`r2`, `chisq`) to spot nucleotides with noisy or non-monotonic traces.
 - Provide prior knowledge when available:
   - Seed `engine_options.initial_kdeg` (or `initial_log_kdeg`) if degradation rates are known, or `initialize_kdeg_arrhenius` from an earlier Arrhenius fit.
-  - Restrict `nt_ids` or `valtype` to focus on specific bases.
+  - Restrict `sites` or `valtype` to focus on specific bases.
 - Consider running alternate engines (Python vs R) to validate difficult datasets.
 
 With a consistent modeling approach, time-course fits become a reliable bridge from raw reactivities to interpretable kinetic fingerprints of your RNA construct.

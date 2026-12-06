@@ -1,12 +1,31 @@
-# Sample Organization & Database Layout
+# Sample Organization & Store Layout
 
-NERD persists every piece of metadata, analysis configuration, and fit result inside a single SQLite database (`nerd.sqlite`). A lightweight relational store gives us a few big wins:
+NERD keeps every piece of metadata, analysis setting and fit result in a
+project's SQLite store files under `.nerd/`:
 
-- Transactions keep inserts and updates consistent, even when multiple CLI tasks run in sequence.
-- Foreign keys model the lab reality—constructs, buffers, reaction groups, and fit runs link explicitly.
-- The file is portable: copy `nerd.sqlite` alongside figures and configs to reproduce an analysis.
+- `.nerd/inputs.sqlite`, the **inputs store**: constructs, buffers, probes,
+  samples, reaction groups and NMR reactions. Only the project owner writes
+  it, through `nerd run create`.
+- `.nerd/results/<netid>.sqlite`, one **results file** per person: every
+  mut_count, timecourse, nmr_kinetic_fit and tempgrad result they made, and
+  their task records. It is created by their first run.
 
-Think of the database as the canonical record of an experiment. CSVs define starting metadata, FASTQs supply raw reads, fits generate parameters, but the SQLite file ties everything together.
+A relational store gives us a few big wins:
+
+- Transactions keep each import and each result consistent, even when several
+  CLI tasks run in sequence.
+- Foreign keys and global IDs model the lab reality: constructs, buffers,
+  reaction groups and results link explicitly.
+- The files are portable and safe to sync: each has one writer, so a project
+  in a shared Dropbox folder can be analyzed by several people at once.
+
+Think of the stores as the canonical record of an experiment. CSVs define
+starting metadata, FASTQs supply raw reads, fits generate parameters, and the
+store files tie everything together. Read them with `nerd status`,
+`nerd query` and `nerd export`, which read every file together (see
+[Stores, status and queries](../cli/db-and-query.md)). nerd 0.3 does not read
+a 0.2 database (`.nerd/nerd.sqlite`) and has no migration: create a new
+project and import its inputs again.
 
 ---
 
@@ -14,39 +33,34 @@ Think of the database as the canonical record of an experiment. CSVs define star
 
 Tables are grouped by function:
 
-- **core\_*** – task orchestration (`core_tasks`, `core_task_attempts`, `core_task_scope_members`).
-- **meta\_*** – reusable metadata (constructs, buffers, nucleotides).
-- **sample creation** – sequencing runs, samples, reaction groups, and probe reactions.
-- **probe\_fmod\*** – outputs from mutational counting pipelines (ShapeMapper, etc.).
-- **probe\_tc\*** – free/global/constrained time-course fit runs and parameters.
-- **nmr\_*** – NMR reaction definitions, trace files, and kinetics fits.
-- **tempgrad\_*** – Arrhenius and melt fits derived from probe or NMR data.
+- **meta** (every file) – `nerd_meta` (the file's role, owner, project and schema version) and the column and parameter dictionaries.
+- **registry copies** (inputs) – constructs, nucleotides, buffers, additives, probes and people, copied from the lab registry or the built-ins.
+- **inputs** (inputs) – sequencing runs, samples, derived samples, reaction groups, NMR reactions and trace files.
+- **results** (results files) – the result headers, what each result uses, its QC checks, and the payload of each step.
+- **core\_*** (inputs and results files) – task orchestration (`core_tasks`, `core_task_attempts`, ...).
 
-The sections below sketch how each area fits together so you can quickly orient in the database browser of your choice.
-
----
-
-## Core Task Tables
-
-| Table | Purpose |
-|-------|---------|
-| `core_tasks` | One row per CLI task execution (e.g., `create`, `mut_count`). Stores status, config hash, timestamps. |
-| `core_task_scope_members` | Links a task to specific entities (sample IDs, reaction groups) to capture scope. |
-| `core_task_attempts` | One row per attempt of a task (command, log path); cache hits are `core_tasks` rows with `state='cached'`. |
-
-These tables are the audit trail. If the CLI reports that a run completed, you’ll see a matching row with `state='completed'`. Failures, reruns, and cached executions are all tracked here.
+Every row has a global string ID with a prefix that says what it is: `con_`
+(construct), `buf_` (buffer), `prb_` (probe), `smp_` (sample), `grp_`
+(reaction group), `nmr_` (NMR reaction), `res_` (result), `tsk_` (task),
+`ppl_` (person), `prj_` (project). `nerd db schema` lists every table and view
+with the meaning and units of each column.
 
 ---
 
-## Metadata (`meta_…`)
+## Registry copies
 
 | Table | Key Columns | Notes |
 |-------|-------------|-------|
-| `meta_constructs` | `disp_name`, `family`, `version` | Unique construct definitions. |
-| `meta_nucleotides` | `construct_id`, `site`, `base` | Per-nucleotide metadata; generated if not provided. |
-| `meta_buffers` | `name`, `pH`, `composition` | Buffer recipes referenced by reactions. |
+| `constructs` | `id`, `disp_name`, `family`, `version`, `sequence` | Construct definitions. |
+| `nucleotides` | `construct_id`, `site`, `base` | Per-nucleotide metadata; generated if not provided. |
+| `buffers`, `buffer_components` | `id`, `name`, `pH`, components | Buffer recipes referenced by samples and reactions. |
+| `additives`, `probes`, `people` | `id`, `name` | Ligands and metals, probes (built-in: `dms`, `etoh`), and the people named in `done_by`. |
 
-Constructs and buffers are shared resources. When you import new samples, the CLI resolves construct/display names back into these tables. Deleting a construct cascades to its nucleotides thanks to foreign keys.
+Constructs, buffers, probes and additives are shared resources. When you
+import samples, `create` resolves each name against the import's own
+definitions, the project's copies, your lab's registry and the built-ins, in
+that order, and copies what it uses into the project (see
+[create](../cli/create.md#registry-entries-constructs-buffers-probes-additives)).
 
 ---
 
@@ -55,89 +69,86 @@ Constructs and buffers are shared resources. When you import new samples, the CL
 | Table | Purpose |
 |-------|---------|
 | `sequencing_runs` | One row per instrument run (MiSeq, NovaSeq, etc.). |
-| `sequencing_samples` | Parent samples pointing to FASTQ directories/files. |
-| `sequencing_derived_samples` | Virtual samples produced by subsampling/filtering operations. |
-| `probe_reaction_groups` | Labels that group related probe reactions (e.g., time course replicates). |
-| `probe_reactions` | Connects a sequencing sample to constructs, buffers, probe chemistry, and reaction conditions. |
+| `samples` | One probing reaction and its FASTQ pair: construct, buffer, probe, temperature, probe concentration, reaction time, treated, replicate, RT protocol, done_by. |
+| `sample_additives` | The additives in each sample, with concentrations. |
+| `derived_samples` | Virtual samples produced by subsampling/filtering operations. |
+| `reaction_groups` | Labels that group related samples (e.g., time course replicates), with the condition that `varies` and the fixed conditions. |
+| `reaction_group_members` | Which samples are in each group; a sample may be in several. |
 
-Typical flow: `create` inserts sequencing runs and samples, `probe_reaction_groups` tracks the lab-defined grouping (e.g., `65_1`), and `probe_reactions` attaches experimental context (temperature, probe concentration). Derived samples record how a `mut_count` task generated filtered FASTQs; parent-child relationships let downstream tasks trace provenance.
+Typical flow: `create` inserts sequencing runs and samples, and the
+`reaction_group` column of the sample sheet makes the lab-defined grouping
+(e.g., `65_1`). A group that varies `time` is a timecourse; one that varies
+`temperature` is an endpoint series. Derived samples record how a `mut_count`
+task generates filtered FASTQs; parent-child relationships let downstream
+tasks trace provenance.
 
-Each `sequencing_samples` row has an explicit `fq_source`:
+Each sample has an explicit `fq_source`:
 
-- `local` means `fq_dir`, `r1_file`, and `r2_file` are checked on the controller computer and staged when a remote executor needs them.
+- `local` means `fq_dir`, `r1_file`, and `r2_file` are checked on the controller computer and staged when a remote executor needs them. A local `fq_dir` is stored relative to the project root (`project:../demo_data/probe_data`), so the project works from any labmate's copy of the synced folder.
 - `remote_hpc:<alias>` means the files already exist on that configured HPC. For example, `remote_hpc:quest` is checked through the `quest` profile and must be analyzed with that same executor; the large FASTQs are used in place rather than uploaded again.
 - `sra` is reserved in the schema and helper, but automatic accession pulling is not implemented yet.
 
-Legacy database rows and sample sheets without `fq_source` default to `local`.
-
-Foreign-key highlights:
-
-- `probe_reactions.s_id → sequencing_samples.id`
-- `probe_reactions.construct_id → meta_constructs.id`
-- `probe_reactions.buffer_id → meta_buffers.id`
+Sample sheets without `fq_source` default to `local`.
 
 ---
 
-## Mutational Counting (`probe_fmod_*`)
+## Results
 
-| Table | Purpose |
-|-------|---------|
-| `probe_fmod_runs` | Each invocation of a mutational counting tool for a sample. |
-| `probe_fmod_values` | Per-nucleotide reactivity (e.g., `modrate`) plus depth and QC flags. |
+Every analysis step writes results to the results file of the person who ran
+it. A result is the output of one step on one subject:
 
-When you run `nerd run mut_count`, the task registers a `probe_fmod_runs` row, inserts per-nucleotide values, and marks outliers. `probe_fmod_values.nt_id` points back to `meta_nucleotides`, so all reactivity data stays linked to constructs.
+| Step | Subject | Payload tables |
+|-------|---------|---------|
+| `mut_count` | a sample (or derived sample) | `mut_count_details`, `mut_count_values` (per-site `fmod`, read depth, outlier) |
+| `timecourse` | a reaction group | `timecourse_fits` (one per round and site, `is_best` on each site's chosen round), `timecourse_params` |
+| `nmr_kinetic_fit` | an NMR reaction | `nmr_fits`, `nmr_params` (`k_value`, `k_error`, R², ...) |
+| `tempgrad` | a temperature series | `tempgrad_fits` (the assembled points, then each fit), `tempgrad_params` (activation energy in kcal/mol, slope, intercept, ΔH, Tm, R²) |
+
+Every result has a header row in `results`: step, subject, owner, version,
+settings, status (`completed`, `completed_with_warnings`, `failed_qc`,
+`failed`, `pending`, `running`) and the task that made it. `result_uses`
+lists what it used: the inputs, the upstream results (for example the
+mut_count result of each sample a timecourse fits) and the samples it
+excludes (role `excluded`). `result_qc` holds its QC checks.
+
+Results are versioned, never overwritten. Running a step again on the same
+subject with other settings or other uses makes a new version; an identical
+run is a cache hit. Reads take each subject's most recent usable result,
+from anyone.
 
 ---
 
-## Probe Time-Course Fits (`probe_tc_*`)
-
-| Table | Purpose |
-|-------|---------|
-| `probe_tc_fit_runs` | Catalog of free/global/constrained fits. Captures round type, reaction group, valtype, and optional fmod run linkage. |
-| `probe_tc_fit_params` | Tall table storing fit parameters, errors, or QC metrics keyed by `fit_run_id`. |
-
-Each time-course task can spawn multiple rounds; the CLI writes one `probe_tc_fit_runs` row per round or scope. Fitted parameters such as `log_kappa` and `log_kdeg`, plus the derived `log_kobs = log_kappa + log_kdeg`, are stored as rows in `probe_tc_fit_params`, making it easy to extend with new metrics.
-
----
-
-## NMR Experiments (`nmr_*`)
+## NMR Experiments
 
 | Table | Purpose |
 |-------|---------|
 | `nmr_reactions` | Experiment definition (reaction type, substrate, buffer, replicate info). |
+| `nmr_reaction_additives` | The additives in each reaction. |
 | `nmr_trace_files` | File registry per reaction and role (decay trace, peak trace, DMS trace). |
-| `nmr_fit_runs` | Each kinetic model execution, including plugin name and status. |
-| `nmr_fit_params` | Tall parameter storage for kinetics outputs (`k_value`, `k_error`, R², etc.). |
 
 The workflow:
 
-1. `nmr_create` registers trace files and reaction metadata.
-2. `nmr_kinetic_fit` draws inputs, stages trace files into a run directory, and executes the degradation or adduction plugin selected by `fit_type`.
-3. Results land in `nmr_fit_runs` (one row per reaction fit) with parameters normalized into `nmr_fit_params`.
+1. The `nmr_create:` block of a create config registers trace files and reaction metadata.
+2. `nmr_kinetic_fit` reads the traces and executes the degradation or adduction plugin selected by `fit_type`.
+3. Results land in your results file, one nmr_kinetic_fit result per reaction, with parameters in `nmr_params`.
 
 ---
 
-## Temperature-Gradient Fits (`tempgrad_*`)
+## Navigating the Stores
 
-| Table | Purpose |
-|-------|---------|
-| `tempgrad_fit_runs` | One record per fitted series of an Arrhenius or two-state fit (fit kind, data source, scope, target label, and the rg/tg/nt it describes). |
-| `tempgrad_fit_params` | Tall parameters and diagnostics per run (activation energy in kcal/mol, slope, intercept, R², RMSE). |
-| `probe_tempgrad_groups` | Temperature-gradient groups (`tg_id`): the reaction groups at each temperature that share construct, buffer, probe, probe concentration and RT protocol. |
+Start from the `v_*` views rather than the tables: they join the files,
+pick each subject's most recent usable result, and name columns with their
+units (`kobs_per_s`, `ea_kcal_per_mol`, `tm_c`). A few orientation tips:
 
-The `v_tempgrad_fits` view gives the latest run per target with unit-suffixed columns (`ea_kcal_per_mol`, `tm_c`, ...).
+- **Start with `nerd status`** to see what ran, and `v_results` for every result with its owner, version and status.
+- **Use the views**: `v_samples`, `v_reaction_groups`, `v_mut_count`, `v_timecourse_rates`, `v_nmr_rates`, `v_tempgrad_fits`, `v_tempgrad_points`, `v_result_uses`. Each value view has an `_all` form with every version.
+- **Tall parameter tables** (`*_params`) include both numeric and text columns. Filter by `param_name` to extract specific values.
+- **Run directories**. Each task writes `qc.json` and `report.html` in `outputs/<label>/<workflow>/<workflow>_<time>__cfg-<hash>/`; `core_artifacts` records their paths.
 
-Arrhenius runs use per-series regression; two-state fits may share baselines and store additional free energy estimates. Every series references the reaction group or source data so you can trace the input pipeline.
+You can also open a store file in a SQLite viewer (DB Browser for SQLite,
+Datasette, TablePlus), read-only: nerd keeps one writer per file.
 
----
-
-## Navigating the Database
-
-Open `nerd.sqlite` in your favorite viewer (DB Browser for SQLite, Datasette, TablePlus). A few orientation tips:
-
-- **Start with `core_tasks`** to see what ran. Use `task_id` to jump to downstream artifacts (`nmr_fit_runs.task_id`, provenance logs under the run directory).
-- **Follow foreign keys**. Most tables use integer IDs with descriptive columns (`rg_label`, `sample_name`) for human readability.
-- **Tall parameter tables** (`*_fit_params`) include both numeric and text columns. Filter by `param_name` to extract specific values.
-- **JSON artifacts**. Tasks also dump companion JSON files in `<output_dir>/<label>/<task>__cfg-.../results`. The SQLite entries are designed to point back to those files via paths stored in metadata tables.
-
-With this structure your analyses are reproducible: rerunning a task updates entries, derived tables stay in sync, and every parameter ties back to the sample and construct that produced it. Use the CLI to orchestrate; use the database to audit, explore, and share.
+With this structure your analyses are reproducible: rerunning a task makes a
+new version instead of overwriting, and every parameter ties back to the
+results, samples and constructs that produced it. Use the CLI to orchestrate;
+use the stores to audit, explore, and share.

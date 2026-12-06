@@ -28,9 +28,10 @@ nerd lab init ~/Dropbox/LucksLab/nerd-lab --name "Lucks Lab"
 ```
 
 Run once, by whoever maintains the lab. Creates `PATH` if needed, `lab.toml`
-(with commented examples), the five `registry/` folders and `saved/`. It
-refuses a folder that already has a `lab.toml`. It does not join the lab:
-run `nerd lab join PATH` next.
+(with commented examples), the five `registry/` folders and `saved/`, and
+writes nerd's [built-in probes](#built-in-probes) (`prb_dms`, `prb_etoh`)
+into `registry/probes/`. It refuses a folder that already has a `lab.toml`.
+It does not join the lab: run `nerd lab join PATH` next.
 
 ## `nerd lab join PATH`
 
@@ -45,7 +46,12 @@ user config knows your name and NetID, it also adds you to
 previous one. `nerd setup --lab PATH` does the same.
 
 Every project you open then uses the lab's executors, defaults and QC
-thresholds, below its own settings.
+thresholds, below its own settings, and `nerd run create` adds the
+definitions it imports to the lab registry.
+
+A lab is optional. Without one, `nerd run create` keeps the definitions it
+imports in the project and warns that no lab is joined, and the built-in
+probes cover `dms` and `etoh`.
 
 If the lab folder later goes missing or cannot be read (for example,
 Dropbox has not synced it yet on a new computer), projects still load and
@@ -130,6 +136,16 @@ changed in place.
 Lab add failed: buffer buf_schwalbe-bistris is already in the registry with different content: ph: 6.5 in the registry, 7.0 here; components: [50 mM bistris, 10 mM MgCl2] in the registry, [50 mM bistris] here.
 hint: Registry entries are never changed in place: the ID comes from the name, so pick another name or use the existing entry (.../registry/buffers/buf_schwalbe-bistris.yaml).
 ```
+
+### Built-in probes
+
+nerd ships two registry entries: the probe `dms` (`prb_dms`, display name
+DMS, solvent etoh) and the untreated control `etoh` (`prb_etoh`). A sample
+sheet can name them without any probe definition, so a new user can import
+before joining a lab. `nerd run create` uses a built-in entry when no lab is
+joined, and when the joined lab has no entry with that ID; a lab's own entry
+always wins. Built-in entries show `added_by: nerd`. Importing does not write
+them into a lab; `nerd lab init` writes them into each new lab.
 
 ### `nerd lab add construct|buffer|additive|probe`
 

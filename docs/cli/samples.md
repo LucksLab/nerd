@@ -96,8 +96,9 @@ create's header aliases, blank rows skipped, a blank `fq_source` meaning
 - `fq_dir` missing, or an R1/R2 file missing in it, with `fq_dir` resolved
   against the sheet;
 - a `construct`, `buffer` or `sequencing_run_name` that names nothing in the
-  project database or in the `--constructs`/`--buffers`/`--runs` sheets.
-  Without either, references are not checked and one warning says so;
+  project's inputs store, your joined lab's registry, or the
+  `--constructs`/`--buffers`/`--runs` sheets. Outside a project and without
+  those sheets, references are not checked and one warning says so;
 - columns create does not know (warning).
 
 Each issue names its file line. Up to 300 are listed; the counts are always
@@ -115,7 +116,9 @@ A CSV or TSV given to `nerd run create` is run as the config
 `{run: {label: <file stem>}, create: {samples: SHEET}}`, read from the
 sheet's directory, so project discovery and paths inside the sheet work as
 for a YAML next to it. The constructs, buffers and sequencing runs it names
-must already be in the database. `--label` overrides the label. A sheet
+must already be in the project's inputs store (or, for constructs and
+buffers, in your joined lab's registry); the probes `dms` and `etoh` are
+built in. Only the project owner can import. `--label` overrides the label. A sheet
 cannot be submitted with `--detach`; write a YAML config for that.
 
 ## config validate

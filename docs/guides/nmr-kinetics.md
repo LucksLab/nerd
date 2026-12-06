@@ -11,7 +11,8 @@ Both assays monitor the integral of known chemical-shift peaks (for example, DMS
 
 ## Data Prep & Registration
 
-Use `nerd run nmr_create` to register:
+Use the `nmr_create:` block of a create config, imported with `nerd run create`
+(or its alias `nerd run nmr_create`; see [NMR reactions](../cli/nmr_create.md)), to register:
 
 - The NMR reaction metadata (reaction type, substrate, buffer, concentrations).
 - Trace files for each role:
@@ -59,15 +60,15 @@ run:
 
 nmr_kinetic_fit:
   fit_type: degradation
-  nmr_reactions: [12]       # IDs from nmr_create
+  nmr_reactions: [dms_schwalbe_25C_rep1]   # nmr_ IDs or kinetic data folders
   plugin: lmfit_deg
   species: dms              # Optional override; defaults to reaction probe
 ```
 
 ### Outputs
 
-- A JSON artifact under `outputs/<label>/nmr_kinetic_fit/.../results`.
-- Database rows in `nmr_fit_runs` (`plugin = lmfit_deg`) and `nmr_fit_params` (parameters such as `k_value`, `tau`, `chisq`).
+- One nmr_kinetic_fit result per reaction in your results file, with the fit (`model = lmfit_deg`) and its parameters (such as `k_value`, `tau`, `chisq`).
+- `qc.json` and `report.html` in the run directory, `outputs/<label>/nmr_kinetic_fit/nmr_kinetic_fit_<time>__cfg-<hash>/`.
 
 ---
 
@@ -110,7 +111,7 @@ run:
 
 nmr_kinetic_fit:
   fit_type: adduction
-  nmr_reactions: [21]
+  nmr_reactions: [ATP_20C_rep1]
   plugin: ode_lsq_ntp_add
   plugin_options:
     k_add_init: 0.003     # Optional initial guesses
@@ -122,18 +123,18 @@ nmr_kinetic_fit:
 
 ### Outputs
 
-- JSON artifact summarizing fitted trajectories and parameters.
-- Database rows in `nmr_fit_runs` (`plugin = ode_lsq_ntp_add`) and `nmr_fit_params` (entries for `k_value` ← \(k_{\text{add}}\), `k_deg`, R², etc.).
-- Diagnostics such as solver status and scaling factors stored in `nmr_fit_params` as text or numeric columns.
+- One nmr_kinetic_fit result per reaction in your results file, with the fit (`model = ode_lsq_ntp_add`) and its parameters (`k_value` ← \(k_{\text{add}}\), `k_deg`, R², etc.).
+- Diagnostics such as solver status and scaling factors stored with the fit's parameters.
+- `qc.json` and `report.html` in the run directory.
 
 ---
 
 ## Interpreting Results
 
-1. **Inspect the JSON artifact** for fitted curves and metadata (species labels, concentrations).
-2. **Query the database**:
-   - `SELECT * FROM nmr_fit_runs WHERE plugin='lmfit_deg'` for degradation runs.
-   - `SELECT * FROM nmr_fit_params WHERE param_name='k_value'` to compare rate constants across experiments.
-3. **Cross-reference reaction metadata** in `nmr_reactions` to verify buffer, substrate, and concentration settings.
+1. **Look at the run's `report.html`** for the fitted rate constants by temperature, and `nerd status` for each reaction's fit, k and R².
+2. **Query the views** (see [Stores, status and queries](../cli/db-and-query.md)):
+   - `nerd query "SELECT reaction_type, temperature_c, k_value, k_error, k_units FROM v_nmr_rates WHERE model = 'lmfit_deg'"` for degradation fits.
+   - `nerd query "SELECT * FROM v_nmr_rates" --csv`, or `nerd export nmr_kinetic_fit --all`, to compare rate constants across experiments.
+3. **Cross-reference reaction metadata**: every `v_nmr_rates` row carries the reaction's buffer, substrate, and concentrations.
 
 Combine these NMR-derived rates with probe time-course fits or temperature-gradient analyses to understand how probe chemistry, adduct formation, and reaction conditions interact across the full pipeline. The CLI keeps every step reproducible—from raw integrals to stored rate constants—so you can iterate on models without losing track of provenance.

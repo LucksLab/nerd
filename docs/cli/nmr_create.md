@@ -1,15 +1,20 @@
-# `nerd run nmr_create`
+# NMR reactions: the `nmr_create:` block
 
-`nerd run nmr_create` registers NMR reactions and their trace files in the database, enabling the downstream `nmr_kinetic_fit` workflow. You can inline reactions in YAML or point to CSV sheets.
+A create config's `nmr_create:` block registers NMR reactions and their trace
+files in the project's inputs store, enabling the downstream `nmr_kinetic_fit`
+workflow. `nerd run create` imports it, alone or beside a `create:` block in
+the same config; `nerd run nmr_create` is the same command. You can inline
+reactions in YAML or point to a CSV sheet.
 
-Full key reference: [reference/nmr_create.md](../reference/nmr_create.md) (generated from the spec).
+Full key reference: [reference/create.md](../reference/create.md#the-nmr_create-block) (generated from the spec).
 
 ```
-nerd run nmr_create PATH/TO/config.yaml
-nerd run nmr_create PATH/TO/config.yaml --dry-run   # list the reactions and traces it would register
+nerd run create PATH/TO/config.yaml
+nerd run create PATH/TO/config.yaml --dry-run   # list the reactions and traces it would register
 ```
 
-The project database (`.nerd/nerd.sqlite`, found from the config's location) is used unless `--db` is given.
+As with every import, only the project owner can run it; see
+[create](create.md).
 
 ---
 
@@ -45,11 +50,20 @@ nmr_create:
 
 | Field | Description |
 |-------|-------------|
-| `reactions` | List of the NMR reactions to ingest (every field above except `trace_files` is required; give `buffer` or `buffer_id`). |
-| `trace_files` | Mapping of trace roles (e.g., `decay_trace`, `peak_trace`, `dms_trace`) to file paths, relative to the config file. Can be `{path, species}` for adduction traces. nmr_create stores the resolved absolute path. |
+| `reactions` | The NMR reactions to import: a list of mappings, or a CSV sheet. Each needs `reaction_type` (`deg` or `add`), `temperature`, `replicate`, `num_scans`, `time_per_read` (min), `total_kinetic_reads`, `total_kinetic_time` (s), `probe`, `probe_conc` (M), `probe_solvent`, `substrate`, `substrate_conc` (M), `buffer`, `nmr_machine` and `kinetic_data_dir`. |
+| `trace_files` | Mapping of trace roles (e.g., `decay_trace`, `peak_trace`, `dms_trace`) to file paths, relative to the config file. Can be `{path, species}` for adduction traces. |
 
-Optional: `mnova_analysis_dir`, `raw_fid_dir` for bookkeeping. Unknown
-reaction keys are errors with a did-you-mean suggestion.
+Optional: `mnova_analysis_dir`, `raw_fid_dir` for bookkeeping, and
+`additives`. Unknown reaction keys are errors with a did-you-mean suggestion.
+`probe` and `buffer` resolve like a sample's (see
+[Registry entries](create.md#registry-entries-constructs-buffers-probes-additives)),
+so the built-in `dms` probe needs no definition. A degradation reaction's
+substrate is `none`.
+
+Local paths (`kinetic_data_dir`, `mnova_analysis_dir`, `raw_fid_dir` and each
+trace file) are stored relative to the project root, so the project works
+from any labmate's copy of the synced folder. A path on another drive is
+stored absolute, with a `path_not_portable` warning.
 
 `search_roots` was removed: a config that still sets it is rejected. Write each
 trace path relative to the config file instead (search root `../data` plus
@@ -59,20 +73,20 @@ trace `nmr/a.csv` becomes `../data/nmr/a.csv`).
 
 ## Outputs
 
-- Rows in `nmr_reactions` (temperature, replicate, buffer, construct association).
-- Trace metadata in `nmr_trace_files` for each role/path/species.
-- Run artifacts and logs under `<output_dir>/<label>/nmr_create_latest/`.
+- One NMR reaction per entry in the inputs store (temperature, replicate, buffer, probe, substrate), with its trace files (role, path, species). Importing the same reactions again changes nothing.
+- `nerd status` lists the NMR reactions under "NMR reactions".
+- `qc.json` and `report.html` in the run directory, `outputs/<label>/create/create_<time>__cfg-<hash>/`.
 
 ---
 
 ## Examples
 
 ```bash
-# Import degradation reactions from CSV
-nerd run nmr_create 01_create_samples/configs/create_nmr_deg_samples.yaml
+# Import degradation reactions
+nerd run create 01_create_samples/configs/create_nmr_deg_samples.yaml
 
-# Inline adduction entries
-nerd run nmr_create 01_create_samples/configs/create_nmr_add_samples.yaml
+# Import adduction reactions
+nerd run create 01_create_samples/configs/create_nmr_add_samples.yaml
 ```
 
-After `nmr_create`, run `nmr_kinetic_fit` with `fit_type: degradation` or `fit_type: adduction` to fit the registered reactions.
+After the import, run `nmr_kinetic_fit` with `fit_type: degradation` or `fit_type: adduction` to fit the registered reactions.

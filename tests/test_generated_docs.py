@@ -42,8 +42,11 @@ def test_agents_md_covers_the_commands_agents_need():
         assert needle in text, needle
     order = [line.split("`")[1] for line in text.splitlines()
              if line.startswith("| ") and line.split("|")[1].strip().isdigit() and "`" in line]
-    assert order.index("create") < order.index("mut_count") < order.index("probe_timecourse")
-    assert order.index("nmr_create") < order.index("nmr_kinetic_fit") < order.index("tempgrad_fit")
+    assert order.index("create") < order.index("mut_count") < order.index("timecourse")
+    assert order.index("create") < order.index("nmr_kinetic_fit") < order.index("tempgrad")
+    assert order.index("timecourse") < order.index("tempgrad")
+    for old in ("probe_timecourse", "tempgrad_fit", "drop", "nmr_create"):
+        assert old not in order, old
 
 
 def test_nerd_init_writes_a_project_agents_md(cli_runner, tmp_path):
@@ -58,18 +61,20 @@ def test_nerd_init_writes_a_project_agents_md(cli_runner, tmp_path):
 def test_hand_written_doc_examples_use_valid_keys():
     import re
 
-    from nerd.specs import block_errors
+    from nerd.specs import REMOVED_WORKFLOWS, SECTION_MODELS, block_errors
 
     problems = []
     for path in [ROOT / "README.md"] + sorted((ROOT / "docs").rglob("*.md")):
-        if "reference" in path.parts:
-            continue
+        if "reference" in path.parts or "design" in path.parts:
+            continue  # design notes quote 0.2 configs on purpose
         for match in re.finditer(r"```ya?ml\n(.*?)```", path.read_text(), re.S):
             data = yaml.safe_load(match.group(1))
             if not isinstance(data, dict):
                 continue
-            for workflow in WORKFLOW_SPECS:
+            for workflow in list(WORKFLOW_SPECS) + list(SECTION_MODELS):
                 if isinstance(data.get(workflow), dict):
                     problems += ["%s: %s" % (path.relative_to(ROOT), line)
                                  for line in block_errors(workflow, data[workflow])]
+            problems += ["%s: %s" % (path.relative_to(ROOT), REMOVED_WORKFLOWS[key])
+                         for key in data if key in REMOVED_WORKFLOWS]
     assert problems == []

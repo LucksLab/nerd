@@ -1,8 +1,10 @@
 # `nerd run nmr_kinetic_fit`
 
 `nmr_kinetic_fit` is the single public workflow for fitting NMR degradation
-and adduction kinetics after reactions and traces have been registered with
-`nmr_create`.
+and adduction kinetics after reactions and traces have been imported (the
+[`nmr_create:` block](nmr_create.md) of a create config). It makes one
+nmr_kinetic_fit result per reaction in your results file
+(`.nerd/results/<netid>.sqlite`).
 
 Full key reference: [reference/nmr_kinetic_fit.md](../reference/nmr_kinetic_fit.md) (generated from the spec).
 
@@ -21,11 +23,12 @@ run:
 
 nmr_kinetic_fit:
   fit_type: degradation  # or adduction
-  nmr_reactions: [1, 2]   # optional; default: every reaction of the fit type
+  # optional; nmr_ IDs or kinetic data folders. Default: every reaction of the fit type
+  nmr_reactions: [dms_schwalbe_25C_rep1, dms_schwalbe_25C_rep2]
 ```
 
-Fits read the absolute trace paths that `nmr_create` stored, so a fit config
-names no paths (`search_roots` is no longer accepted).
+Fits read the trace paths stored by the import, so a fit config names no
+paths (`search_roots` is no longer accepted).
 
 For degradation, the default plugin is `lmfit_deg` and each reaction needs a
 registered `decay_trace`. For adduction, the default plugin is
@@ -38,6 +41,12 @@ block. `lmfit_deg` takes no `plugin_options`; `ode_lsq_ntp_add` takes
 `fit_params` (which no plugin read) is an error that points at
 `plugin_options`.
 
-Artifacts are written beneath
-`<output_dir>/<label>/nmr_kinetic_fit/`, and fit records are stored in
-`nmr_fit_runs` and `nmr_fit_params`.
+`missing_only: true` fits only reactions without an nmr_kinetic_fit result
+yet (from anyone, or from `owner`). Fitting a reaction again with other
+settings makes a new version of its result; an identical config with
+unchanged traces is a cache hit, and `force: true` makes a new version anyway.
+
+Each run directory, `outputs/<label>/nmr_kinetic_fit/nmr_kinetic_fit_<time>__cfg-<hash>/`,
+holds `qc.json` and `report.html`. `v_nmr_rates` shows each reaction's most
+recent usable fit (`k_value`, `k_error`, `k_units`: 1/s for degradation,
+1/(M·s) for adduction), and `nerd export nmr_kinetic_fit` writes it as CSV.

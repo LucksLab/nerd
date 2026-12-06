@@ -17,7 +17,7 @@ credentials never belong in a settings file.
 |---|---|---|---|
 | Lab | `<lab folder>/lab.toml` (a folder everyone syncs, e.g. in Dropbox) | shared executor fields (cluster type, Slurm account and partition, module lines, resources, container runtime), `[defaults.<workflow>]`, `[qc.<workflow>.<check>]` thresholds; plus the `registry/` and `saved/` folders | `nerd lab init`, then by hand |
 | User | `$NERD_CONFIG`, else `$XDG_CONFIG_HOME/nerd/config.toml`, else `~/.config/nerd/config.toml` | your name and NetID, the lab you joined, your personal executor fields (SSH alias, your own `/scratch` folders), recent projects | `nerd setup`, `nerd lab join`, `nerd project new/open` |
-| Project | `<project>/.nerd/project.toml` | name, owner, project ID, database and output paths, project-only overrides | `nerd project new` (= `nerd init`) |
+| Project | `<project>/.nerd/project.toml` | name, owner, project ID, output path, project-only overrides | `nerd project new` (= `nerd init`) |
 
 **Precedence, most specific first:** command-line flag, environment
 variable, project, user, lab, packaged preset. The exception is the executor
@@ -101,7 +101,12 @@ permits overwriting an existing project. Creating a project writes only:
   `prj_...` ID);
 - the configured output directory;
 - `AGENTS.md`, when there is none; and
-- the initialized controller database.
+- the empty inputs store, `.nerd/inputs.sqlite`.
+
+The owner is the one person who imports inputs (`nerd run create`). Everyone
+who runs an analysis in the project, the owner included, gets their own
+results file, `.nerd/results/<netid>.sqlite`, at their first run. See
+[Stores, status and queries](../cli/db-and-query.md).
 
 It also lists the project first in your recent projects. Settings are read
 before anything is written, so a broken user config or lab stops creation
@@ -124,15 +129,17 @@ project_uuid = "prj_0193a5c2e1f07c3a9b5d2e4f6a8b0c1d"
 default_executor = "local"
 
 [paths]
-database = ".nerd/nerd.sqlite"
 output = "outputs"
 
 [executors.local]
 type = "local"
 ```
 
-Projects created before 0.3 have no `owner` or `project_uuid`; they load and
-run as before. The project file may also hold `[containers]`, project-only
+The store files are always under `.nerd/`; there is no database path to set.
+A `[paths].database` left from 0.2 is read only to find a 0.2 database to
+refuse: nerd 0.3 does not read or migrate one, so re-create the project with
+`nerd project new` and import its inputs again with `nerd run create`. The
+project file may also hold `[containers]`, project-only
 `[qc.<workflow>.<check>]` thresholds and `[defaults.<workflow>]` tables.
 Ordinary commands never rewrite it.
 
@@ -239,25 +246,24 @@ scientific tool choices that affect a run should stay in YAML (or
 
 ## Discovery and precedence
 
-Database context resolves in this order:
+The project resolves in this order:
 
-1. explicit `--db` or `--project`;
+1. explicit `--project`;
 2. the project that contains the config file, when the command takes one;
 3. the nearest `.nerd/project.toml` from the current directory or its parents;
-4. `NERD_PROJECT`, then `NERD_DB`;
+4. `NERD_PROJECT`;
 5. otherwise, an actionable error. `nerd run` outside a project fails with
-   "No nerd project found for CONFIG; run `nerd init` or pass --db."
+   "No NERD project found. Run 'nerd init PATH --name NAME' or pass --project PATH."
 
 A config inside one project run from a directory inside another project is an
-error; pass `--project` to choose. A loose `nerd.sqlite` in the current
-directory or its parents is no longer picked up, and runs no longer create
-`<output_dir>/nerd.sqlite`. Read-only
-commands such as `task list`, `task show`, `task logs`, `db path`, `config
-validate`, and `config show` do not create databases or output directories.
+error; pass `--project` to choose. 0.2's `--db` and `NERD_DB` are gone. Read-only
+commands such as `status`, `query`, `export`, `db info`, `task list`,
+`task show`, `task logs`, `config validate`, and `config show` do not create
+store files or output directories.
 
 Because discovery starts at the current directory, synchronous runs, detached
-runs, task inspection, logs, and collection all reach the same controller
-database from nested directories.
+runs, task inspection, logs, and collection all reach the same project's
+stores from nested directories.
 
 ## YAML paths and merge behavior
 
@@ -282,8 +288,8 @@ the workflow the YAML selects. YAML cannot redefine project identity. A YAML
 executor profile with the same name overrides that inherited executor field by
 field, and an explicit `--profile` selects the final executor.
 
-Project identity, root, and database location are excluded from the scientific
-config hash, so moving a project does not cause arbitrary cache misses. The
+Project identity and root are excluded from the scientific config hash, so
+moving a project does not cause arbitrary cache misses. The
 selected effective executor profile, `[defaults]` and container runtime
 settings remain in the hash/provenance inputs, except the executor fields a
 person sets for themselves (`host`, `netid`, `remote_base_dir`,
@@ -307,7 +313,7 @@ nerd config init mut_count --output configs/mut_count.yaml
 Validation checks the root shape, known sections and keys, workflow selection,
 run label, executor references, bundled plugin/engine names, and direct input
 paths where appropriate. Unknown keys include a likely correction when one is
-available. Resolved output reports project ID/root, database, output directory,
+available. Resolved output reports project ID/root, inputs store, output directory,
 config base, workflow and run label, executor, plugin/engine, resolved inputs,
 authored values, and inherited defaults. Secret-shaped values are redacted.
 
@@ -329,9 +335,9 @@ nerd webui create
 The Web UI has four focused workspaces:
 
 ```bash
-nerd webui create  # build sample sheets and create configurations
-nerd webui edit    # correct supported existing database metadata
-nerd webui view    # browse metadata without allowing database writes
+nerd webui create  # build sample sheets and import them into the project
+nerd webui edit    # browse the project's inputs (read-only for now)
+nerd webui view    # browse the project's inputs and results, read-only
 nerd webui analyze # compare modification rates and inspect time courses
 ```
 
@@ -340,40 +346,45 @@ time: analyze uses port 8420, create 8421, edit 8422, and view 8423. Pass
 `--port PORT` to any command when you need a different address.
 
 Add `--project PATH` to any command when launching outside the project. Each
-workspace reads the database and output directory from `.nerd/project.toml` and
-opens already connected. Create mode writes generated configs under `configs/`.
-Those configs inherit project output and executor defaults rather than copying
-them into YAML. The displayed `nerd run create` commands retain the selected
-project and any explicit database override.
+workspace reads the project's store files and output directory from
+`.nerd/project.toml` and opens already connected; there is no database
+override. Create mode writes generated configs under `configs/`. Those configs
+inherit project output and executor defaults rather than copying them into
+YAML. After Generate, the **Import into project** button runs the create task
+on the generated configs (metadata first, then samples), as
+`nerd run create CONFIG` would, and shows what each import added and any
+errors. Only the project owner can import; the displayed `nerd run create`
+commands still work from a terminal.
 
-Edit mode currently supports ID-preserving construct `base_region` corrections
-and records changes in `.nerd/maintenance.jsonl`. Construct sequences are shown
-read-only because changing a referenced biological sequence requires creating a
-new construct revision. View and Analyze modes are read-only at both the
-interface and API layers. Analyze mode compares up to three ShapeMapper runs in
-a scrollable nucleotide bar plot and shows one to three reaction-group time
-courses with optional stored kinetic fits.
+Edit mode browses the project's inputs read-only. Editing inputs in place
+returns in a later release; until then, fix the sheet or config and import it
+again. View and Analyze modes are read-only at both the interface and API
+layers. View mode shows the inputs and everyone's results. Analyze mode
+compares up to three mut_count results in a scrollable nucleotide bar plot and
+shows one to three reaction-group time courses with their stored best fits.
 
 Draft sample-sheet state is stored in `.nerd/sample-draft.json`. Existing
-`.nerd_sample_draft.json` files are still loaded so an in-progress legacy draft
-is not lost during migration. A folder without `project.toml` can still be
-opened explicitly as a legacy project; it continues to use its existing
-`nerd.sqlite` context.
+`.nerd_sample_draft.json` files are still loaded so an in-progress older draft
+is not lost. A 0.2 project is refused, as on the command line.
 
-## Migrating an existing project
+## Moving a 0.2 project to 0.3
 
-Existing configs remain supported. To adopt project discovery without changing
-scientific YAML:
+nerd 0.3 does not read a 0.2 database and has no migration. To carry a 0.2
+analysis forward:
 
-1. run `nerd init PATH --name EKC.07.00.000 --existing`;
-2. if preserving an existing database, edit `paths.database` once to point to
-   it relative to the project root;
-3. optionally move stable output/executor defaults from YAML into
+1. create a new project: `nerd project new PATH --name EKC.07.00.000` (or
+   `--existing` to add it to a folder that has your configs and data but no
+   `.nerd/`);
+2. import the inputs again with `nerd run create` on the same create configs
+   and sheets;
+3. update the analysis configs: `nerd config validate FILE` names each 0.2
+   key and workflow (`probe_timecourse`, `tempgrad_fit`, `overwrite`, ...)
+   with its replacement; see `CHANGELOG.md` for the full list;
+4. optionally move stable output/executor defaults from YAML into
    `project.toml`, and shared executor fields into the lab's `lab.toml`; and
-4. run `nerd config show FILE --resolved` and `nerd executor show NAME` to
-   verify the result.
+5. run `nerd config show FILE --resolved` and `nerd executor show NAME` to
+   verify the result, then rerun the analyses.
 
-Explicit `--db`, config-driven `run.output_dir`, and legacy `run.backend` remain
-compatible. Direct scientific input flags are intentionally deferred: the
+Config-driven `run.output_dir` and legacy `run.backend` remain compatible. Direct scientific input flags are intentionally deferred: the
 current run interface consumes a validated YAML file, and adding broad flag
 parsing would duplicate task-specific normalization.

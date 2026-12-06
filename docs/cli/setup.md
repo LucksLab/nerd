@@ -19,13 +19,19 @@ nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-la
 |---|---|
 | `--name NAME` | Your full name, as labmates know you. Required. |
 | `--netid NETID` | Your NetID, lower case (`abc123`). Required. It fills `{user}` in executor paths and is recorded as the owner of projects you create and as `added_by` on registry entries. |
-| `--lab PATH` | Also join this lab folder (the same as `nerd lab join PATH`). |
+| `--lab PATH` | Also join this lab folder (the same as `nerd lab join PATH`). Optional. |
 | `--json` | Write only JSON to stdout. |
 
 Run it once per computer; run it again to change your name or NetID. It
 rewrites only `[user]` (and `[lab]` with `--lab`) and keeps everything else in
 the file. When you have joined a lab, it also adds you to the lab's
 `registry/people/`.
+
+A lab is optional. nerd ships the probes `dms` and `etoh` as built-in
+registry entries, so after `nerd setup` you can create a project and import
+a sample sheet that uses them without joining a lab. `nerd run create` uses
+the built-ins when no lab is joined, and when the joined lab lacks them (see
+[Built-in probes](lab.md#built-in-probes)).
 
 ## The user config
 
@@ -110,21 +116,25 @@ nerd project new analysis-root --name test --existing --json
 ```
 
 The same command as `nerd init`, with the same options (`--name`,
-`--existing`, `--output-dir`, `--database`, `--json`). It writes
-`.nerd/project.toml` with `owner` (your NetID, or your computer login when
-you have not run `nerd setup`) and `project_uuid` (a global `prj_...` ID),
-the output folder, `AGENTS.md`, and the database, then lists the project first
-in your recent projects. Settings are read before anything is written, so a
+`--existing`, `--output-dir`, `--json`). It writes `.nerd/project.toml` with
+`owner` (your NetID, or your computer login when you have not run
+`nerd setup`) and `project_uuid` (a global `prj_...` ID), the output folder,
+`AGENTS.md`, and the empty inputs store (`.nerd/inputs.sqlite`), then lists
+the project first in your recent projects. The owner is the one person who
+imports inputs into the project; everyone's results go to their own file
+under `.nerd/results/` (see [Stores, status and queries](db-and-query.md)). Settings are read before anything is written, so a
 broken user config or lab stops it with nothing created.
 
 ### `nerd project open [PATH]`
 
 Checks that a project loads (with your user config and lab), lists it first
-in your recent projects, and prints its name, owner, ID, root, database,
-output folder, default executor, executors and lab. `PATH` defaults to the
-current directory and may be the project root or its `.nerd/project.toml`.
-Projects created before 0.3 open normally; their owner and ID are shown as
-`-`.
+in your recent projects, and prints its name, owner, ID, root, inputs store,
+output folder, number of results files, default executor, executors and lab.
+`PATH` defaults to the current directory and may be the project root or its
+`.nerd/project.toml`. For a 0.2 project (one with `.nerd/nerd.sqlite`) it
+reports `inputs_store_exists: no`, and every command that reads or writes the
+stores refuses the project with a hint: nerd 0.3 has no migration, so create
+a new project and import its inputs again.
 
 ### `nerd project list`
 

@@ -19,7 +19,7 @@ runs as a scheduled Quest job. Do not run ShapeMapper directly on a login node.
 
 ```text
 Quest login node
-    -> NERD and nerd.sqlite
+    -> NERD and the project's store files (.nerd/)
     -> Quest job queue
     -> Quest compute node
     -> Singularity and ShapeMapper
@@ -89,13 +89,13 @@ module and create a separate Python environment:
 ```bash
 module purge
 module load mamba/24.3.0
-mamba create --prefix "$HOME/.conda/envs/nerd" -c conda-forge python=3.11 pip --yes
+mamba create --prefix "$HOME/.conda/envs/nerd" -c conda-forge python=3.12 pip --yes
 eval "$(conda shell.bash hook)"
 conda activate "$HOME/.conda/envs/nerd"
 python --version
 ```
 
-The final command should report Python 3.11.
+The final command should report Python 3.12.
 
 You only create the environment once. After a future login, reactivate it with:
 
@@ -156,16 +156,36 @@ cd /scratch/abc123/nerd-work/my-experiment
 
 Replace `abc123` with your NetID.
 
+Tell NERD who you are (once per computer), then make the experiment directory
+a NERD project. Replace the name and NetID with yours:
+
+```bash
+nerd setup --name "Ada Lovelace" --netid abc123
+nerd project new . --name my-experiment --existing
+```
+
+`--existing` allows the project in a directory that already has files (the
+`configs/` folder). This creates:
+
+```text
+/scratch/abc123/nerd-work/my-experiment/.nerd/project.toml
+/scratch/abc123/nerd-work/my-experiment/.nerd/inputs.sqlite
+/scratch/abc123/nerd-work/my-experiment/outputs/
+```
+
+You own the project, so you are the one who imports its samples. A lab folder
+is optional: the probes `dms` and `etoh` are built in. If the lab has a shared
+folder, join it with `nerd lab join PATH` (see [lab](../cli/lab.md)).
+
 Prepare the sample sheet and `configs/create.yaml` described in the
 [sample organization guide](sample-organization.md). FASTQ directories in the
 sample sheet should use their complete Quest paths.
 
-Use the same experiment name and results folder in every configuration:
+Use the same experiment name in every configuration:
 
 ```yaml
 run:
   label: my_experiment
-  output_dir: /scratch/abc123/nerd-work/my-experiment/results
 ```
 
 Register the samples and experiment information:
@@ -175,16 +195,12 @@ nerd run create configs/create.yaml
 ```
 
 The command finishes with a completion summary naming the task ID, what was
-registered, and where the log and database live. See
+imported, and where the log and store live. See
 [Reading NERD output](#reading-nerd-output) if the summary is unfamiliar.
 
-This creates:
-
-```text
-/scratch/abc123/nerd-work/my-experiment/results/nerd.sqlite
-```
-
-The database stores the experiment information and analysis history.
+The samples go into the project's inputs store, `.nerd/inputs.sqlite`. Your
+analysis results and task history go into your own results file,
+`.nerd/results/abc123.sqlite`, which your first analysis run creates.
 
 ## 8. Create the ShapeMapper configuration
 
@@ -198,7 +214,6 @@ Create `configs/mut_count_quest.yaml` with this template. Replace:
 ```yaml
 run:
   label: my_experiment
-  output_dir: /scratch/abc123/nerd-work/my-experiment/results
   executor: quest_login
   threads: 8
   mem_gb: 32
@@ -303,15 +318,15 @@ Submit the job to Quest:
 nerd run mut_count configs/mut_count_quest.yaml --detach --profile quest_login
 ```
 
-NERD prints one field per line. The two identifiers to note are:
+NERD prints the task and where it went. The two identifiers to note are:
 
-- `task_id`: NERD's number for the analysis.
-- `scheduler_id`: Quest's Slurm job ID.
+- the task ID, a string that starts with `tsk_` (for example
+  `tsk_01a248c49aac742c8ec53b31e2017baf`): NERD's name for the analysis;
+- the scheduler ID: Quest's Slurm job ID.
 
-The surrounding lines — `task_state`, `attempt`, `attempt_state`, `executor`,
-and `executor_type` — describe where the job is and which profile submitted it.
+The other lines give the task's state, attempt and executor.
 
-Write down the task ID. Adding `--json` prints the same information as a single
+Write down the task ID; `nerd task list` shows it again later. Adding `--json` prints the same information as a single
 JSON document, which is easier to capture in a script.
 
 The command returns after submission; it does not wait
@@ -337,9 +352,12 @@ cd /scratch/abc123/nerd-work/my-experiment
 Check the task:
 
 ```bash
-nerd task show <task-id> --db ./results/nerd.sqlite
-nerd task logs <task-id> --db ./results/nerd.sqlite --tail 200
+nerd task show <task-id>
+nerd task logs <task-id> --tail 200
 ```
+
+Run these from the experiment directory (or anywhere inside it), so NERD finds
+the project. `<task-id>` is the full `tsk_...` ID.
 
 Common states are:
 
@@ -352,7 +370,7 @@ Common states are:
 List every recorded task with:
 
 ```bash
-nerd task list --db ./results/nerd.sqlite
+nerd task list
 ```
 
 ## 13. Collect and check the results
@@ -360,23 +378,32 @@ nerd task list --db ./results/nerd.sqlite
 When the task reports `awaiting_collection`, run:
 
 ```bash
-nerd task collect <task-id> --db ./results/nerd.sqlite
+nerd task collect <task-id>
 ```
 
 Because NERD and the job are both using Quest storage, collection does not need
 to transfer the results to another computer. NERD checks the expected
-ShapeMapper output files and adds the results to `nerd.sqlite`.
+ShapeMapper output files and records one mut_count result per sample in your
+results file, `.nerd/results/abc123.sqlite`.
 
 The task becomes `completed` only after those checks pass. If an expected file
-is missing, NERD reports `validation_failed` instead.
+is missing, the attempt becomes `validation_failed` instead.
+
+Check what was counted:
+
+```bash
+nerd status
+```
 
 Important files include:
 
-- ShapeMapper outputs under the experiment's results directory.
+- ShapeMapper outputs under the run directory in `outputs/my_experiment/mut_count/`.
 - `command.log`, containing messages from the Quest job.
+- `qc.json` and `report.html`, the run's QC checks and read-depth plots.
 - `.nerd-container-provenance.json`, recording the exact ShapeMapper package
   and Singularity version.
-- `nerd.sqlite`, containing experiment information and analysis history.
+- `.nerd/inputs.sqlite` and `.nerd/results/abc123.sqlite`, containing the
+  experiment information, the results and the analysis history.
 
 Copy important final results out of `/scratch` to the appropriate lab project
 directory or another backed-up location.
@@ -386,13 +413,13 @@ directory or another backed-up location.
 Cancel a submitted or running attempt:
 
 ```bash
-nerd task cancel <task-id> --db ./results/nerd.sqlite
+nerd task cancel <task-id>
 ```
 
 Retry a failed, cancelled, or validation-failed task:
 
 ```bash
-nerd task retry <task-id> --db ./results/nerd.sqlite
+nerd task retry <task-id>
 ```
 
 NERD keeps the earlier attempt and its logs.
@@ -406,18 +433,17 @@ without `--detach` — end with a short completion summary instead of stopping
 after the last progress line:
 
 ```text
-create: completed (task 1, my_experiment)
-counts: attempted=42, buffers_created=2, buffers_updated=0, constructs_created=3,
-constructs_updated=0, derived_samples_processed=12, failed=0, samples_created=24,
-samples_updated=0, sequencing_runs_created=1, sequencing_runs_updated=0, skipped=0,
-succeeded=42
+create: completed (task tsk_01a248c47d88774cb822badbe83d6316, my_experiment)
+counts: nmr_reactions=0, nmr_trace_files=0, people=1, reaction_group_members=24,
+reaction_groups=3, registry=4, samples=24, sequencing_runs=1
+metrics: inputs, results (see --json)
 qc: not_configured=3
 qc: 3 check(s) have no threshold and only report their observed value; see qc.json in the run directory.
 elapsed: 3.412s
-log: /scratch/abc123/nerd-work/my-experiment/results/run_logs/2026-08-19T10-14-02__cfg-a1b2c3d.log
-database: /scratch/abc123/nerd-work/my-experiment/results/nerd.sqlite
-artifacts: /scratch/abc123/nerd-work/my-experiment/results/my_experiment/create/create___cfg-a1b2c3d, /scratch/abc123/nerd-work/my-experiment/results/my_experiment/create/create___cfg-a1b2c3d/command.log, /scratch/abc123/nerd-work/my-experiment/results/my_experiment/create/create___cfg-a1b2c3d/created_objects.json, /scratch/abc123/nerd-work/my-experiment/results/my_experiment/create/create___cfg-a1b2c3d/created_objects.log
-next: nerd task show 1
+log: /scratch/abc123/nerd-work/my-experiment/outputs/run_logs/2026-08-19T10-14-02__cfg-a1b2c3d.log
+store: /scratch/abc123/nerd-work/my-experiment/.nerd/inputs.sqlite
+artifacts: /scratch/abc123/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d, /scratch/abc123/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d/qc.json, /scratch/abc123/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d/report.html
+next: nerd task show tsk_01a248c47d88774cb822badbe83d6316
 ```
 
 `counts` and `artifacts` are each printed as one long line; they are wrapped
@@ -428,14 +454,15 @@ Reading the summary:
 - The first line gives the workflow, its final status, the NERD task ID, and the
   `run.label` from the configuration file.
 - `counts` reports only numbers NERD can confirm from the run itself, sorted by
-  name. `attempted`, `succeeded`, `failed`, and `skipped` always appear; the
-  remaining keys depend on the workflow.
+  name. For `create` they are the new rows per table; for the analysis
+  workflows `attempted`, `succeeded`, `failed`, `skipped` and `cached` appear.
 - `elapsed` is the wall-clock time for the run.
 - `log` is the run log for this invocation, written under `run_logs` inside the
-  configured `output_dir`.
-- `database` is the absolute path of the `nerd.sqlite` NERD selected.
-- `artifacts` lists the run directory first, then `command.log`, then any files
-  the workflow produced.
+  project's output directory.
+- `store` is the store file the task recorded in: the inputs store for
+  `create`, your results file for the analysis workflows.
+- `artifacts` lists the run directory first, then `qc.json` and `report.html`,
+  then any other files the workflow produced.
 - `next` suggests the command to run afterwards.
 
 A `tool:` line appears only for workflows that drive an external program. A
@@ -446,9 +473,10 @@ and any problems appear as `warning [code]: ...` or `failure [code]: ...` lines.
 Statuses you may see:
 
 - `completed`: everything succeeded.
-- `cached`: an identical configuration already finished, so nothing was rerun.
-  The counts show `skipped=1`, and the `next:` line points at the earlier task
-  that already produced the result.
+- `cached`: you already have an identical result for every subject (same
+  settings, same inputs), so nothing was rerun. The counts show how many
+  results were `cached`; `force: true` in the workflow block reruns.
+- `completed_with_warnings`: everything succeeded, but a QC check warned.
 - `partial_success`: some items succeeded and some failed.
 - `failed`: the workflow did not finish.
 
@@ -483,43 +511,33 @@ record on disk. Note that `--log-file` replaces the automatic
 `run_logs/<timestamp>__cfg-<hash>.log` file rather than adding to it, and the
 summary's `log:` line names whichever file was used.
 
-### Choosing the database
+### Choosing the project
 
-Every command needs to know which `nerd.sqlite` to use. NERD resolves it in this
+Every command needs to know which project to use. NERD resolves it in this
 order:
 
-1. `--db PATH`.
-2. `--project DIR`, which means `DIR/nerd.sqlite` (or `DIR/.nerd/nerd.sqlite`).
-3. An existing `nerd.sqlite` — or `.nerd/nerd.sqlite` — found in the current
-   directory or any parent directory.
-4. The `NERD_DB` or `NERD_PROJECT` environment variable.
-5. For `nerd run`, the `run.output_dir` in the configuration file.
+1. `--project DIR`.
+2. The project that contains the configuration file, for `nerd run`.
+3. The nearest `.nerd/project.toml` in the current directory or any parent
+   directory.
+4. The `NERD_PROJECT` environment variable.
 
-`--db` and `--project` work either globally or on the individual command, so
-both of these are valid:
-
-```bash
-nerd --project ./results task list
-nerd task list --project ./results
-```
-
-Because this guide keeps the database in `./results`, `--project ./results` is a
-shorter equivalent of `--db ./results/nerd.sqlite`. Setting it once per session
-avoids repeating either flag:
+So commands run anywhere inside the experiment directory find the project.
+From elsewhere, pass `--project`, or set it once per session:
 
 ```bash
-export NERD_PROJECT=/scratch/abc123/nerd-work/my-experiment/results
+nerd task list --project /scratch/abc123/nerd-work/my-experiment
+export NERD_PROJECT=/scratch/abc123/nerd-work/my-experiment
 ```
 
-To confirm which database a command would use, and what it contains:
+To see the project's store files and what they contain:
 
 ```bash
-nerd db path --project ./results
-nerd db info --project ./results
+nerd db info
+nerd db summary
 ```
 
-Both refuse to create a database; they fail if none exists at the resolved
-location.
+Neither creates a store file. 0.2's `--db` option is gone.
 
 ### Machine-readable output
 
@@ -530,13 +548,13 @@ and `nerd image inspect` / `nerd image prepare`:
 
 ```bash
 nerd run mut_count configs/mut_count_quest.yaml --detach --profile quest_login --json
-nerd task show <task-id> --db ./results/nerd.sqlite --json
-nerd task list --db ./results/nerd.sqlite --json
+nerd task show <task-id> --json
+nerd task list --json
 ```
 
 `nerd task logs` has no `--json`; it prints the log text as-is.
 
-The fields are stable within schema version 1.x. See the
+The fields are stable within schema version 2.x. See the
 [output and JSON contract](../cli/output-contract.md) for the full schema.
 
 ### Exit codes
@@ -544,8 +562,9 @@ The fields are stable within schema version 1.x. See the
 A synchronous `nerd run` exits with:
 
 - `0` when the workflow completed or was cached.
+- `3` when it completed with QC warnings.
 - `2` on partial success.
-- `1` on failure.
+- `1` on failure (including `failed_qc`).
 
 A detached `nerd run ... --detach` exits `0` once the job is submitted; it does
 not wait for the result. `nerd plugin doctor` and `nerd image inspect` exit `1`
@@ -557,8 +576,7 @@ parsing its text output.
 
 ### Older command names
 
-Earlier notes may use the flat command names. They still work, but each one
-prints a deprecation notice on standard error and will be removed:
+Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG` now runs the project checks of [doctor](../cli/doctor.md)); use these:
 
 | Old | Use instead |
 | --- | --- |
@@ -623,7 +641,7 @@ Lucks Lab allocation.
 Read the end of the job log:
 
 ```bash
-nerd task logs <task-id> --db ./results/nerd.sqlite --tail 200
+nerd task logs <task-id> --tail 200
 ```
 
 Look for a missing file, memory error, or ShapeMapper error. Send the task ID,

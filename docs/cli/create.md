@@ -1,15 +1,18 @@
 # `nerd run create`
 
-`nerd run create` ingests metadata (constructs, buffers, sequencing runs, samples) into the project database. It is typically the first workflow you run when setting up a new analysis.
+`nerd run create` imports inputs (constructs, buffers, probes, sequencing runs, samples, reaction groups and NMR reactions) into the project's inputs store. It is typically the first workflow you run when setting up a new analysis.
 
 Full key reference: [reference/create.md](../reference/create.md) (generated from the spec).
 
 ````bash
 nerd run create PATH/TO/config.yaml
 nerd run create PATH/TO/config.yaml --dry-run   # show what would be imported; writes nothing
+nerd run create PATH/TO/samples.csv             # a sample sheet, without a YAML config
 ````
 
-The project database (`.nerd/nerd.sqlite`, found from the config's location) is used unless `--db` is given.
+The inputs store is `.nerd/inputs.sqlite` in the project that contains the config (or `--project DIR`). Only the project owner imports inputs: for anyone else, `create` stops with an error naming the owner. Everyone else records their results in their own results file (see [Stores, status and queries](db-and-query.md)).
+
+`nerd run nmr_create` is the same command; see [NMR reactions](nmr_create.md) for the `nmr_create:` block.
 
 ---
 
@@ -29,23 +32,22 @@ create:
   derived_samples: derived.csv      # optional
 ```
 
-- **`run` block** – standard NERD metadata (label, output directory, execution backend, resources).
-- **`create` block** – describes what to import, under the section keys `samples`, `constructs`, `buffers`, `sequencing_runs` and `derived_samples` (the singular spellings are errors). Values can be inline objects _or_ CSV filenames relative to the config. Paths inside a sheet (`fq_dir`, `nt_info`) are relative to the sheet.
+- **`run` block** – standard NERD metadata (label, output directory, executor).
+- **`create` block** – describes what to import, under the section keys `samples`, `constructs`, `buffers`, `probes`, `additives`, `sequencing_runs`, `reaction_groups` and `derived_samples` (the singular spellings are errors). Values can be inline objects _or_ CSV filenames relative to the config. Paths inside a sheet (`fq_dir`, `nt_info`) are relative to the sheet.
 
 ### CSV Mode
 
-When a value is a string (e.g., `samples: probing_samples.csv`), `nerd create` treats it as a sheet:
+When a value is a string (e.g., `samples: probing_samples.csv`), `create` treats it as a sheet:
 
-- `buffers.csv` → inserted into `meta_buffers`.
-- `constructs.csv` → inserted into `meta_constructs` (optionally with `nt_info` paths).
-- `sequencing_runs.csv` → inserted into `sequencing_runs`.
-- `probing_samples.csv` → inserted into `sequencing_samples`, plus derived `probe_reactions`/`probe_reaction_groups`.
+- `buffers.csv`, `constructs.csv` (optionally with `nt_info` paths) → registry definitions (see below).
+- `sequencing_runs.csv` → the `sequencing_runs` table.
+- `probing_samples.csv` → the `samples` table, plus the `reaction_groups` their `reaction_group` labels name.
 
-Columns should match the spreadsheet headers (see `examples/create_all_samples/to_import/`). Extra columns are ignored; missing required columns raise errors.
+Sample sheet columns: `sequencing_run_name`, `sample_name`, `fq_source`, `fq_dir`, `r1_file`, `r2_file`, `reaction_group`, `temperature`, `replicate`, `reaction_time`, `probe`, `probe_concentration`, `RT`, `treated`, `buffer`, `construct`, `done_by`, and the optional `additives` (e.g. `ZTP:1mM`) and `varies` (`time`, `temperature`, `probe_concentration` or `additive:<name>`). `nerd samples check SHEET` checks a sheet before you import it.
 
 ### YAML Mode
 
-You can inline dictionaries instead of CSV files:
+You can inline mappings instead of CSV files:
 
 ```yaml
 create:
@@ -58,7 +60,7 @@ create:
     - family: HIV
       name: fourU_new
       version: 2
-      sequence: ACTG...
+      sequence: ggtgtaAGGTTGAACTTTTGAATAGTGgtaaag
       disp_name: 4U_wt
       nt_info: fourU_wt_nt.csv     # optional relative path
 ```
@@ -67,28 +69,37 @@ Inline mode is best for small test cases; CSV mode scales better for large studi
 
 ---
 
-## Sample Ingestion Details
+## Registry entries: constructs, buffers, probes, additives
 
-When loading samples from CSV:
+Constructs, buffers, probes and additives are registry entries. A sample names them (by `name`, `disp_name` or ID), and `create` resolves each reference, in order, against:
 
-- `fq_source` selects `local`, `remote_hpc:<configured alias>`, or the reserved `sra` placeholder. Omitted values remain backward-compatible and default to `local`.
-- Local FASTQ directories and both read files are checked on this computer. Remote HPC directories and reads are checked through their configured SSH alias.
-- `sequencing_run_name` is used to look up (or create) sequencing runs.
-- `construct` and `buffer` names are resolved against the database (using either `disp_name` or `name`). Missing references throw errors before any reactions are inserted.
-- `reaction_group` labels are turned into `probe_reaction_groups`, and each sample becomes a row in `probe_reactions` with the associated metadata (`temperature`, `reaction_time`, etc.).
+1. the definitions in this import;
+2. the copies already in the project's inputs store;
+3. your joined lab's registry (`nerd lab join`; see [lab](lab.md));
+4. nerd's built-in entries: the probes `dms` and `etoh` (the untreated control).
 
-If you omit constructs or buffers in the sheet, you may supply defaults in the YAML; otherwise, `nerd create` requires every sample to specify a valid reference.
+So a new user can import without a lab: a sheet whose probes are `dms` and `etoh` needs no probe definitions. A lab's own entry always wins over a built-in one.
+
+Each used entry is copied into the project, so the project keeps working without the lab folder. With a lab joined, the import's own definitions are also added to the lab registry. Without one they stay in the project, with a warning; join a lab later and import again to add them. A definition that differs from the lab's entry with the same ID is an error: registry entries are never changed in place.
 
 ---
 
-## Trace of Inserted Objects
+## Sample Ingestion Details
 
-The task writes two log files in the run directory:
+When loading samples:
 
-- `created_objects.json`
-- `created_objects.json` (and a human-readable `created_objects.log`)
+- `fq_source` selects `local`, `remote_hpc:<configured alias>`, or the reserved `sra` placeholder. Omitted values default to `local`.
+- Local FASTQ directories and both read files are checked on this computer (`check_files: false` skips this). Remote HPC directories and reads are checked through their configured SSH alias.
+- `sequencing_run_name` must name a sequencing run in this import or already in the project.
+- `construct`, `buffer` and `probe` are resolved as described above. Every missing reference is reported (with the rows that use it) before anything is written.
+- `reaction_group` labels become reaction groups; a group's `varies` says which condition changes across its samples (time for a timecourse).
+- Importing the same rows again changes nothing: they are reported as `unchanged`.
 
-Both summarize how many buffers, constructs, sequencing runs, and samples were created or updated. Use them to confirm the import before running downstream tasks.
+---
+
+## What the import reports
+
+`--dry-run` lists, per table, what would be new and what is unchanged, and every error and warning, and writes nothing. A real run prints the same counts in its summary; `--json` puts the whole import report under `metrics.inputs`. The run directory holds `qc.json` and `report.html`.
 
 ---
 
@@ -96,13 +107,13 @@ Both summarize how many buffers, constructs, sequencing runs, and samples were c
 
 | Option | Description |
 |--------|-------------|
-| `CONFIG_PATH` | Path to the YAML config (required). |
-| `--db` | SQLite database path; defaults to the project database. |
+| `CONFIG_PATH` | Path to the YAML config or a sample sheet (required). |
+| `--project` | Project directory; defaults to the project that contains the config. |
+| `--label` | `run.label` for `nerd run create SHEET.csv` (default: the sheet's file stem). |
 | `--dry-run` | Validate and list what would be imported, without writing. |
+| `--json` | Write only the JSON summary to stdout. |
 | `--verbose` | Enables DEBUG logging. |
 | `--log-file` | Write logs to a custom path. |
-
-Because `nerd run create` runs inside the CLI’s task framework, you can also set `threads`, `mem_gb` and `time` in the `run` section to scale the job.
 
 ---
 
@@ -116,4 +127,4 @@ nerd run create 01_create_samples/configs/create_meta.yaml
 nerd run create 01_create_samples/configs/create_probing_samples.yaml
 ````
 
-Once metadata is ingested, you’re ready to run `nmr_*` or `probe_timecourse` tasks on the same database.
+Once the inputs are imported, you're ready to run `mut_count`, `nmr_kinetic_fit`, `timecourse` and `tempgrad` on the same project.

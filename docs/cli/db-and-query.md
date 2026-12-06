@@ -1,78 +1,132 @@
-# Database inspection and queries
+# Stores, status and queries
 
-`nerd db` and `nerd query` read the project database without changing it.
-Select the database with `--db PATH` or `--project DIR`, as elsewhere in the
-CLI. Only `nerd db migrate` writes.
+A nerd project keeps its records in SQLite files under `.nerd/`. `nerd status`,
+`nerd query`, `nerd export` and `nerd db` read all of them together and never
+change them. Select the project with `--project DIR`, as elsewhere in the CLI;
+by default it is the project around the working directory.
+
+## The store files
+
+| File | Who writes it | What it holds |
+| --- | --- | --- |
+| `.nerd/inputs.sqlite` | the project owner, with `nerd run create` | constructs, buffers, probes, additives, sequencing runs, samples, reaction groups, NMR reactions, and the owner's create tasks |
+| `.nerd/results/<netid>.sqlite` | that person, with any other workflow | every mut_count, timecourse, nmr_kinetic_fit and tempgrad result they made, and their task records |
+
+`nerd project new` creates the inputs store, owned by the project owner. A
+person's results file is created by their first run, so several people can
+analyze one project (a shared Dropbox folder, say) without writing to the same
+file. A results file is read only when it is named after its owner; other
+`*.sqlite` files in `.nerd/results/`, such as a Dropbox "conflicted copy", are
+skipped, and `nerd db check` lists them.
+
+Results are versioned. Running a workflow again on the same subject (a sample,
+reaction group, NMR reaction or series) with changed inputs or settings makes a
+new version; an identical run is a cache hit and records nothing new
+(`force: true` in the workflow block makes a new version anyway). Every read
+uses, for each subject, **the most recent usable result** (`completed` or
+`completed_with_warnings`) from anyone, unless you narrow it with `--owner` or
+`--task-id`.
+
+**0.2 databases.** nerd 0.3 does not read a 0.2 database (`.nerd/nerd.sqlite`)
+and has no migration. Every command refuses a 0.2 project with one line and a
+hint: create a new project with `nerd project new` and re-import its samples
+with `nerd run create`.
+
+## Commands
 
 | Command | What it shows |
 | --- | --- |
-| `nerd db path` | The resolved database file. |
-| `nerd db info [--json]` | Schema version, `nerd_meta` and row counts per table. |
-| `nerd db schema [--json]` | Every table and view with column types, meaning and units, plus the fit parameter names (`fit_params` in JSON). |
-| `nerd db summary [--json]` | Counts per domain, site fits per round, best fits per round, NMR fits per plugin and status, tasks per state and the latest task. |
-| `nerd db migrate [--dry-run] [--json]` | Upgrades the schema, backing the file up first. |
+| `nerd status [--group LABEL] [--owner NETID] [--json]` | The QC matrix: each reaction group's mut_count, timecourse and tempgrad state, and each NMR reaction's fit and tempgrad state. |
+| `nerd db info [--json]` | Each store file: role, owner, schema version, the nerd version that made it, row count and path. |
+| `nerd db schema [--json]` | Every store table and `v_*` view with column types, meaning and units, plus the fit parameter names (`fit_params` in JSON). |
+| `nerd db summary [--json]` | Counts across every file: inputs, results by step, status, owner and pick, fits per round or kind, tasks per state and the latest task. |
+| `nerd db check [--json]` | Checks that every reference between the files resolves (a result's uses, subject and task). Exits 1 when one does not. |
 | `nerd query "<SQL>" [--limit N] [--json \| --csv]` | Rows from one read-only `SELECT` or `WITH` statement. |
 
-`db schema` and `db summary` also work on a database that still needs
-`nerd db migrate`. The exports, the web UI and the `v_*` views need the
-current schema; they tell you to migrate when it is older.
+`nerd status` marks each cell:
+
+| Mark | Meaning |
+| --- | --- |
+| `✓` | done: every subject has a usable result |
+| `⚠` | done, with warnings (`completed_with_warnings` or a QC warn) |
+| `◐` | partial: some subjects done |
+| `…` | running: a result is pending or running |
+| `✗` | failed (or failed QC), none usable |
+| `·` | not run |
+| `–` | does not apply to this row |
+
+A mut_count cell counts samples (`7/7`). A timecourse cell adds the round its
+fits reached (`C`onstrained, `G`lobal or `F`ree), and `*` when it is stale:
+the mut_count results it used are no longer each sample's most recent. The
+`latest` column names the owner and version of the newest selected result.
+`--json` writes the matrix (schema 2.0).
+
+`nerd db check` reports errors (`dangling_use`, `dangling_subject`,
+`dangling_task`, `duplicate_result`), warnings (`unknown_person`, for a
+`done_by` or `added_by` that names no single person) and the files it skipped
+(`skipped_file`).
 
 ## Canonical views
 
-Start queries from these views rather than the tall `*_fit_params` tables.
-Column names carry their units (`_per_s`, `_c` for °C, `_m` for molar,
-`_kcal_per_mol`); `ln_*` columns are natural logs. `nerd db schema` lists the
-meaning and units of every column, and the same rows are in the
-`meta_dictionary` table.
+Start queries from these views rather than the store tables. Column names
+carry their units (`_per_s`, `_s`, `_c` for °C, `_m` for molar,
+`_kcal_per_mol`, `_k`); `ln_*` columns are natural logs. `nerd db schema`
+lists the meaning and units of every column.
 
 | View | One row per | Highlights |
 | --- | --- | --- |
-| `v_probe_site_rates` | site (rg_id, nt_id, valtype): its best probe time-course fit | `kobs_per_s`, `ln_kobs`, `kdeg_per_s`, `kappa`, their errors, `r2`, `temperature_c`, `probe_conc_m`, `best_fit_kind`, `best_round`, `reached_constrained`, `round_note` |
-| `v_probe_modrates` | nucleotide and valtype, from the latest mut_count run of each sample | `fmod`, `read_depth`, `outlier`, `reaction_time_s`, reaction metadata |
-| `v_nmr_rates` | latest completed fit per (reaction, plugin, species, model) | `k_value`, `k_error`, `k_units` (1/s for `lmfit_deg`, 1/(M·s) for `ode_lsq_ntp_add`), `r2` |
-| `v_tempgrad_fits` | latest fit per target (fit kind, data source, fit name, series label) | `ea_kcal_per_mol`, `slope_k`, `intercept_ln_per_s`, `dh_kcal_per_mol`, `tm_c`, errors, `r2` |
+| `v_samples` | sample (and derived sample) | conditions, `reaction_groups`, `additives`, FASTQ paths |
+| `v_reaction_groups` | reaction group | `rg_label`, `varies`, fixed conditions, `n_samples`, `n_treated`, `n_untreated` |
+| `v_results` | result header, from every file | `step`, `subject_label`, `owner`, `version`, `status`, `is_latest`, `n_uses`, `qc_warn`, `qc_fail` |
+| `v_mut_count` | nucleotide and valtype of each sample's selected mut_count result | `fmod`, `read_depth`, `outlier`, the sample's conditions |
+| `v_timecourse_rates` | site and valtype: its best fit in each group's selected timecourse result | `kobs_per_s`, `ln_kobs`, `kdeg_per_s`, `kappa`, their errors, `r2`, `temperature_c`, `best_fit_kind`, `best_round`, `reached_constrained`, `round_note` |
+| `v_nmr_rates` | fit in each NMR reaction's selected nmr_kinetic_fit result | `k_value`, `k_error`, `k_units` (1/s for `lmfit_deg`, 1/(M·s) for `ode_lsq_ntp_add`), `kdeg_per_s`, `r2`, `fit_status` |
+| `v_tempgrad_fits` | Arrhenius or two-state curve in each series' selected tempgrad result | `series_key`, `ea_kcal_per_mol`, `slope_k`, `intercept_ln_per_s`, `dh_kcal_per_mol`, `tm_c`, errors, `r2` |
+| `v_tempgrad_points` | temperature point of each selected series | the value, `value_units` and the result it came from |
+| `v_result_uses` | use of one result by another | the used result's step, owner, version and status, and `resolved` |
 
-**Breaking change.** The views `probe_tc_fits_view` and
-`tempgrad_2statefit_params_view` were removed. Use `v_probe_site_rates` and
-`v_tempgrad_fits` instead (two-state melts are the rows with
-`fit_kind = 'two_state_melt'`).
+Each value view also has an `_all` form (`v_mut_count_all`,
+`v_timecourse_rates_all`, `v_nmr_rates_all`, `v_tempgrad_fits_all`,
+`v_tempgrad_points_all`) with every version and status. Every row carries
+`result_id`, `owner`, `version`, `status`, `pick`, `created_at` and `task_id`.
+`v_probe_modrates` and `v_probe_site_rates` keep the 0.2 names and columns for
+old queries.
 
-### Which probe fit is "best"
+Renames from 0.2: `fit_run_id` and `fmod_run_id` are `result_id`; `nt_id` is
+gone (a nucleotide is its construct and `site`); `to_drop` is gone (an
+excluded sample is a use with role `excluded`); in `v_tempgrad_fits`,
+`rg_id` and `tg_id` are `series_key`.
 
-A probe_timecourse task stores one fit per site for each round it runs:
-free, global (or profiled global), and constrained. `probe_tc_fit_runs.is_best`
-marks the one fit per (rg_id, nt_id, valtype) that every reader uses: the
-`v_probe_site_rates` view, `nerd export probe_timecourse`, the web UI and, by
-default, `tempgrad_fit`. Among the site's runs that have a finite `kobs`, the
-best one is:
+### Which timecourse fit is "best"
 
-1. from the newest task;
-2. then from the latest round: constrained, then global or profiled global,
-   then free;
-3. then the newest run.
-
-So a newer task wins even if it stopped at an earlier round. You can always
-see where the best fit stopped:
+A timecourse result stores one fit per site for each round it runs: free,
+global (or profiled global), and constrained. When it is recorded, one fit
+per (site, valtype) is marked best: among the site's fits that have a finite
+`kobs`, the one from the latest round (constrained, then global or profiled
+global, then free), ties going to the later fit. `v_timecourse_rates`,
+`nerd export timecourse`, the web UI and, by default, `tempgrad` use it.
+Across results, the reaction group's most recent usable result wins, even if
+it stopped at an earlier round. You can always see where the best fit stopped:
 
 - `best_round` is `free`, `global`, `global_profiled` or `constrained`, and
   `reached_constrained` is 1 only for constrained fits.
 - `round_note` gives the stored status and note of the later rounds of the
-  same task, for example
+  same result, for example
   `round3_constrained: skipped - No constrained kdeg value supplied or produced by round 2.`,
   and the reason a later per-site fit gave no `kobs`. It is NULL when no
-  later round was stored, which usually means the task did not request one.
+  later round was stored, which usually means the run did not request one.
 
 For a site whose own fit has no kdeg, `kdeg_per_s` and its error come from
-the shared kdeg of the same task and round, then from the task's global
-round.
+the shared kdeg of the same round, then from the result's global round.
 
 ## `nerd query`
 
 ```bash
 nerd query "SELECT rg_label, site, base, kobs_per_s, best_round
-            FROM v_probe_site_rates WHERE reached_constrained = 0"
+            FROM v_timecourse_rates WHERE reached_constrained = 0"
 nerd query "SELECT * FROM v_nmr_rates" --json
-nerd query "SELECT sample_name, site, fmod FROM v_probe_modrates" --csv > fmod.csv
+nerd query "SELECT sample_name, site, fmod FROM v_mut_count" --csv > fmod.csv
+nerd query "SELECT step, owner, COUNT(*) FROM v_results GROUP BY step, owner"
 ```
 
 At most `--limit` rows (default 1000) are returned; a note on stderr says
@@ -81,7 +135,8 @@ when more exist. `--json` prints `columns`, `rows`, `row_count`, `limit` and
 
 The query cannot change anything:
 
-- the database is opened read-only (`mode=ro` and `PRAGMA query_only`);
+- every store file is opened read-only (`mode=ro`), and the connection is set
+  `PRAGMA query_only`;
 - the statement must be a single statement starting with `SELECT` or `WITH`,
   so `PRAGMA`, `ATTACH`, `VACUUM INTO`, `BEGIN` and every write statement are
   refused;

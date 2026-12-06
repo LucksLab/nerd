@@ -17,7 +17,7 @@ status. Selection options such as `global_filters.r2_threshold` or
 | `not_configured` | No threshold is set; the observed value is reported only. |
 | `pass` | The observed value meets every configured level. |
 | `warn` | The value is past the `warn` level (or nothing could be observed). The run becomes `completed_with_warnings` (exit 3). |
-| `fail` | The value is past the `fail` level. The run becomes `failed_qc` (exit 1); its results stay in the database but are never reused from the cache. |
+| `fail` | The value is past the `fail` level. The run becomes `failed_qc` (exit 1); its results are kept in your results file with status `failed_qc`, and reads skip them. |
 
 Each check has a fixed direction, shown as `comparator`: `>=` means higher
 values pass (for example `r2_median`), `<=` means lower values pass (for
@@ -26,23 +26,26 @@ full status and exit-code table.
 
 ## Setting thresholds
 
-Thresholds can be set project-wide in `.nerd/project.toml` and overridden per
-config in the workflow block's `qc:` mapping. Each check takes `warn` and/or
-`fail`; a few also take a parameter that defines what they observe
-(`floor`). A per-config value replaces the project value for the same check
-and level. Unknown check names or keys are rejected with a suggestion.
+Thresholds can be set lab-wide in `lab.toml`, project-wide in
+`.nerd/project.toml`, and per config in the workflow block's `qc:` mapping.
+Each check takes `warn` and/or `fail`; a few also take a parameter that
+defines what they observe (`floor`). A project's entry for a check replaces
+the lab's; a per-config value replaces the project value for the same check
+and level. Unknown check names or keys are rejected with a suggestion, and
+the 0.2 workflow names (`[qc.probe_timecourse]`, `[qc.tempgrad_fit]`) are
+errors that name `timecourse` and `tempgrad`.
 
 ```toml
 # .nerd/project.toml -- the numbers below are PLACEHOLDERS, not recommendations.
-[qc.probe_timecourse.r2_median]
+[qc.timecourse.r2_median]
 warn = 0.0   # PLACEHOLDER
 fail = 0.0   # PLACEHOLDER
 
-[qc.probe_timecourse.r2_floor_fraction]
+[qc.timecourse.r2_floor_fraction]
 floor = 0.0  # PLACEHOLDER: the R^2 a site must reach to count
 warn = 0.0   # PLACEHOLDER: minimum fraction of sites at or above floor
 
-[qc.probe_timecourse.sites_best_before_constrained]
+[qc.timecourse.sites_best_before_constrained]
 warn = 0     # PLACEHOLDER
 
 [qc.mut_count.read_depth_median]
@@ -55,35 +58,38 @@ fail = 0.0   # PLACEHOLDER
 
 ```yaml
 # In a workflow config -- PLACEHOLDER values.
-probe_timecourse:
-  reaction_groups: [3, 4, 5]
+timecourse:
+  reaction_groups: ["70_3", "75_3", "80_3"]
   qc:
     kdeg_max:
       fail: 0.0   # PLACEHOLDER
 ```
 
 QC thresholds are not part of the cache identity: changing one does not rerun
-an identical config with identical inputs. A `failed_qc` run is never reused,
-so relaxing a threshold reruns it; to re-judge a reused run under a stricter
-threshold, set `force_run: true`.
+an identical config with identical inputs. That holds for a `failed_qc`
+result too: rerunning the same config is a cache hit (`cached`). To re-judge
+a result under a new threshold, stricter or relaxed, set `force: true`; the
+run makes a new version.
 
 ## Per-run files
 
 Every finished run writes two files into its run directory
-(`<label>/<workflow>/<workflow>__cfg-<hash7>/`), and lists them under
-`artifacts` as `qc_json` and `report_html`:
+(`outputs/<label>/<workflow>/<workflow>_<time>__cfg-<hash7>/`), and lists
+them under `artifacts` as `qc_json` and `report_html`:
 
-- `qc.json`: the checks, the thresholds in force, the counts, observed
-  distributions (for example per-round R^2 values) and a per-entity status
-  (`entities.rg`, `entities.sample`, `entities.nmr_reaction`, ...). For
-  `probe_timecourse` each reaction group also records `round_reached`,
-  `round_letter` and `round_counts`.
+- `qc.json`: the task ID, the checks, the thresholds in force, the counts,
+  observed distributions and a per-entity status (`entities.reaction_group`,
+  `entities.sample`, `entities.nmr_reaction`, `entities.series`), each with
+  its `result_id`, result `status`, `qc_status` and whether it was `cached`.
 - `report.html`: one self-contained page with the check table and plots drawn
   as inline SVG: fits over data and residuals for the lowest-R^2 sites of each
-  reaction group (`probe_timecourse`), read depth along the construct for each
+  reaction group (`timecourse`), read depth along the construct for each
   sample (`mut_count`), Arrhenius lines or two-state melt curves
-  (`tempgrad_fit`) and fitted rate constants by temperature
+  (`tempgrad`) and fitted rate constants by temperature
   (`nmr_kinetic_fit`).
+
+Each result also keeps its own checks, so `v_results` shows `qc_warn` and
+`qc_fail` per result.
 
 `nerd task show` reads `qc.json` and lists flagged checks; `--json` includes
 all checks.
@@ -91,23 +97,24 @@ all checks.
 ## `nerd status`
 
 `nerd status` prints a matrix of reaction groups by `mut_count`,
-`probe_timecourse` and `tempgrad_fit`, followed by the NMR reactions with
-their latest fit. Each cell is `✓` (no QC check flagged), `⚠` (flagged by
-QC), `✗` (failed or failed QC) or `·` (not run), from the newest finished task
-of that step that touched the group. A `probe_timecourse` cell also shows the
-most advanced round any site of the group reached with a finite kobs: `C`
-(constrained), `G` (global or global profiled) or `F` (free), for example
-`✓C` or `⚠G`. `--json` returns the same data, including per-round site counts.
+`timecourse` and `tempgrad`, followed by the NMR reactions with their fit.
+Each cell sums up the selected result of every subject the step covers:
+`✓` (done), `⚠` (done, with warnings), `◐` (partial), `…` (running), `✗`
+(failed or failed QC) or `·` (not run). A `timecourse` cell also shows the
+most advanced round its fits reached: `C` (constrained), `G` (global or
+global profiled) or `F` (free), for example `✓C` or `⚠G`, and `*` when it is
+stale. `--json` returns the same data. See
+[Stores, status and queries](db-and-query.md) for the full legend.
 
 ```text
 Reaction groups
-GROUP  MUT_COUNT  PROBE_TIMECOURSE  TEMPGRAD_FIT
-70_3   ✓          ✓C                ·
-75_3   ✓          ✓C                ·
+group ┃ varies ┃ temp °C ┃ mut_count ┃ timecourse ┃ tempgrad ┃ latest
+70_3  │ time   │ 70      │ ✓ 7/7     │ ✓C         │ ✓        │ abc123 v1
+75_3  │ time   │ 75      │ ✓ 7/7     │ ✓C         │ ✓        │ abc123 v1
 
 NMR reactions
-ID  TYPE  TEMP_C  SUBSTRATE  FIT  K          R2      DATA
-1   deg   25      none       ✓    0.0002003  1       dms_schwalbe_25C_rep1
+reaction      ┃ type ┃ temp °C ┃ fit ┃ k         ┃ units   ┃ r2     ┃ tempgrad ┃ latest
+ATP_20C_rep1  │ add  │ 20      │ ✓   │ 0.0008566 │ 1/(M·s) │ 0.9937 │ ✓        │ abc123 v1
 ```
 
 ## Check catalog
@@ -120,23 +127,11 @@ ID  TYPE  TEMP_C  SUBSTRATE  FIT  K          R2      DATA
 | `group_untreated_controls` | observed >= threshold | Untreated (treated = 0) reactions in each reaction group touched by the import. |
 | `fastq_missing_or_empty` | observed <= threshold | Local FASTQ files in the import that are missing or 0 bytes. |
 
-### nmr_create
-
-| Check | Passes when | Observes |
-|---|---|---|
-| `traces_missing` | observed <= threshold | Trace files named in the config that were not registered. |
-
-### drop
-
-| Check | Passes when | Observes |
-|---|---|---|
-| `samples_not_found` | observed <= threshold | Requested sample names not found in sequencing_samples. |
-
 ### mut_count
 
 | Check | Passes when | Observes |
 |---|---|---|
-| `read_depth_median` | observed >= threshold | Median per-nucleotide read depth of each sample (probe_fmod_values.read_depth). |
+| `read_depth_median` | observed >= threshold | Median per-site read depth of each sample (mut_count_values.read_depth). |
 | `read_depth_min` | observed >= threshold | Minimum per-nucleotide read depth of each sample. |
 | `zero_depth_fraction` | observed <= threshold | Fraction of a sample's nucleotides with read depth 0. |
 | `below_depth_floor_fraction` | observed <= threshold | Fraction of a sample's nucleotides with read depth below `floor` (set `floor`; without it nothing is observed). Parameter: `floor`. |
@@ -144,7 +139,7 @@ ID  TYPE  TEMP_C  SUBSTRATE  FIT  K          R2      DATA
 | `sequence_mismatches` | observed <= threshold | Profiles skipped because their sequence did not match the construct. |
 | `samples_skipped` | observed <= threshold | Requested samples whose results were not ingested. |
 
-### probe_timecourse
+### timecourse
 
 | Check | Passes when | Observes |
 |---|---|---|
@@ -170,7 +165,7 @@ ID  TYPE  TEMP_C  SUBSTRATE  FIT  K          R2      DATA
 | `fit_failures` | observed <= threshold | Reactions whose fit raised an error. |
 | `missing_trace_failures` | observed <= threshold | Reactions that could not be fitted because a trace file was missing. |
 
-### tempgrad_fit
+### tempgrad
 
 | Check | Passes when | Observes |
 |---|---|---|

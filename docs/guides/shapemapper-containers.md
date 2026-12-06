@@ -134,15 +134,15 @@ tool:
 ## Provenance and collection
 
 The controller writes `.nerd-container-provenance.json` in the run directory
-and a `core_container_provenance` SQLite row. They include the requested OCI
+and a `core_container_provenance` row in your results file. They include the requested OCI
 reference and digest, SIF path/checksum, runtime command/version, ShapeMapper
 smoke-test version, architecture, exact scientific command, timestamps, and
 executor/host identity. The serialized job specification carries the same
 metadata for attempt inspection.
 
 Remote workers write only logs, output files, and Phase 1 job markers. They do
-not open the controller's SQLite database. `nerd task collect` transfers configured
-outputs and performs database ingestion on the controller.
+not open a project store file. `nerd task collect` transfers configured
+outputs and records the results on the controller.
 
 ## Private-image operational checklist
 
@@ -163,4 +163,4 @@ For the current private image:
 7. Launch two preparations for the same digest and confirm both select one
    complete cached SIF and leave no temporary or lock file.
 8. Archive the final doctor output, SIF checksum, job log, provenance JSON, and
-   controller database record with the image release evidence.
+   task's store record (`nerd task show TASK_ID --details`) with the image release evidence.
