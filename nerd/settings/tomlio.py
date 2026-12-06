@@ -130,13 +130,20 @@ def atomic_write_text(path: Path, text: str) -> Path:
 
 
 def write_toml(path: Path, data: Mapping[str, Any], *, header: Optional[str] = None,
-               footer: Optional[str] = None) -> Path:
+               footer: Optional[str] = None, comments: Optional[Mapping[str, str]] = None) -> Path:
     """Write ``data`` as TOML atomically, after checking it parses back to ``data``.
 
     ``header`` and ``footer`` are comment blocks (each line is prefixed with
-    ``# `` unless it already starts with ``#``).
+    ``# `` unless it already starts with ``#``). ``comments`` maps a table's
+    dotted name (``qc.timecourse.residual_outlier_sd``) to a comment block
+    written just above its ``[...]`` line.
     """
     body = dumps(data)
+    for table, block in (comments or {}).items():
+        marker = "[%s]\n" % table
+        if marker not in body:
+            raise SettingsError("nerd has a comment for table [%s], which %s does not have." % (table, path))
+        body = body.replace(marker, _comment(block) + marker, 1)
     try:
         parsed = tomllib.loads(body)
     except tomllib.TOMLDecodeError as exc:  # a writer bug, never user input

@@ -200,5 +200,30 @@ def init_lab(path: Path, *, name: str, created_by: Optional[str] = None,
         (root / REGISTRY_DIR / folder).mkdir(parents=True, exist_ok=True)
     (root / SAVED_DIR).mkdir(parents=True, exist_ok=True)
     lab = {"name": name, "created_by": created_by, "created_at": now or utc_now()}
-    write_toml(source, {"lab": lab}, header=_HEADER, footer=_FOOTER)
+    write_toml(source, {"lab": lab, "qc": _review_qc()}, header=_HEADER, footer=_FOOTER,
+               comments=_review_qc_comments())
     return load_lab(source)
+
+
+def _review_qc() -> Dict[str, Dict[str, Dict[str, float]]]:
+    """nerd's packaged review thresholds (D4), as lab.toml [qc] tables."""
+    from nerd.qc import DEFAULTS
+
+    return {workflow: {check: dict(levels) for check, levels in checks.items()}
+            for workflow, checks in DEFAULTS.items()}
+
+
+def _review_qc_comments() -> Dict[str, str]:
+    from nerd.qc import DEFAULTS, PLACEHOLDERS
+
+    comments: Dict[str, str] = {}
+    for workflow, checks in DEFAULTS.items():
+        first = next(iter(checks))
+        comments["qc.%s.%s" % (workflow, first)] = (
+            "Review thresholds (nerd's defaults, D4): the web review colours the k_deg card and suggests "
+            "outliers with these. Edit them for the whole lab; an experiment's own [qc] replaces one per "
+            "check. No task observes them, so they never change a result's status.")
+    for (workflow, check), why in PLACEHOLDERS.items():
+        key = "qc.%s.%s" % (workflow, check)
+        comments[key] = (comments[key] + "\n" if key in comments else "") + why
+    return comments

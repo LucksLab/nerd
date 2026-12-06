@@ -33,6 +33,13 @@ writes nerd's [built-in probes](#built-in-probes) (`prb_dms`, `prb_etoh`)
 into `registry/probes/`. It refuses a folder that already has a `lab.toml`.
 It does not join the lab: run `nerd lab join PATH` next.
 
+`lab.toml` starts with nerd's five [review thresholds](qc.md#review-thresholds)
+as `[qc.timecourse.*]` tables (k_deg CI +-30 %, fewer than 50 % of sites in
+the global fit, reduced chi-squared above 1.5, k_deg reference outside
+0.5-2x, and `residual_outlier_sd = 3`, which a comment marks as a placeholder
+to revise). Edit them there for the whole lab. A lab made before 0.3 has none,
+and the review then uses nerd's defaults, shown with source `default`.
+
 ## `nerd lab join PATH`
 
 ```bash

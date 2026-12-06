@@ -453,6 +453,11 @@ class Settings:
             if level in levels:
                 found.append((layer, levels[level]))
         if winner is None:
+            from nerd.qc import default_levels
+
+            levels = default_levels(workflow, check)
+            if level in levels:
+                return Setting(key, levels[level], "default", "nerd")
             raise self._unknown(key)
         if not found or found[0][0] is not winner:
             raise SettingsError(
@@ -590,6 +595,24 @@ class Settings:
                 for check, levels in (checks or {}).items():
                     target[str(check)] = dict(levels)
         return merged
+
+    def qc_levels(self, workflow: str, check: str) -> Tuple[Dict[str, float], str, str]:
+        """One check's threshold levels and where they came from: ``(levels, source, origin)``.
+
+        The most specific layer with a ``[qc.<workflow>.<check>]`` table wins
+        the whole check (flag, experiment, lab); without one, nerd's packaged
+        default (:data:`nerd.qc.DEFAULTS`) has source ``default`` and origin
+        ``nerd``. A check with neither has empty levels.
+        """
+        from nerd.qc import default_levels
+
+        for layer in (self.flag_layer, self.project_layer, self.lab_layer):
+            present, levels = _get(layer.data, ["qc", workflow, check])
+            if present and isinstance(levels, Mapping):
+                return ({str(k): float(v) for k, v in levels.items()}, layer.source,
+                        layer.origin or layer.source)
+        levels = default_levels(workflow, check)
+        return (levels, "default", "nerd") if levels else ({}, "", "")
 
     def merged_defaults(self) -> Dict[str, Dict[str, Any]]:
         """``[defaults.<workflow>]``: lab, then experiment (and flags) key by key."""

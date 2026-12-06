@@ -5,12 +5,18 @@ and the item it describes (a reaction group, sample, reaction or series).
 This module compares them with the thresholds the user configured and turns
 them into :class:`~nerd.reporting.summary.QCCheck` records.
 
-No check ships with a threshold. A check without one reports its observed
-value with status ``not_configured``. Thresholds come from two places, the
-later winning per check and level:
+No check a task observes ships with a threshold. A check without one
+reports its observed value with status ``not_configured``. Thresholds come
+from two places, the later winning per check and level:
 
 * ``[qc.<workflow>.<check>]`` tables in ``.nerd/experiment.toml`` (experiment-wide);
 * a ``qc:`` mapping inside the workflow block of the YAML config.
+
+The review checks (:data:`REVIEW_CHECKS`) are the exception (D4): the web
+review computes them when it shows a result, no task observes them (so they
+never change a result's status), and each has a packaged threshold in
+:data:`DEFAULTS` that ``nerd lab init`` writes into ``lab.toml`` ``[qc]``.
+An experiment's or the lab's ``[qc.timecourse.<check>]`` replaces it.
 
 Each check accepts ``warn`` and/or ``fail``; a few also take a parameter that
 defines what they observe (for example ``floor`` for a fraction-below-floor
@@ -100,6 +106,22 @@ CHECKS: Dict[str, Dict[str, CheckSpec]] = {
                   "Sites of a group whose most advanced finite-kobs fit is not the constrained "
                   "round (free or global only, or no finite kobs)."),
         CheckSpec("engine_failures", "<=", "Reaction groups whose engine run raised an error."),
+        # Review checks (D4): the web review observes these, never a task.
+        CheckSpec("residual_outlier_sd", "<=",
+                  "Review: absolute residual of one point, in residual SDs of its group's fit; a point "
+                  "past `warn` is suggested as an outlier (S4)."),
+        CheckSpec("kdeg_ci95_rel", "<=",
+                  "Review: half-width of the global kdeg's 95% interval relative to kdeg "
+                  "(1.96 x log_kdeg_err)."),
+        CheckSpec("global_sites_fraction", ">=",
+                  "Review: fraction of the group's sites the global round fitted "
+                  "(qc:n_sites / qc:n_sites_total)."),
+        CheckSpec("global_chi2_red", "<=",
+                  "Review: reduced chi-squared of the global round over the free round's pooled "
+                  "residual variance (qc:chi2_red; ~1 when one kdeg fits every site)."),
+        CheckSpec("kdeg_reference_fold", "<=",
+                  "Review: fold difference between the global kdeg and the reference chosen as its "
+                  "kdeg_seed (max(r, 1/r); 2 means outside 0.5-2x)."),
     ),
     "nmr_kinetic_fit": _specs(
         CheckSpec("fit_r2", ">=", "R^2 of each reaction's kinetic fit."),
@@ -119,6 +141,37 @@ CHECKS: Dict[str, Dict[str, CheckSpec]] = {
                   "Series dropped before fitting (too few points or malformed input)."),
     ),
 }
+
+
+#: Checks the web review observes when it shows a result; no task observes them.
+REVIEW_CHECKS: Dict[str, Tuple[str, ...]] = {
+    "timecourse": ("residual_outlier_sd", "kdeg_ci95_rel", "global_sites_fraction", "global_chi2_red",
+                   "kdeg_reference_fold"),
+}
+
+#: Packaged thresholds of the review checks (D4, the prototype's numbers).
+#: ``nerd lab init`` writes them into lab.toml [qc]; a lab or experiment
+#: table for the same check replaces the default.
+DEFAULTS: Dict[str, Dict[str, Dict[str, float]]] = {
+    "timecourse": {
+        "residual_outlier_sd": {"warn": 3.0},
+        "kdeg_ci95_rel": {"warn": 0.3},
+        "global_sites_fraction": {"warn": 0.5},
+        "global_chi2_red": {"warn": 1.5},
+        "kdeg_reference_fold": {"warn": 2.0},
+    },
+}
+
+#: Defaults that stand in until someone supplies a real number, with why.
+PLACEHOLDERS: Dict[Tuple[str, str], str] = {
+    ("timecourse", "residual_outlier_sd"): (
+        "Placeholder: 3 residual SDs stands in until Edric supplies the outlier threshold; revise it here."),
+}
+
+
+def default_levels(workflow: str, check: str) -> Dict[str, float]:
+    """The packaged threshold levels of a check (empty for a check without one)."""
+    return dict(DEFAULTS.get(workflow, {}).get(check, {}))
 
 
 #: 0.2 workflow names of a ``[qc]`` table, and the 0.3 name to use.
@@ -380,6 +433,9 @@ def catalog_markdown() -> str:
         lines.append("|---|---|---|")
         for spec in specs.values():
             extra = " Parameter: %s." % ", ".join("`%s`" % p for p in spec.params) if spec.params else ""
+            default = default_levels(workflow, spec.name)
+            if default:
+                extra += " Default: %s." % ", ".join("%s %g" % item for item in sorted(default.items()))
             lines.append("| `%s` | observed %s threshold | %s%s |" % (
                 spec.name, spec.comparator, spec.observes, extra))
         lines.append("")

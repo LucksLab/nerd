@@ -5,10 +5,13 @@ be trusted, not only that the code finished. Each check records what nerd
 observed, the item it describes (a reaction group and round, a sample, an NMR
 reaction, a tempgrad series) and, when you set one, the threshold.
 
-**No check ships with a threshold.** Until you configure one, a check reports
-its observed value with status `not_configured` and never changes the run's
-status. Selection options such as `global_filters.r2_threshold` or
-`min_points` choose which data are fitted; they are not QC thresholds.
+**No check a run observes ships with a threshold.** Until you configure one,
+a check reports its observed value with status `not_configured` and never
+changes the run's status. Selection options such as
+`global_filters.r2_threshold` or `min_points` choose which data are fitted;
+they are not QC thresholds. The exception is the five
+[review thresholds](#review-thresholds), which the web review uses and no run
+observes.
 
 ## Statuses
 
@@ -70,6 +73,47 @@ an identical config with identical inputs. That holds for a `failed_qc`
 result too: rerunning the same config is a cache hit (`cached`). To re-judge
 a result under a new threshold, stricter or relaxed, set `force: true`; the
 run makes a new version.
+
+## Review thresholds
+
+The web review (`nerd ui`) judges a timecourse result with five checks that
+no run observes, so they never change a result's status; they colour the
+k_deg card and choose the suggested outliers. They are the only checks with
+packaged defaults (D4), and `nerd lab init` writes them into `lab.toml`:
+
+```toml
+[qc.timecourse.residual_outlier_sd]
+warn = 3.0    # PLACEHOLDER until Edric supplies the outlier threshold
+
+[qc.timecourse.kdeg_ci95_rel]
+warn = 0.3    # 95% interval of the global k_deg wider than +-30 %
+
+[qc.timecourse.global_sites_fraction]
+warn = 0.5    # fewer than half of the group's sites in the global fit
+
+[qc.timecourse.global_chi2_red]
+warn = 1.5    # reduced chi-squared of the global fit above 1.5
+
+[qc.timecourse.kdeg_reference_fold]
+warn = 2.0    # global k_deg outside 0.5-2x of the chosen k_deg reference
+```
+
+Each threshold the review shows says where it came from: `experiment`
+(`.nerd/experiment.toml`), `lab` (`lab.toml`) or `default` (nerd's packaged
+number, when neither sets the check). As with every check, an experiment's
+table replaces the lab's for that check. `nerd settings where
+qc.timecourse.kdeg_ci95_rel.warn` reports the same source.
+
+- `residual_outlier_sd` is a **placeholder**: 3 residual SDs stands in until
+  Edric revises it. A point whose residual is larger is suggested, never
+  dropped on its own.
+- `global_chi2_red` reads `qc:chi2_red`, which the global rounds record: the
+  round's residual variance divided by the free round's pooled residual
+  variance over the same sites. The fits are unweighted, so a plain
+  SSE/dof would be in fmod units; this ratio is about 1 when one k_deg fits
+  as well as a k_deg per site.
+- `kdeg_reference_fold` is only observed once the person has chosen a k_deg
+  reference (a `kdeg_seed` use); nerd never picks one.
 
 ## Per-run files
 
@@ -155,6 +199,11 @@ ATP_20C_rep1  │ add  │ 20      │ ✓   │ 0.0008566 │ 1/(M·s) │ 0.99
 | `sites_skipped_min_points` | observed <= threshold | Sites of a group skipped because they had fewer than min_points time points. |
 | `sites_best_before_constrained` | observed <= threshold | Sites of a group whose most advanced finite-kobs fit is not the constrained round (free or global only, or no finite kobs). |
 | `engine_failures` | observed <= threshold | Reaction groups whose engine run raised an error. |
+| `residual_outlier_sd` | observed <= threshold | Review: absolute residual of one point, in residual SDs of its group's fit; a point past `warn` is suggested as an outlier (S4). Default: warn 3 (placeholder). |
+| `kdeg_ci95_rel` | observed <= threshold | Review: half-width of the global kdeg's 95% interval relative to kdeg (1.96 x log_kdeg_err). Default: warn 0.3. |
+| `global_sites_fraction` | observed >= threshold | Review: fraction of the group's sites the global round fitted (qc:n_sites / qc:n_sites_total). Default: warn 0.5. |
+| `global_chi2_red` | observed <= threshold | Review: reduced chi-squared of the global round over the free round's pooled residual variance (qc:chi2_red; ~1 when one kdeg fits every site). Default: warn 1.5. |
+| `kdeg_reference_fold` | observed <= threshold | Review: fold difference between the global kdeg and the reference chosen as its kdeg_seed (max(r, 1/r); 2 means outside 0.5-2x). Default: warn 2. |
 
 ### nmr_kinetic_fit
 

@@ -152,3 +152,8 @@ Thresholds go under `timecourse.qc` (see [QC checks](../cli/qc.md)).
 | `sites_skipped_min_points` | lower | Sites of a group skipped because they had fewer than min_points time points. |
 | `sites_best_before_constrained` | lower | Sites of a group whose most advanced finite-kobs fit is not the constrained round (free or global only, or no finite kobs). |
 | `engine_failures` | lower | Reaction groups whose engine run raised an error. |
+| `residual_outlier_sd` | lower | Review: absolute residual of one point, in residual SDs of its group's fit; a point past `warn` is suggested as an outlier (S4). |
+| `kdeg_ci95_rel` | lower | Review: half-width of the global kdeg's 95% interval relative to kdeg (1.96 x log_kdeg_err). |
+| `global_sites_fraction` | higher | Review: fraction of the group's sites the global round fitted (qc:n_sites / qc:n_sites_total). |
+| `global_chi2_red` | lower | Review: reduced chi-squared of the global round over the free round's pooled residual variance (qc:chi2_red; ~1 when one kdeg fits every site). |
+| `kdeg_reference_fold` | lower | Review: fold difference between the global kdeg and the reference chosen as its kdeg_seed (max(r, 1/r); 2 means outside 0.5-2x). |
