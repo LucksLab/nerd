@@ -1,0 +1,270 @@
+{
+ "_note":"Example data for UI design. Inputs are the nerd demo project's real metadata; every reactivity, rate and fit value is synthetic. Shapes are a proposal for the wave 4.5b API. Regenerate with scripts/make_design_fixtures.py.",
+ "me":"ppl_ekc",
+ "specs":{
+  "mut_count":{
+   "step":"mut_count",
+   "title":"Mutation count",
+   "type":"object",
+   "properties":{
+    "plugin":{
+     "type":"string",
+     "default":"shapemapper",
+     "description":"Counting tool.",
+     "x-unit":"",
+     "x-source":"built-in"
+    },
+    "dms_mode":{
+     "type":"string",
+     "default":"true",
+     "description":"Count DMS-specific mutations.",
+     "x-unit":"",
+     "x-source":"lab"
+    },
+    "min_depth":{
+     "type":"string",
+     "default":"5000",
+     "description":"Sites below this depth are masked.",
+     "x-unit":"reads",
+     "x-source":"lab"
+    },
+    "n_proc":{
+     "type":"string",
+     "default":"8",
+     "description":"Cores per job.",
+     "x-unit":"cores",
+     "x-source":"project"
+    }
+   }
+  },
+  "timecourse":{
+   "step":"timecourse",
+   "title":"Group fit",
+   "type":"object",
+   "properties":{
+    "engine":{
+     "type":"string",
+     "default":"python_baseline",
+     "description":"Fitting engine.",
+     "x-unit":"",
+     "x-source":"built-in"
+    },
+    "rounds":{
+     "type":"string",
+     "default":"free, global, constrained",
+     "description":"Fit rounds, in order.",
+     "x-unit":"",
+     "x-source":"built-in"
+    },
+    "min_points":{
+     "type":"string",
+     "default":"6",
+     "description":"Fewer points gives a QC warning.",
+     "x-unit":"points",
+     "x-source":"project"
+    },
+    "kdeg_s":{
+     "type":"string",
+     "default":"",
+     "description":"Probe degradation rate; blank = from NMR.",
+     "x-unit":"1/s",
+     "x-source":"built-in"
+    }
+   }
+  },
+  "tempgrad":{
+   "step":"tempgrad",
+   "title":"Series fit",
+   "type":"object",
+   "properties":{
+    "mode":{
+     "type":"string",
+     "default":"two_state_melt",
+     "description":"two_state_melt or arrhenius.",
+     "x-unit":"",
+     "x-source":"built-in"
+    },
+    "model":{
+     "type":"string",
+     "default":"free_kadd",
+     "description":"How k_add is treated across T.",
+     "x-unit":"",
+     "x-source":"built-in"
+    },
+    "t_min_c":{
+     "type":"string",
+     "default":"10",
+     "description":"Lowest temperature.",
+     "x-unit":"\u00b0C",
+     "x-source":"built-in"
+    },
+    "t_max_c":{
+     "type":"string",
+     "default":"80",
+     "description":"Highest temperature.",
+     "x-unit":"\u00b0C",
+     "x-source":"built-in"
+    }
+   }
+  },
+  "nmr_kinetic_fit":{
+   "step":"nmr_kinetic_fit",
+   "title":"Reaction fit",
+   "type":"object",
+   "properties":{
+    "model":{
+     "type":"string",
+     "default":"exponential",
+     "description":"Decay model.",
+     "x-unit":"",
+     "x-source":"built-in"
+    },
+    "baseline":{
+     "type":"string",
+     "default":"arpls",
+     "description":"Baseline correction.",
+     "x-unit":"",
+     "x-source":"built-in"
+    }
+   }
+  }
+ },
+ "settings":{
+  "sections":[
+   {
+    "section":"You",
+    "rows":[
+     {
+      "key":"user.name",
+      "value":"E. K. C.",
+      "source":"you",
+      "overrides":""
+     },
+     {
+      "key":"user.netid",
+      "value":"ekc",
+      "source":"you",
+      "overrides":""
+     },
+     {
+      "key":"ui.theme",
+      "value":"light",
+      "source":"you",
+      "overrides":""
+     }
+    ]
+   },
+   {
+    "section":"Lab",
+    "rows":[
+     {
+      "key":"lab.path",
+      "value":"~/LucksLab Dropbox/nerd-lab",
+      "source":"you",
+      "overrides":""
+     },
+     {
+      "key":"qc.mut_count.median_depth.warn",
+      "value":"5000",
+      "source":"lab",
+      "overrides":""
+     },
+     {
+      "key":"qc.timecourse.median_r2.warn",
+      "value":"0.8",
+      "source":"lab",
+      "overrides":""
+     }
+    ]
+   },
+   {
+    "section":"Experiment defaults",
+    "rows":[
+     {
+      "key":"mut_count.min_depth",
+      "value":"5000",
+      "source":"lab",
+      "overrides":"built-in 1000"
+     },
+     {
+      "key":"mut_count.n_proc",
+      "value":"16",
+      "source":"project",
+      "overrides":"lab 8"
+     },
+     {
+      "key":"timecourse.min_points",
+      "value":"6",
+      "source":"project",
+      "overrides":"built-in 4"
+     },
+     {
+      "key":"timecourse.engine",
+      "value":"python_baseline",
+      "source":"built-in",
+      "overrides":""
+     }
+    ]
+   },
+   {
+    "section":"Quest (executor)",
+    "rows":[
+     {
+      "key":"executor.quest.ssh_alias",
+      "value":"quest",
+      "source":"you",
+      "overrides":""
+     },
+     {
+      "key":"executor.quest.account",
+      "value":"p31234",
+      "source":"lab",
+      "overrides":""
+     },
+     {
+      "key":"executor.quest.partition",
+      "value":"short",
+      "source":"you",
+      "overrides":"lab normal"
+     },
+     {
+      "key":"executor.quest.scratch",
+      "value":"/scratch/ekc/nerd",
+      "source":"you",
+      "overrides":""
+     }
+    ]
+   }
+  ]
+ },
+ "external_accepted":[
+  {
+   "id":"res_ext_smf_tg1",
+   "project":"SMF.03.002",
+   "step":"tempgrad",
+   "owner":"ppl_smf",
+   "version":2,
+   "subject_label":"ZTP_wt \u00b7 pH7.5_B \u00b7 DMS \u00b7 10\u201360 \u00b0C",
+   "construct":"ZTP_wt",
+   "buffer":"pH7.5_B",
+   "additive":"ZTP 1 mM",
+   "probe":"DMS",
+   "temperatures":"10\u201360",
+   "accepted_at":"2024-11-21T15:00:00Z"
+  },
+  {
+   "id":"res_ext_jdl_nmr",
+   "project":"JDL.01.004",
+   "step":"nmr_kinetic_fit",
+   "owner":"ppl_jdl",
+   "version":1,
+   "subject_label":"DMS degradation, 25 \u00b0C",
+   "construct":"\u2013",
+   "buffer":"pH6.5_A",
+   "additive":"\u2013",
+   "probe":"DMS",
+   "temperatures":"25",
+   "accepted_at":"2024-11-18T11:00:00Z"
+  }
+ ]
+}
