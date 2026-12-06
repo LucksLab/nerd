@@ -68,6 +68,8 @@ All primary keys are TEXT IDs from `nerd.ids`, or composite keys made of such an
 | NMR reaction | `nmr_` | UUIDv7 | `nmr_reactions` |
 | result | `res_` | UUIDv7 | `results` |
 | task | `tsk_` | UUIDv7 | `core_tasks` |
+| staged exclusion | `stg_` | UUIDv7 | `staged_exclusions` |
+| event | `evt_` | UUIDv7 | `events` |
 
 Columns that point into another file are not foreign keys, because SQLite cannot enforce a key across attached files: `results.subject_id`, `result_uses.used_id`, `results.task_id` and `nmr_trace_files.task_id`. `nerd db check` (A4) verifies them. References within a file are foreign keys.
 
@@ -131,8 +133,10 @@ The inputs file keeps a copy of every lab registry entry it uses, so an experime
 | `tempgrad_params` | `result_id, fit_index, param_name` | tall parameters |
 | `nmr_fits` | `result_id, fit_index` | one fit per plugin and species: plugin, model, species, params_json, status, message, started_at, finished_at |
 | `nmr_params` | `result_id, fit_index, param_name` | tall parameters |
+| `staged_exclusions` | `id` | a drop the owner staged for the next fit of a group (B3b): owner, group_id, kind (`sample` or `point`), sample_id, site and valtype (a point's), reason, created_at |
+| `events` | `id` | the review history, append-only (B3b): owner, at, kind (`accept`, `unaccept`, `reject`, `stage_drop`, `unstage_drop`, `refit`, `save`), subject_kind, subject_id, result_id, detail_json |
 
-Deleting a `results` row deletes its uses and payload (`ON DELETE CASCADE`); `nerd.store.schema.PAYLOAD_TABLES` lists the payload tables.
+Deleting a `results` row deletes its uses and payload (`ON DELETE CASCADE`); `nerd.store.schema.PAYLOAD_TABLES` lists the payload tables. `staged_exclusions` and `events` are not payload and have no foreign key to `results`.
 
 ### Tasks (I, R, S)
 

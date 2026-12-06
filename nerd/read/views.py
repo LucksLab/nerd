@@ -969,7 +969,7 @@ _RESULTS_DOCS: Dict[str, ViewColumn] = {
     "qc_warn": ("QC checks at their warn level.", None),
     "qc_fail": ("QC checks at their fail level.", None),
     "settings_json": ("The result's settings as canonical JSON.", None),
-    "settings_hash": ("SHA-256 of settings_json.", None),
+    "settings_hash": ("SHA-256 of settings_json without its notes key (D3).", None),
     "uses_hash": ("SHA-256 of the sorted uses.", None),
     "source": _HEADER_DOCS["source"],
 }

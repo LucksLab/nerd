@@ -468,6 +468,35 @@ CREATE TABLE nmr_params (
         REFERENCES nmr_fits(result_id, fit_index) ON DELETE CASCADE
 ) WITHOUT ROWID"""),
 
+    # --- review: staged drops and the history of verdicts (B3b) -----------------
+    # Neither table points at results by foreign key: a staged drop outlives
+    # the result it was staged against, and an event outlives a retried result.
+    ("staged_exclusions", RESULTS, """
+CREATE TABLE staged_exclusions (
+    id TEXT PRIMARY KEY %(staged_exclusion)s,
+    owner TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('sample', 'point')),
+    sample_id TEXT NOT NULL,
+    site INTEGER,
+    valtype TEXT,
+    reason TEXT,
+    created_at TEXT NOT NULL DEFAULT %(now)s,
+    CHECK ((kind = 'point' AND site IS NOT NULL AND valtype IS NOT NULL)
+           OR (kind = 'sample' AND site IS NULL AND valtype IS NULL))
+)"""),
+    ("events", RESULTS, """
+CREATE TABLE events (
+    id TEXT PRIMARY KEY %(event)s,
+    owner TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT %(now)s,
+    kind TEXT NOT NULL,
+    subject_kind TEXT,
+    subject_id TEXT,
+    result_id TEXT,
+    detail_json TEXT NOT NULL DEFAULT '{}'
+)"""),
+
     # --- tasks: executions, in the file of the person who ran them --------------
     ("core_tasks", TASKS, """
 CREATE TABLE core_tasks (
@@ -613,6 +642,9 @@ INDEXES: List[Tuple[str, str]] = [
     ("idx_timecourse_params_name", "CREATE INDEX idx_timecourse_params_name ON timecourse_params (param_name)"),
     ("idx_tempgrad_params_name", "CREATE INDEX idx_tempgrad_params_name ON tempgrad_params (param_name)"),
     ("idx_nmr_params_name", "CREATE INDEX idx_nmr_params_name ON nmr_params (param_name)"),
+    ("idx_staged_exclusions_group",
+     "CREATE INDEX idx_staged_exclusions_group ON staged_exclusions (owner, group_id)"),
+    ("idx_events_at", "CREATE INDEX idx_events_at ON events (at, id)"),
     ("idx_core_tasks_label", "CREATE INDEX idx_core_tasks_label ON core_tasks (label)"),
     ("idx_core_tasks_scope", "CREATE INDEX idx_core_tasks_scope ON core_tasks (scope_kind, scope_id)"),
     ("idx_core_tasks_parent", "CREATE INDEX idx_core_tasks_parent ON core_tasks (parent_task_id, unit_index)"),
@@ -621,11 +653,34 @@ INDEXES: List[Tuple[str, str]] = [
 ]
 
 
+#: History event kinds (``events.kind``), checked in Python.
+EVENT_KINDS: Tuple[str, ...] = ("accept", "unaccept", "reject", "stage_drop", "unstage_drop", "refit", "save")
+
+#: Tables whose rows are never changed or removed once written.
+APPEND_ONLY_TABLES: Tuple[str, ...] = ("events",)
+
+
+def _append_only(table: str, operation: str) -> Tuple[str, str]:
+    name = "nerd_append_%s_%s" % (table, operation.lower())
+    sql = ("CREATE TRIGGER %s BEFORE %s ON %s BEGIN SELECT RAISE(ABORT, "
+           "'nerd: %s is append-only; history is never edited, so add a new event instead.'); END"
+           % (name, operation, table, table))
+    return name, sql
+
+
+#: (name, CREATE TRIGGER) that keep APPEND_ONLY_TABLES append-only.
+TRIGGERS: List[Tuple[str, str]] = [
+    _append_only(table, operation) for table in APPEND_ONLY_TABLES for operation in ("UPDATE", "DELETE")
+]
+
+
 def create_tables(conn) -> None:
-    """Create every table and index inside the caller's transaction."""
+    """Create every table, index and append-only trigger inside the caller's transaction."""
     for _, _, sql in TABLES:
         conn.execute(sql)
     for _, sql in INDEXES:
+        conn.execute(sql)
+    for _, sql in TRIGGERS:
         conn.execute(sql)
 
 
@@ -653,7 +708,8 @@ def create_missing_tables(conn) -> Tuple[str, ...]:
 
 __all__ = [
     "SCHEMA_VERSION", "APPLICATION_ID", "ROLES", "TABLES", "TABLE_NAMES", "TABLE_GROUPS",
-    "INDEXES", "PAYLOAD_TABLES", "STEPS", "STEP_SUBJECTS", "SUBJECT_KINDS", "USED_KINDS",
+    "INDEXES", "TRIGGERS", "APPEND_ONLY_TABLES", "EVENT_KINDS", "PAYLOAD_TABLES", "STEPS",
+    "STEP_SUBJECTS", "SUBJECT_KINDS", "USED_KINDS",
     "REFERENCE_ID_KINDS", "RESULT_STATUSES", "USABLE_STATUSES", "PICKS", "VARIES",
     "VARIES_ADDITIVE_PREFIX", "ADDITIVE_KINDS", "create_tables", "missing_tables", "create_missing_tables",
     "tables_in", "utc_now",

@@ -92,8 +92,20 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+#: Top-level settings keys kept in settings_json but left out of settings_hash:
+#: ``notes`` holds a person's words (why a refit dropped a point), which
+#: describe a version without changing what was computed (D3).
+UNHASHED_SETTINGS: Tuple[str, ...] = ("notes",)
+
+
+def hashed_settings(settings: Mapping[str, Any]) -> Dict[str, Any]:
+    """The settings ``settings_hash`` covers: all of them but :data:`UNHASHED_SETTINGS`."""
+    return {key: value for key, value in dict(settings).items() if key not in UNHASHED_SETTINGS}
+
+
 def settings_hash(settings: Mapping[str, Any]) -> str:
-    return _sha256(canonical_json(dict(settings)))
+    """SHA-256 of the canonical JSON of the settings, without :data:`UNHASHED_SETTINGS`."""
+    return _sha256(canonical_json(hashed_settings(settings)))
 
 
 def normalize_uses(uses: Iterable[UseLike]) -> List[Use]:
@@ -188,7 +200,7 @@ def new_result(
     if task_id is not None and not ids.is_id(task_id, "task"):
         raise StoreError("%r is not a task ID (expected tsk_...)." % (task_id,))
     settings_text = canonical_json(dict(settings))
-    s_hash = _sha256(settings_text)
+    s_hash = settings_hash(settings)
     use_rows = normalize_uses(uses)
     u_hash = _sha256(canonical_json([[u.kind, u.id, u.role] for u in use_rows]))
     lineage = (owner_id, step, subject_kind, subject_id)

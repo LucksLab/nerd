@@ -14,7 +14,8 @@ autoincrement counter. Every ID is a string ``<prefix>_<value>``:
     a slug of the name (``Schwalbe_bistris`` -> ``buf_schwalbe-bistris``).
 
 * **Everything else** (sequencing runs, samples, reaction groups, NMR
-  reactions, results, tasks, experiments) gets a UUIDv7: 48 bits of Unix milliseconds,
+  reactions, results, tasks, experiments, staged exclusions, history
+  events) gets a UUIDv7: 48 bits of Unix milliseconds,
   then random bits, written as 32 hex digits. IDs therefore sort by creation
   time.
 """
@@ -39,6 +40,8 @@ PREFIXES: Dict[str, str] = {
     "result": "res",
     "task": "tsk",
     "experiment": "exp",
+    "staged_exclusion": "stg",
+    "event": "evt",
 }
 KINDS: Dict[str, str] = {prefix: kind for kind, prefix in PREFIXES.items()}
 
