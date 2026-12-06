@@ -49,13 +49,28 @@ Every command follows the same pattern:
 nerd run <step> path/to/config.yaml
 ```
 
-Once per computer, tell nerd who you are and join your lab's shared folder
-(a lab maintainer creates it once with `nerd lab init PATH --name NAME`):
+Once per computer, run the setup questions in a terminal:
 
 ```bash
-nerd setup --name "Ada Lovelace" --netid abc123
-nerd lab join ~/Dropbox/LucksLab/nerd-lab
+nerd setup
 ```
+
+It asks for your name and NetID, your lab's shared folder (a lab maintainer
+creates it once with `nerd lab init PATH --name NAME`) and whether you run jobs
+on Quest. For Quest it finds or adds your SSH alias, tests the connection, and
+sets up your allocation, Singularity module and `/scratch` folders. It never
+asks for or stores a password, and it changes `~/.ssh/config` or the shared
+`lab.toml` only after you say yes. It ends with a short check and the next
+command. Without a terminal (a script, or `--no-input`), give the answers as
+flags:
+
+```bash
+nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-lab
+nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
+```
+
+The [Quest guide](docs/guides/quest-new-user.md) walks through the whole first
+run on Quest.
 
 A lab is optional. nerd ships built-in registry entries for the probes `dms`
 and `etoh` (the untreated control), so a new user can import samples before
@@ -94,7 +109,9 @@ Settings come from three levels: the lab's `lab.toml` (shared executor
 settings such as the Quest allocation, analysis defaults, QC thresholds), your
 user config (NetID, SSH alias, your own `/scratch` folders) and the project.
 `nerd config where KEY` and `nerd executor show NAME` show each value and which
-level it came from. See [setup](docs/cli/setup.md) and [lab](docs/cli/lab.md).
+level it came from; `nerd executor test NAME` checks an executor, and
+`nerd defaults show|set|edit` manage step defaults in the project or the lab.
+See [setup](docs/cli/setup.md) and [lab](docs/cli/lab.md).
 
 Long-running commands can instead be submitted to a durable executor and
 reconciled by later CLI invocations:

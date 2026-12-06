@@ -4,28 +4,107 @@ These commands manage **your** settings (the user config) and your projects.
 For the shared lab folder see [lab](lab.md); for how the three levels combine
 see [Projects and configuration](../guides/projects-and-config.md#three-levels-of-settings).
 
-None of these commands prompts. Each takes flags and `--json` (only JSON on
-standard output; on failure, `{"status": "failed", "error": ..., "hint": ...}`
-and exit code 1). Errors are one line plus a hint.
+Each command takes flags and `--json` (only JSON on standard output; on
+failure, `{"status": "failed", "error": ..., "hint": ...}` and exit code 1).
+Errors are one line plus a hint.
+
+## When nerd asks questions
+
+`nerd setup`, `nerd executor add` and `nerd defaults edit` ask for what their
+flags leave out, but only in a terminal: when standard input and standard
+output are both a terminal, and neither `--no-input` nor the environment
+variable `NERD_NO_INPUT` (any value but empty, `0`, `false`, `no` or `off`) is
+set. `--json` never asks either. Otherwise they ask nothing: a missing answer
+is an error naming its flag (exit 2), so scripts and agents never hang on a
+prompt. Ctrl-C stops the questions (exit 1); each answer is saved as the
+step it belongs to finishes, so nothing after the last finished step is
+written.
+
+Writing the shared lab file (`lab.toml`) always needs a yes: in a terminal
+nerd asks (the default is no); without one, pass `--yes` (`-y`), or the
+command stops with exit 2 and writes nothing.
 
 ## `nerd setup`
 
 ```bash
+nerd setup                                         # in a terminal: asks
 nerd setup --name "Ada Lovelace" --netid abc123
 nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-lab
 ```
 
 | Option | Meaning |
 |---|---|
-| `--name NAME` | Your full name, as labmates know you. Required. |
-| `--netid NETID` | Your NetID, lower case (`abc123`). Required. It fills `{user}` in executor paths and is recorded as the owner of projects you create and as `added_by` on registry entries. |
+| `--name NAME` | Your full name, as labmates know you. |
+| `--netid NETID` | Your NetID, lower case (`abc123`). It fills `{user}` in executor paths and is recorded as the owner of projects you create and as `added_by` on registry entries. |
 | `--lab PATH` | Also join this lab folder (the same as `nerd lab join PATH`). Optional. |
-| `--json` | Write only JSON to stdout. |
+| `--no-input` | Never ask; use the flags and the values already saved. |
+| `--yes`, `-y` | Accept changes to the shared lab file without asking. |
+| `--json` | Write only JSON to stdout (asks nothing). |
 
-Run it once per computer; run it again to change your name or NetID. It
-rewrites only `[user]` (and `[lab]` with `--lab`) and keeps everything else in
-the file. When you have joined a lab, it also adds you to the lab's
-`registry/people/`.
+In a terminal, without `--name` or `--netid`, `nerd setup` asks, in order
+(Enter keeps the value shown):
+
+1. your name and NetID;
+2. your lab folder: it previews what the lab brings (its executors, with the
+   Quest account and partition, and the size of its registry). A folder that
+   is not a lab can be swapped for another, made into a new lab (`nerd lab
+   init`, done once by the lab maintainer) or skipped;
+3. "Do you run jobs on Quest?" If yes, the Quest questions below;
+4. a short check (the doctor checks for your settings and, with Quest, the
+   executor), printed as plain lines (`You:`, `Lab:`, `Jobs:`, `Folders:`,
+   `Containers:`), and one next step: `nerd project new PATH`, or
+   `nerd create samples` inside a project.
+
+With `--name` and `--netid`, or without a terminal, it asks nothing. A later
+run without flags reuses the saved name and NetID (`nerd setup --no-input`).
+
+It rewrites only `[user]` (and `[lab]`, and your `[executors.NAME]` fields
+from the Quest questions) and keeps everything else in the file. When you
+have joined a lab, it also adds you to the lab's `registry/people/`.
+
+### The Quest questions
+
+`nerd setup` and `nerd executor add quest` ask the same things. nerd connects
+with your own `ssh`, as you; it never asks for or stores a password.
+
+1. **SSH alias.** nerd lists the `Host` entries in `~/.ssh/config` that reach
+   `login.quest.northwestern.edu`. With none, it shows the block it would add
+   and appends it only after a yes:
+
+   ```sshconfig
+   # Added by nerd setup.
+   Host quest
+       HostName login.quest.northwestern.edu
+       User abc123
+       ServerAliveInterval 60
+       ServerAliveCountMax 3
+       ControlMaster auto
+       ControlPath ~/.ssh/nerd-%C
+       ControlPersist 15m
+   ```
+
+   (`quest-nerd` instead when you already have a `Host quest` for something
+   else.) Say no and it asks which alias to use.
+2. **Connection test:** `ssh -o BatchMode=yes ALIAS true`. When it fails,
+   log in once in another terminal window (`ssh quest`, with your password
+   and Duo; ControlMaster keeps that login open for 15 minutes) and try
+   again, or skip and run `nerd executor test quest` later.
+3. **Allocation:** the account and partition the lab sets (`Use the
+   allocation account b1044, partition buyin?`), or your own.
+4. **Resources per job:** CPUs, memory and time limit (8, `32G`,
+   `04:00:00` to start).
+5. **Singularity module:** nerd runs `module -t avail singularity` (and
+   `apptainer`) on Quest and offers the newest; without a connection, the
+   preset's module.
+6. **Scratch folders** for task work and container images, under
+   `/scratch/<netid>`, then `mkdir -p` on Quest after a yes.
+
+Your alias, NetID, folders (and an account or resources of your own) go to
+your user config. A new executor's shared part (preset, account, partition,
+resources, module) goes to the project (`.nerd/project.toml`) or, after a
+yes, to the lab; inside a project with a lab, nerd asks which. A changed
+module for an executor the lab defines is a lab change, so it also needs a
+yes.
 
 A lab is optional. nerd ships the probes `dms` and `etoh` as built-in
 registry entries, so after `nerd setup` you can create a project and import
@@ -187,3 +266,130 @@ then the `{user}` value and its source. Fields merge one by one across the
 layers, so a single executor can show `type` from the preset, `account` from
 the lab, `host` from your user config and `host` overridden again by
 `NERD_SSH_HOST_QUEST`.
+
+## `nerd executor add NAME`
+
+```bash
+nerd executor add quest                            # in a terminal: asks
+nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
+nerd executor add quest --default --no-input       # the lab defines quest; use it here
+nerd executor add big --type slurm --partition long --scope lab --yes
+```
+
+Adds an executor, or your own settings for one the project or lab already
+defines. Fields split by owner:
+
+- **shared** (`preset`, `type`, `partition`, the module in `preamble`) go to
+  the project's `.nerd/project.toml` or the lab's `lab.toml` (`--scope`;
+  default: the project inside one, else the lab). `account` and `resources`
+  are shared when the executor is new;
+- **personal** (`--ssh-host`, `--netid` when it differs from `[user].netid`,
+  `--remote-base-dir`, `--container-cache-dir`, and `account` or resources
+  for an executor that exists) go to your user config.
+
+Values equal to what nerd already resolves are left out, so the files hold
+only what differs; running the same command again reports `nothing to
+change`. In a terminal it asks for what the flags leave out (for Quest, the
+[Quest questions](#the-quest-questions)) and whether the project should use
+the executor by default. Without one it writes only what the flags say and
+connects to nothing.
+
+| Option | Meaning |
+|---|---|
+| `--preset NAME` | Packaged preset (`quest`). A new executor needs a preset or `--type`; the name `quest` implies the preset. |
+| `--type TYPE` | `local`, `slurm` or `ssh_slurm`. |
+| `--ssh-host ALIAS` | Your OpenSSH `Host` alias (personal). |
+| `--netid NETID` | Your login on the cluster, when it differs from your NetID (personal). |
+| `--account`, `--partition` | Slurm account (allocation) and partition. |
+| `--module NAME` | Singularity module loaded before each job (shared; replaces the `module load` line of the preamble). |
+| `--cpus`, `--memory`, `--time` | Resources per job (`8`, `32G`, `04:00:00`). |
+| `--remote-base-dir`, `--container-cache-dir` | Your folders on the cluster (personal). |
+| `--scope project\|lab` | Where shared fields go. |
+| `--default` / `--no-default` | Make it the project's default executor (or not). |
+| `--project PATH`, `--no-input`, `--yes`, `--json` | As above. |
+
+## `nerd executor list`
+
+Every executor the project or lab defines, each field with its value and
+source (as `nerd executor show`), then the project's default executor and any
+`[executors.NAME]` entries in your user config that nothing defines.
+
+## `nerd executor test NAME [--offline]`
+
+```text
+executors:
+  OK    quest (ssh_slurm): sbatch, squeue, sacct and scancel are available
+folders:
+  OK    remote_base_dir: /scratch/abc123/nerd-runs exists and is writable
+  OK    container_cache_dir: /scratch/abc123/nerd-container-cache exists and is writable
+containers:
+  OK    runtime: singularity-ce version 4.3.1
+  WARN  image: the ShapeMapper image is not prepared yet
+        hint: Run `nerd image prepare shapemapper CONFIG --profile quest` once (a large download).
+```
+
+Checks that an executor is usable: the SSH connection (BatchMode, so it never
+prompts), the Slurm commands, that the remote folders exist and are writable,
+the container runtime after the preamble, and whether the ShapeMapper image
+is prepared. It creates nothing on the cluster. Exit 0 when everything is OK,
+3 with warnings, 1 when a check fails. `--offline` skips every check that
+connects.
+
+## `nerd executor remove NAME`
+
+```bash
+nerd executor remove quest                  # from the project
+nerd executor remove quest --scope user     # your own fields only
+nerd executor remove big --scope lab --yes
+```
+
+Removes `[executors.NAME]` from the project (the default inside one), the lab
+(needs a yes) or your user config (`--scope user`). When the project's
+default executor goes away, the default becomes `local`. Comments elsewhere in
+the file are kept.
+
+## Step defaults: `nerd defaults`
+
+Step defaults are `[defaults.STEP]` tables in `lab.toml` and
+`.nerd/project.toml`, merged under each analysis YAML (the project's beat the
+lab's, and the YAML beats both). Steps: `mut_count`, `timecourse`, `tempgrad`,
+`nmr_kinetic_fit`.
+
+### `nerd defaults show [STEP]`
+
+```text
+timecourse (engine python_baseline; its options are engine_options.*)
+  engine                               python_baseline [default] Timecourse engine.
+  rounds                               -              [default] Rounds to run, in order (...).
+  valtype                              modrate        [default] fmod value type(s) to fit.
+  min_points                           4              [lab] Skip sites with fewer time points.
+  ...
+```
+
+Each option of the step's spec (and of its engine's options) with its value,
+its source (`default`, `lab` or `project`) and its meaning. `--json` gives
+type, units, choices and the default too.
+
+### `nerd defaults set STEP KEY=VALUE... [--unset KEY]`
+
+```bash
+nerd defaults set mut_count params.dms_mode=true params.n_proc=8
+nerd defaults set timecourse min_points=4 --scope lab --yes
+nerd defaults set mut_count --unset params.n_proc
+```
+
+Keys are dotted, values are TOML (`true`, `4`, `1e-3`, `[1, 2]`, `"text"`;
+bare text is a string). Each key is checked against the step spec before
+anything is written: an unknown key is an error with a did-you-mean, and a
+value outside its range is refused. `--scope project` (the default inside a
+project) or `--scope lab` (needs a yes). The file keeps its comments outside
+the table it changes.
+
+### `nerd defaults edit STEP`
+
+A form built from the step spec, in a terminal: each option shows its value,
+where it comes from and its meaning; switches are yes/no, choices are a list,
+numbers are typed. Only the options you change are saved, after the same
+checks as `defaults set` (a refused value keeps the form open). `--scope lab`
+asks before saving (or `--yes`). Without a terminal it stops (exit 2) and
+names `nerd defaults set`.
