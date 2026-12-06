@@ -340,9 +340,11 @@ def _selection_hint(step: str, project_cfg: Any) -> str:
         from nerd.services.inputs import counted_lines, list_groups
 
         try:
-            lines = counted_lines(list_groups(project_cfg.root if project_cfg is not None else None))
+            groups = list_groups(project_cfg.root if project_cfg is not None else None)
         except NerdUserError:
-            lines = ["The project has no reaction groups yet; import samples with `nerd create samples`."]
+            groups = []
+        lines = counted_lines(groups) if groups else [
+            "The project has no reaction groups yet; import samples with `nerd create samples` first."]
         return "\n".join(lines + ["Run `nerd run mut_count --missing` to count every sample without a result, "
                                   "or name --groups G,... or --samples S,..."])
     return {

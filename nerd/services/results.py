@@ -167,7 +167,8 @@ def show_result(project: ProjectLike = None, result_id: str = "") -> Dict[str, A
                 "SELECT kind, path FROM temp.core_artifacts WHERE task_id = ? AND key = ''", (row["task_id"],))}
             if task is not None:
                 data["task"] = {"task_id": task["id"], "label": task["label"], "state": task["state"],
-                                "run_dir": task["output_dir"], "report_html": artifacts.get("report_html"),
+                                "run_dir": artifacts.get("run_dir") or task["output_dir"],
+                                "report_html": artifacts.get("report_html"),
                                 "qc_json": artifacts.get("qc_json")}
         data["project_root"] = str(root)
     finally:

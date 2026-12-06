@@ -7,10 +7,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 import typer
-from rich.console import Console
-from rich.table import Table
 
-from nerd.commands.common import JSON_OPTION, PROJECT_OPTION, fail, invocation, project_option, set_json_logging
+from nerd.commands.common import JSON_OPTION, PROJECT_OPTION, fail, project_option, set_json_logging
 from nerd.commands.common import usage_error, workflow_arg
 
 #: JSON schema of `nerd results list|pick|reject|unpick --json` and `nerd results show --json`.
@@ -31,10 +29,6 @@ def _result_ids(values: Optional[List[str]]) -> List[str]:
             usage_error("%r is not a result ID; result IDs look like res_0193..." % value,
                         "`nerd results list` shows result IDs.")
     return found
-
-
-def _console(ctx: typer.Context) -> Console:
-    return Console(no_color=bool(invocation(ctx).get("no_color", False)))
 
 
 def _echo_json(payload: Mapping[str, Any]) -> None:
@@ -82,17 +76,18 @@ def results_list(
     if not rows:
         typer.echo("No results%s." % (" match" if any((step, group, sample, subject, person)) else " yet"))
         return
-    table = Table(box=None, pad_edge=False, header_style="bold")
-    for column in ("RESULT", "STEP", "SUBJECT", "PERSON", "VERSION", "STATUS", "PICK", "CREATED"):
-        table.add_column(column, no_wrap=column in ("RESULT", "CREATED"))
+    table = [("RESULT", "STEP", "SUBJECT", "PERSON", "VERSION", "STATUS", "PICK", "CREATED")]
     for row in rows:
         status = str(row["status"])
         if row["qc_fail"] or row["qc_warn"]:
             status += " (QC %s)" % ("fail" if row["qc_fail"] else "warn")
-        table.add_row(row["result_id"], row["step"], str(row["subject_label"] or row["subject_id"]),
+        table.append((row["result_id"], row["step"], str(row["subject_label"] or row["subject_id"]),
                       row["person"], _version(row), status, str(row["pick"] or "-"),
-                      str(row["created_at"] or "")[:19].replace("T", " "))
-    _console(ctx).print(table)
+                      str(row["created_at"] or "")[:16].replace("T", " ")))
+    # Plain columns: an ID or label is never cut short, whatever the terminal width.
+    widths = [max(len(str(line[index])) for line in table) for index in range(len(table[0]))]
+    for line in table:
+        typer.echo("  ".join(str(value).ljust(width) for value, width in zip(line, widths)).rstrip())
 
 
 def _settings_line(settings: Any, limit: int = 8) -> str:
