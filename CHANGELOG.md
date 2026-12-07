@@ -1,50 +1,6 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- `nerd ui` serves the 4.6 web UI (source in `webui/`, built into
-  `nerd/webui/dist/`, which ships in the wheel) over the HTTP API: the
-  tree, mutation counts, group, reaction and series fits, the review loop
-  (accept, drop, re-fit), runs from the run dialog, history, settings and
-  the create wizard. `?api=mock` shows the example data instead, and
-  `npm run dev` uses it by default.
-- `GET /api/settings` lists each step default and executor setting with
-  its source (nerd, lab, experiment, user or environment), and
-  `GET /api/lab/registry` lists the lab's constructs and buffers.
-- The tree lists series (`series`, with the groups or NMR reactions each
-  uses); group payloads give each site's `kappa` and `fmod0`; NMR reaction
-  payloads give the trace (at most 500 points) and its fitted values.
-
-- Lucks Lab: a shared ShapeMapper SIF on Quest,
-  `/projects/b1044/Software/nerd-containers/shapemapper2/sha256-1927…sif`,
-  readable by the `b1044` group. Setting `container_sif` to it in
-  `lab.toml` lets lab members run `mut_count` without access to the private
-  image registry ([Quest setup](docs/guides/quest-setup.md#the-executor)).
-- Container provenance records `image_source` (`pulled` or
-  `preinstalled_sif`).
-
-### Changed
-
-- A configured SIF (`container_sif`, `tool.container.sif`) is recorded with
-  an `oci_digest` only when its file name carries that digest
-  (`sha256-<hex>.sif`); before, every run recorded the default image's
-  digest whatever file it ran.
-- The Quest guide is now two: [Setting up nerd on a Mac for
-  Quest](docs/guides/quest-setup.md), once per computer, and [Starting a new
-  experiment](docs/guides/quest-new-experiment.md), which shows each step in
-  the web app and in the Terminal side by side.
-
-### Fixed
-
-- The web UI's Settings page copies `nerd defaults set STEP 'KEY=VALUE'`
-  (it copied `nerd config set`, which does not exist), and the import wizard
-  names `nerd create samples` instead of `nerd run create`.
-- The input-store lease is safe across threads in one process: each thread
-  writes its own temp file, and acquire and release hold one lock.
-
-## 0.3.0 (2026-12-05)
+## 0.3.0 (2026-12-07)
 
 This release is a hard break. What 0.2 called a project is now an
 experiment. nerd 0.3 keeps an experiment in new store files and does not
@@ -213,6 +169,11 @@ on degradation fits matches nothing.
 
 ### Fixed
 
+- The web UI's Settings page copies `nerd defaults set STEP 'KEY=VALUE'`
+  (it copied `nerd config set`, which does not exist), and the import wizard
+  names `nerd create samples` instead of `nerd run create`.
+- The input-store lease is safe across threads in one process: each thread
+  writes its own temp file, and acquire and release hold one lock.
 - `nerd samples tokens` showed an empty token column: the table read
   `[id]` and the other token names as text styles.
 - **NMR Arrhenius weighting.** 0.2 passed 1/σ to the Arrhenius engine
@@ -262,6 +223,25 @@ nerd now reads settings from three levels. See
 
 ### Added
 
+- `nerd ui` serves the 4.6 web UI (source in `webui/`, built into
+  `nerd/webui/dist/`, which ships in the wheel) over the HTTP API: the
+  tree, mutation counts, group, reaction and series fits, the review loop
+  (accept, drop, re-fit), runs from the run dialog, history, settings and
+  the create wizard. `?api=mock` shows the example data instead, and
+  `npm run dev` uses it by default.
+- `GET /api/settings` lists each step default and executor setting with
+  its source (nerd, lab, experiment, user or environment), and
+  `GET /api/lab/registry` lists the lab's constructs and buffers.
+- The tree lists series (`series`, with the groups or NMR reactions each
+  uses); group payloads give each site's `kappa` and `fmod0`; NMR reaction
+  payloads give the trace (at most 500 points) and its fitted values.
+- Lucks Lab: a shared ShapeMapper SIF on Quest,
+  `/projects/b1044/Software/nerd-containers/shapemapper2/sha256-1927…sif`,
+  readable by the `b1044` group. Setting `container_sif` to it in
+  `lab.toml` lets lab members run `mut_count` without access to the private
+  image registry ([Quest setup](docs/guides/quest-setup.md#the-executor)).
+- Container provenance records `image_source` (`pulled` or
+  `preinstalled_sif`).
 - **`nerd create`** imports inputs (the experiment owner only):
   - `nerd create samples SHEET_OR_CONFIG` imports a create config or a
     sample sheet (`--label` names a sheet's run); a FASTQ folder exits 2
@@ -473,6 +453,14 @@ nerd now reads settings from three levels. See
 
 ### Changed
 
+- A configured SIF (`container_sif`, `tool.container.sif`) is recorded with
+  an `oci_digest` only when its file name carries that digest
+  (`sha256-<hex>.sif`); before, every run recorded the default image's
+  digest whatever file it ran.
+- The Quest guide is now two: [Setting up nerd on a Mac for
+  Quest](docs/guides/quest-setup.md), once per computer, and [Starting a new
+  experiment](docs/guides/quest-new-experiment.md), which shows each step in
+  the web app and in the Terminal side by side.
 - `nerd init` (`nerd experiment new`) writes `owner` and `experiment_id`.
   - `owner` is your NetID, or your computer login before `nerd setup`.
   - It adds the experiment to the recent experiments in your user config.
