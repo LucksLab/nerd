@@ -16,9 +16,10 @@ UI (``nerd webui create``) and the terminal wizard share.
   sequencing run, imported with the samples; ``/nt-rows`` (read only) seeds
   a new construct's numbering; ``GET /entity-fields``: what each form asks.
   ``/stage-files`` stages entry files (.construct, .buffer, .seqrun).
-* ``GET .../draft/constructs``: every construct samples may be assigned
-  (staged, this experiment's, the lab's, your other experiments');
-  ``POST .../draft/assign`` points the samples naming a value at one.
+* ``GET .../draft/known/{construct|buffer}`` (and ``.../draft/constructs``):
+  every construct or buffer samples may be assigned (staged, this
+  experiment's, the lab's, your other experiments'); ``POST .../draft/assign``
+  points the samples naming a value at one.
 * ``POST .../draft/fill``, ``/groups/find``, ``/groups/{label}/ladder``.
 * ``POST .../draft/check`` (read only), ``/import`` (all or nothing) and
   ``/write-config``.
@@ -460,11 +461,28 @@ class KnownConstructs(BaseModel):
     constructs: List[KnownConstruct]
 
 
+class KnownEntry(BaseModel):
+    """A construct (family, version, sequence, length, sites, regions) or a buffer (ph, composition)."""
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+    key: str = Field(description="What /assign takes.")
+    type: str
+    id: Optional[str] = None
+    disp_name: Optional[str] = None
+    name: Optional[str] = None
+    sources: List[Dict[str, Any]] = Field(description="kind: staged, experiment, lab or other (with experiment, path).")
+    ref: str = Field(description="The value samples will name it by.")
+    copy_: bool = Field(alias="copy", description="Only another experiment has it: assigning stages a copy.")
+
+
+class KnownEntries(BaseModel):
+    entries: List[KnownEntry]
+
+
 class AssignBody(BaseModel):
     revision: int
-    entity_type: str = "construct"
+    entity_type: str = Field("construct", description="construct or buffer.")
     value: str = Field(description="The value samples name now.")
-    key: str = Field(description="A key from GET .../draft/constructs.")
+    key: str = Field(description="A key from GET .../draft/known/{entity_type}.")
 
 
 class Assigned(BaseModel):
@@ -491,6 +509,13 @@ def stage_files(e: str, body: StageFilesBody) -> Dict[str, Any]:
 def known_constructs(e: str) -> Dict[str, Any]:
     """Every construct samples may be assigned: staged, this experiment's, the lab's, your other experiments'."""
     return draft_service.known_constructs(deps.experiment_root(e))
+
+
+@router.get("/experiments/{e}/draft/known/{entity_type}", response_model=KnownEntries, response_model_by_alias=True)
+def known_entries(e: str, entity_type: str) -> Dict[str, Any]:
+    """Every construct or buffer samples may be assigned: staged, this experiment's, the lab's, your other
+    experiments'."""
+    return draft_service.known_entries(deps.experiment_root(e), entity_type=entity_type)
 
 
 @router.post("/experiments/{e}/draft/assign", response_model=AssignChanged)

@@ -113,8 +113,23 @@ def read_nt_info(path: Path) -> List[Nucleotide]:
     return rows
 
 
+def check_order(sites: Sequence[int]) -> None:
+    """Raise ValueError unless site numbers increase along the sequence.
+
+    nerd keeps a construct's nucleotides by site and writes ShapeMapper's
+    reference in site order, so a number out of order (0.2 allowed an
+    inserted base numbered 99 between 25 and 26) would move that base.
+    """
+    for index in range(1, len(sites)):
+        if sites[index] <= sites[index - 1]:
+            raise ValueError(
+                "site numbers must increase along the sequence, but base %d is site %d and base %d is site %d. "
+                "Number an inserted base in order and shift the sites on one side of it."
+                % (index, sites[index - 1], index + 1, sites[index]))
+
+
 def check_against_sequence(rows: Sequence[Nucleotide], sequence: str) -> None:
-    """Raise ValueError unless ``rows`` spell ``sequence`` (case and U/T ignored)."""
+    """Raise ValueError unless ``rows`` spell ``sequence`` (case and U/T ignored) with increasing sites."""
     bases = "".join(_base(char) for char in re.sub(r"\s+", "", sequence))
     given = "".join(base for _, base, _ in rows)
     if len(given) != len(bases):
@@ -123,6 +138,7 @@ def check_against_sequence(rows: Sequence[Nucleotide], sequence: str) -> None:
         first = next(index for index, (a, b) in enumerate(zip(given, bases)) if a != b)
         raise ValueError("nt_info base %d is %s but the sequence has %s there." % (
             first + 1, given[first], bases[first]))
+    check_order([site for site, _, _ in rows])
 
 
 def encode_sites(sites: Sequence[int]) -> str:
@@ -181,10 +197,11 @@ def expand(sequence: str, sites: Optional[str], regions: Optional[str]) -> List[
                          % (len(site_list), len(region_text), len(bases)))
     if set(region_text) - _REGIONS:
         raise ValueError("regions may hold only 0, 1 and 2.")
+    check_order(site_list)
     return [(site, base, region) for site, base, region in zip(site_list, bases, region_text)]
 
 
 __all__ = [
-    "Nucleotide", "default_nucleotides", "read_nt_info", "check_against_sequence",
+    "Nucleotide", "default_nucleotides", "read_nt_info", "check_against_sequence", "check_order",
     "encode_sites", "decode_sites", "compact", "expand",
 ]

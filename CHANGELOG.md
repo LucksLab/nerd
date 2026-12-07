@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.3.8 (2026-12-07)
+
+### Added
+
+- New samples › Fill details: **Use an existing buffer…**, like **Use an
+  existing construct…**: the samples naming a buffer value name a buffer nerd
+  already knows instead (the lab's, this experiment's, one new in this
+  import, or one from your other recent experiments, copied into the import).
+  New API route `GET .../draft/known/{construct|buffer}`; `POST
+  .../draft/assign` takes `entity_type: buffer`.
+
+### Fixed
+
+- A construct's site numbers must increase along the sequence. nerd keeps
+  nucleotides by site and writes ShapeMapper's reference in site order, so a
+  0.2-style insertion numbered out of order (site 99 between 25 and 26) was
+  accepted and then moved to the end of the reference. Entry files, nt_info,
+  create configs and the New construct form now refuse it with the two sites
+  that are out of order. `nerd export entries --from-db` reads 0.2 numbering
+  in its stored order, so such a construct is skipped with that message
+  instead of a misleading base mismatch.
+
 ## 0.3.7 (2026-12-07)
 
 ### Changed

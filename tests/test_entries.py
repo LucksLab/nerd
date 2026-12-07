@@ -208,8 +208,9 @@ def test_assign_a_construct_from_the_lab_or_another_experiment(tmp_path):
     assert older["copy"] and older["sources"][0]["experiment"] == "older run"
 
     out = api.post("/assign", {"value": "wt", "key": older["key"]})
-    assert out["result"] == {"value": "wt", "ref": "wt", "rows": 6, "staged": True,
-                             "construct": {k: older[k] for k in ("key", "id", "disp_name", "name", "sources")}}
+    picked = {k: older[k] for k in ("key", "id", "disp_name", "name", "sources")}
+    assert out["result"] == {"value": "wt", "ref": "wt", "rows": 6, "staged": True, "entity_type": "construct",
+                             "entry": picked, "construct": picked}
     staged = out["draft"]["staged"]["construct"][0]
     assert "".join(row["base_region"] for row in staged["nt_rows"]) == "0112"
     assert out["draft"]["resolution"]["construct"] == {"wt": "staged"}
@@ -284,3 +285,67 @@ def test_create_entries_refuses_a_sequencing_run_the_lab_has_with_another_date(t
     assert [e["code"] for e in errors] == ["registry_conflict"]
     assert "with date 260101" in errors[0]["message"]
     assert errors[0]["file"] == str((tmp_path / "run9.seqrun").resolve())
+
+
+def test_site_numbers_must_increase_along_the_sequence(tmp_path):
+    """0.2 let an inserted base be numbered out of order (99 between 2 and 3); its rows stayed in
+    sequence order. nerd writes ShapeMapper's reference in site order, so that numbering is refused."""
+    from nerd.inputs import nucleotides as nt
+
+    with pytest.raises(ValueError, match="base 3 is site 99 and base 4 is site 3"):
+        nt.expand("ACGUA", "1..2,99,3..4", "11111")
+    path = tmp_path / "nerd.sqlite"
+    conn = sqlite3.connect(str(path))
+    conn.executescript("""
+        CREATE TABLE meta_constructs (id INTEGER PRIMARY KEY, family TEXT, name TEXT, version TEXT,
+                                      sequence TEXT, disp_name TEXT);
+        CREATE TABLE meta_nucleotides (id INTEGER PRIMARY KEY, construct_id INTEGER, site INTEGER,
+                                       base TEXT, base_region TEXT);
+    """)
+    conn.execute("INSERT INTO meta_constructs VALUES (1, 'f', 'INS', '1', 'gACUGc', 'INS')")
+    conn.executemany("INSERT INTO meta_nucleotides (construct_id, site, base, base_region) VALUES (1, ?, ?, ?)",
+                     [(-1, "G", "0"), (1, "A", "1"), (2, "C", "1"), (99, "U", "1"), (3, "G", "1"), (4, "C", "2")])
+    conn.commit()
+    conn.close()
+    skipped = []
+    assert entries.from_database(path, ["construct"], skipped) == []
+    assert skipped == ["construct INS: site numbers must increase along the sequence, but base 4 is site 99 "
+                       "and base 5 is site 3. Number an inserted base in order and shift the sites on one "
+                       "side of it."]
+
+
+def test_assign_a_buffer_from_the_lab_or_another_experiment(tmp_path):
+    from nerd.project import load_project
+    from nerd.settings.services import lab_add
+    from nerd.settings.user import remember_project
+
+    # Another experiment of yours imported buffer HEPES_7.5.
+    other = h.draft_experiment(tmp_path / "other")
+    h.ready_draft(other)
+    assert draft_service_import(other)["ok"]
+    remember_project(other, name="older run", project_uuid=load_project(other).project_uuid)
+    h.join_lab(tmp_path)
+    lab_add("buffer", name="bistris_6.5", ph=6.5, components=["bistris=50mM"])
+
+    api = h.api_experiment(tmp_path / "this")
+    api.post("/list", {"source": "local", "dir": "fastq"})
+    api.post("/patterns/apply", {"patterns": [h.DASH, h.UNDERSCORE]})
+    api.post("/fill", {"column": "buffer", "value": "pH7.5"})
+    assert api.draft()["resolution"]["buffer"] == {"pH7.5": "missing"}
+
+    response = api.client.get(api.url("/known/buffer"))
+    assert response.status_code == 200, response.text
+    by_name = {item["disp_name"]: item for item in response.json()["entries"]}
+    assert by_name["bistris_6.5"]["sources"] == [{"kind": "lab"}] and by_name["bistris_6.5"]["ph"] == 6.5
+    older = by_name["HEPES_7.5"]
+    assert older["copy"] and older["composition"] == "50 mM HEPES" and older["ph"] == 7.5
+
+    out = api.post("/assign", {"entity_type": "buffer", "value": "pH7.5", "key": older["key"]})
+    assert (out["result"]["ref"], out["result"]["rows"], out["result"]["staged"]) == ("HEPES_7.5", 6, True)
+    assert out["draft"]["staged"]["buffer"][0]["composition"] == "50 mM HEPES"
+    assert out["draft"]["resolution"]["buffer"] == {"HEPES_7.5": "staged"}
+
+    out = api.post("/assign", {"entity_type": "buffer", "value": "HEPES_7.5", "key": by_name["bistris_6.5"]["key"]})
+    assert out["draft"]["resolution"]["buffer"] == {"bistris_6.5": "db"}
+    api.post("/assign", {"entity_type": "sequencing_run", "value": "run1", "key": "x"}, status=400)
+    assert api.client.get(api.url("/known/probe")).status_code == 400

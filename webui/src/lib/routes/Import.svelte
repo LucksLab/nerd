@@ -5,7 +5,7 @@
    * the browser only shows the draft and sends edits.
    */
   import { untrack } from "svelte";
-  import { SHEET_COLUMNS, type CheckItem, type Draft, type DraftGroup, type EntityFields, type EntityType, type KnownConstruct, type RegistryStatus, type StagedFiles, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
+  import { SHEET_COLUMNS, type CheckItem, type Draft, type DraftGroup, type EntityFields, type EntityType, type KnownEntry, type RegistryStatus, type StagedFiles, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
   import { fmtTime, parseTimes, timesText } from "../format";
   import { hrefOf, route } from "../router.svelte";
   import { ctx } from "../stores/ctx.svelte";
@@ -239,16 +239,16 @@
     if (next) setTimeout(() => newEntry(next.type, next.value), 200);
   }
   /** Assigned an existing construct: take the draft, then open the next unknown value. */
-  function assigned(d: Draft, ref: string, n: number, copied: KnownConstruct | null) {
+  function assigned(d: Draft, ref: string, n: number, copied: KnownEntry | null) {
     const was = dialog!;
     dialog = null;
     draft = d;
     const from = copied?.sources.find((s) => s.kind === "other")?.experiment;
     toast({ icon: "✓", title: `${n} sample${n === 1 ? "" : "s"} now name ${ref}`,
-      body: copied ? `Copied from ${from ?? "another experiment"} with its numbering; it goes into this experiment and the lab registry when you import.` : `Was ${was.value}.` });
+      body: copied ? `Copied from ${from ?? "another experiment"}${was.type === "construct" ? " with its numbering" : ""}; it goes into this experiment and the lab registry when you import.` : `Was ${was.value}.` });
     api().checkDraft(p).then((c) => (checks = c)).catch(() => {});
     const next = unknown.find((u) => !(u.type === was.type && u.value === was.value));
-    if (next) setTimeout(() => newEntry(next.type, next.value, next.type === "construct" ? "existing" : "new"), 200);
+    if (next) setTimeout(() => newEntry(next.type, next.value, next.type === "sequencing_run" ? "new" : "existing"), 200);
   }
 
   // entry files (.construct, .buffer, .seqrun), as `nerd export entries` writes them
@@ -544,7 +544,9 @@
                   {#if known && known !== u.value}
                     <button class="btn sm" disabled={ro} onclick={() => fill("construct", known, badRows.filter((i) => draft!.rows[i].cells.construct.value === u.value))}>Use {known}</button>
                   {/if}
-                  <button class="btn sm" disabled={ro} onclick={() => newEntry("construct", u.value, "existing")}>Use an existing construct…</button>
+                {/if}
+                {#if u.type !== "sequencing_run"}
+                  <button class="btn sm" disabled={ro} onclick={() => newEntry(u.type, u.value, "existing")}>Use an existing {ENT_LABEL[u.type]}…</button>
                 {/if}
               </div>
             {/each}

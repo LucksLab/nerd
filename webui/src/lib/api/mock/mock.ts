@@ -9,7 +9,7 @@
  */
 import type { Api } from "../api";
 import type {
-  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownConstruct, StagedFiles, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
+  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownEntry, AssignableType, StagedFiles, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
   KdegContext, Ladder, Me, MutCountPayload, NmrReaction, PatternPreview, Person, Progress, ExperimentHeader, ExperimentSummary,
   Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest, Sample, SequencingRun, ServerEvent, Settings, SheetColumn,
   StageRequest, Staged, Step, StepProgress, StepSpec, Task, TimecoursePayload, Token, Tree, TreeGroup, TreeNmrReaction,
@@ -644,7 +644,8 @@ export class MockApi implements Api {
     this.draft_.rows.forEach((r, i) => {
       if (body.rows && !body.rows.includes(i)) return;
       if (r.cells[body.column].source === "hand" && !this.draft_.overwrite_hand_edits && !body.rows) return;
-      r.cells[body.column] = { value: body.value, source: "bulk" };
+      const unknownBuffer = body.column === "buffer" && body.value && !this.knownList("buffer").some((b) => !b.copy && b.ref === body.value);
+      r.cells[body.column] = { value: body.value, source: unknownBuffer ? "bad" : "bulk" };
     });
     return this.touch();
   }
@@ -671,41 +672,57 @@ export class MockApi implements Api {
     for (const r of this.draft_.rows) if (r.cells[type].value === value && r.cells[type].source === "hand") r.cells[type].source = "bad";
     return this.touch();
   }
-  private knownList(): KnownConstruct[] {
+  private knownList(type: AssignableType): KnownEntry[] {
+    const other = { kind: "other" as const, experiment: "01.075.probe_more_HIV", path: "~/LucksLab Dropbox/EKC/01.075.probe_more_HIV" };
+    if (type === "buffer") {
+      const staged = this.draft_.staged.buffer.map((r): KnownEntry => ({
+        key: `staged:${String(r.disp_name).toLowerCase()}`, id: null, type, disp_name: r.disp_name, name: r.name, ph: Number(r.pH), composition: r.composition,
+        sources: [{ kind: "staged" }], ref: r.disp_name, copy: false,
+      }));
+      return [
+        ...staged,
+        { key: "buf_schwalbe-bistris", id: "buf_schwalbe-bistris", type, disp_name: "Schwalbe BisTris", name: "Schwalbe_bistris", ph: 6.5, composition: "50 mM bis-tris, 10 mM MgCl2", sources: [{ kind: "experiment" }, { kind: "lab" }], ref: "Schwalbe BisTris", copy: false },
+        { key: "buf_ph6.5_a", id: "buf_ph6.5_a", type, disp_name: "pH6.5_A", name: "pH6.5_A", ph: 6.5, composition: "50 mM bis-tris, 10 mM MgCl2", sources: [{ kind: "experiment" }, { kind: "lab" }], ref: "pH6.5_A", copy: false },
+        { key: "buf_hepes_7.5", id: "buf_hepes_7.5", type, disp_name: "HEPES_7.5", name: "HEPES_7.5", ph: 7.5, composition: "50 mM HEPES, 100 mM NaCl", sources: [{ kind: "lab" }], ref: "HEPES_7.5", copy: false },
+        { key: "buf_hiv_ph6.4", id: "buf_hiv_ph6.4", type, disp_name: "HIV_pH6.4", name: "HIV_pH6.4", ph: 6.4, composition: "150 mM bis-tris, 25 mM NaCl", sources: [other], ref: "HIV_pH6.4", copy: true },
+      ];
+    }
     const nt = (seq: string) => ({ sites: null, regions: null, length: seq.length, sequence: seq });
-    const staged = this.draft_.staged.construct.map((r): KnownConstruct => ({
-      key: `staged:${String(r.disp_name).toLowerCase()}`, id: null, disp_name: r.disp_name, name: r.name, family: r.family, version: r.version,
+    const staged = this.draft_.staged.construct.map((r): KnownEntry => ({
+      key: `staged:${String(r.disp_name).toLowerCase()}`, id: null, type, disp_name: r.disp_name, name: r.name, family: r.family, version: r.version,
       ...nt(String(r.sequence ?? "")), sources: [{ kind: "staged" }], ref: r.disp_name, copy: false,
     }));
     return [
       ...staged,
-      { key: "con_4u0wt", id: "con_4u0wt", disp_name: this.draftInit.construct_display, name: "4U_wt", family: "4U", version: "1",
+      { key: "con_4u0wt", id: "con_4u0wt", type, disp_name: this.draftInit.construct_display, name: "4U_wt", family: "4U", version: "1",
         ...nt("ggaaAGCUUCGAUCGAAGCUUcgcuu"), sources: [{ kind: "experiment" }, { kind: "lab" }], ref: this.draftInit.construct_display, copy: false },
-      { key: "con_4ua8c", id: "con_4ua8c", disp_name: "4U_A8C", name: "4U_A8C", family: "4U", version: "1",
+      { key: "con_4ua8c", id: "con_4ua8c", type, disp_name: "4U_A8C", name: "4U_A8C", family: "4U", version: "1",
         ...nt("ggaaAGCUUCGCUCGAAGCUUcgcuu"), sources: [{ kind: "lab" }], ref: "4U_A8C", copy: false },
-      { key: "con_hivwt", id: "con_hivwt", disp_name: "HIV_wt", name: "HIV_wt", family: "HIV-1_TAR", version: "2",
+      { key: "con_hivwt", id: "con_hivwt", type, disp_name: "HIV_wt", name: "HIV_wt", family: "HIV-1_TAR", version: "2",
         ...nt("ggcacctcataacataacTAACCAGATCTGAGCCTGGGAGCTCTCTGGAATCCactaacctcactcacaatc"), sites: "-18..-1,1..69", regions: null,
-        sources: [{ kind: "other", experiment: "01.075.probe_more_HIV", path: "~/LucksLab Dropbox/EKC/01.075.probe_more_HIV" }], ref: "HIV_wt", copy: true },
+        sources: [other], ref: "HIV_wt", copy: true },
     ];
   }
-  async knownConstructs(p: string) {
+  async knownEntries(p: string, type: AssignableType) {
     await this.wait();
     void p;
-    return clone(this.knownList());
+    return clone(this.knownList(type));
   }
-  async assignConstruct(p: string, value: string, key: string) {
+  async assignEntity(p: string, type: AssignableType, value: string, key: string) {
     await this.wait();
     void p;
-    const target = this.knownList().find((c) => c.key === key);
-    if (!target) throw new Error(`No construct ${key}.`);
+    const target = this.knownList(type).find((c) => c.key === key);
+    if (!target) throw new Error(`No ${type} ${key}.`);
     const d = this.draft_;
-    const rows = d.rows.filter((r) => r.cells.construct.value.toLowerCase() === value.toLowerCase());
-    if (!rows.length) throw new Error(`No sample names construct "${value}".`);
+    const rows = d.rows.filter((r) => r.cells[type].value.toLowerCase() === value.toLowerCase());
+    if (!rows.length) throw new Error(`No sample names ${type} "${value}".`);
     if (target.copy) {
-      const record = { disp_name: target.disp_name ?? "", family: target.family ?? "", name: target.name ?? "", version: target.version ?? "", sequence: target.sequence };
-      d.staged.construct = [...d.staged.construct.filter((r) => r.disp_name !== record.disp_name), record];
+      const record: Record<string, string> = type === "construct"
+        ? { disp_name: target.disp_name ?? "", family: target.family ?? "", name: target.name ?? "", version: target.version ?? "", sequence: target.sequence ?? "" }
+        : { disp_name: target.disp_name ?? "", name: target.name ?? "", pH: String(target.ph ?? ""), composition: target.composition ?? "" };
+      d.staged[type] = [...d.staged[type].filter((r) => r.disp_name !== record.disp_name), record];
     }
-    for (const r of rows) r.cells.construct = { value: target.ref, source: "hand" };
+    for (const r of rows) r.cells[type] = { value: target.ref, source: "hand" };
     return { draft: this.touch(), ref: target.ref, rows: rows.length, staged: target.copy };
   }
   async stageFiles(p: string, paths: string[]) {

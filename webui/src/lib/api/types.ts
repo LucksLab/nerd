@@ -484,15 +484,20 @@ export interface ImportOutcome {
 export type RegistryStatus = "added_to_lab" | "copied" | "unchanged" | "experiment_only" | null;
 /** Where a known construct is: staged in this import, this experiment, the lab, or another of your experiments. */
 export interface ConstructSource { kind: "staged" | "experiment" | "lab" | "other"; experiment?: string; path?: string }
-/** A construct samples may be assigned (GET .../draft/constructs). */
-export interface KnownConstruct {
-  key: string; id: string | null; disp_name: string | null; name: string | null; family: string | null; version: string | null;
-  sequence: string; length: number; sites: string | null; regions: string | null; sources: ConstructSource[];
-  /** the value samples will name it by: its disp_name, or its ID when another construct has that name */
+/** A construct or buffer samples may be assigned (GET .../draft/known/{type}). */
+export interface KnownEntry {
+  key: string; id: string | null; type: EntityType; disp_name: string | null; name: string | null; sources: ConstructSource[];
+  /** the value samples will name it by: its disp_name, or its ID when another entry has that name */
   ref: string;
   /** only another experiment has it: assigning stages a copy */
   copy: boolean;
+  // a construct
+  family?: string | null; version?: string | null; sequence?: string; length?: number; sites?: string | null; regions?: string | null;
+  // a buffer
+  ph?: number | null; composition?: string | null;
 }
+/** The kinds "Use an existing …" assigns. */
+export type AssignableType = "construct" | "buffer";
 /** What staging entry files did: one line per file staged, and the files that failed. */
 export interface StagedFiles {
   staged: { file: string; type: EntityType; value: string | null; registry: RegistryStatus }[];

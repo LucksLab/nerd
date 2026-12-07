@@ -72,6 +72,11 @@ sequence order:
 - `regions` has one digit per base: `0` the 5' primer, `1` the target, `2`
   the 3' primer/RT site.
 
+Site numbers must increase along the sequence: nerd writes ShapeMapper's
+reference in site order. To keep a parent's numbering around an inserted
+base, shift the sites on one side of it (0.2 allowed an out-of-order number
+such as 99 between 25 and 26; 0.3 refuses it).
+
 Leave both out to number the bases 1..N from the sequence's case (lowercase
 primers, UPPERCASE target). Instead of `sites` and `regions`, `nt_info: FILE.csv`
 names a CSV with `site`, `base` and `base_region` columns (relative to the
