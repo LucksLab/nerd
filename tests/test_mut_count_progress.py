@@ -141,3 +141,64 @@ def test_ssh_reads_every_log_in_one_call(tmp_path, monkeypatch):
     assert len(calls) == 1 and calls[0][:2] == ["bash", "-c"]
     assert {name: outputs.shapemapper_stage(line) for name, line in lines.items()} == {
         "s1_shapemapper_log.txt": "counted", "s2_shapemapper_log.txt": "aligning"}
+
+
+def test_a_remote_jobs_log_is_copied_while_it_runs(tmp_path):
+    _units(tmp_path, ["s1"])
+    executor = Mock()
+    executor.last_lines.return_value = {"s1_shapemapper_log.txt": "Running process group 4 at x . . ."}
+    executor.logs.return_value = "# 6 - Run shapemapper\nRunning process group 4\n"
+    row = {**ROW, "scheduler_id": "5429313"}
+    assert progress.update(executor, JobSpec("true", tmp_path), row, "running") == "On quest: 1 aligning"
+    assert (tmp_path / progress.LOG_FILE).read_text() == "# 6 - Run shapemapper\nRunning process group 4\n"
+    # Once collected, the job's own command.log is the log.
+    (tmp_path / "command.log").write_text("all of it\n")
+    executor.logs.return_value = "later\n"
+    progress.update(executor, JobSpec("true", tmp_path), row, "running", force=True)
+    assert (tmp_path / progress.LOG_FILE).read_text().startswith("# 6")
+
+
+def test_a_task_lists_the_stages_from_its_run_directory(tmp_path):
+    """The task's output_dir is the experiment's outputs folder; the progress is in its run_dir artifact."""
+    import sqlite3
+
+    from nerd.services import live
+
+    run_dir = tmp_path / "outputs" / "mut_count" / "run1"
+    run_dir.mkdir(parents=True)
+    _units(run_dir, ["s1", "s2"])
+    progress.mark(run_dir, "fetching")
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE core_artifacts (task_id TEXT, kind TEXT, path TEXT)")
+    conn.execute("INSERT INTO core_artifacts VALUES ('tsk_1', 'run_dir', ?)", (str(run_dir),))
+    stages = live._stages(conn, ["tsk_1"], "running")
+    assert [(s["label"], s["subject"], s["stage"]) for s in stages] == [("s1", "smp_0", "fetching"), ("s2", "smp_1", "fetching")]
+    assert {s["stage"] for s in live._stages(conn, ["tsk_1"], "completed")} == {"done"}
+    assert live._stages(conn, ["tsk_2"], "running") is None
+
+
+def test_the_web_server_follows_submitted_jobs_nothing_follows(tmp_path, monkeypatch):
+    """A server started after a run (or a run submitted with --detach) picks the job up again."""
+    import sqlite3
+
+    from nerd.services import launch
+
+    store = tmp_path / "ekc.sqlite"
+    conn = sqlite3.connect(store)
+    conn.executescript("""
+        CREATE TABLE core_tasks (id TEXT, parent_task_id TEXT, state TEXT);
+        CREATE TABLE core_scheduler_attempts (task_id TEXT, executor_type TEXT);
+        INSERT INTO core_tasks VALUES ('tsk_run', NULL, 'running'), ('tsk_done', NULL, 'completed'),
+            ('tsk_sync', NULL, 'running'), ('tsk_child', 'tsk_run', 'running');
+        INSERT INTO core_scheduler_attempts VALUES ('tsk_run', 'ssh_slurm'), ('tsk_done', 'ssh_slurm'),
+            ('tsk_sync', 'synchronous'), ('tsk_child', 'ssh_slurm');
+    """)
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr("nerd.steps.stores.results_path", lambda root, person: store)
+    followed = []
+    monkeypatch.setattr(launch, "_resume_one", lambda root, person, task_id: followed.append(task_id))
+    monkeypatch.setattr(launch, "_FOLLOWED", {})
+    assert launch.resume(tmp_path, "ekc") == ["tsk_run"]
+    launch._FOLLOWED["tsk_run"].join(5)
+    assert followed == ["tsk_run"]

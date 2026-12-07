@@ -93,7 +93,14 @@ def me(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
         "people": _people(lab),
         "setup_needed": not config.netid,
         "now": _utc_now(),
+        "version": _version(),
     }
+
+
+def _version() -> str:
+    from nerd import __version__
+
+    return str(__version__)
 
 
 # ---------------------------------------------------------------------------

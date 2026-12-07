@@ -4,7 +4,8 @@
   import { nodeUrl, tabUrl, type Node } from "../nodes";
   import { go, route } from "../router.svelte";
   import { ctx } from "../stores/ctx.svelte";
-  import { proj, runningOn, summaryOf, versionsOf } from "../stores/experiment.svelte";
+  import { proj, runningOn, stageOn, summaryOf, versionsOf } from "../stores/experiment.svelte";
+  import { stageShort, stageWord } from "../stages";
   import { vlabel } from "../stores/session.svelte";
   import { toggleIn, ui } from "../stores/ui.svelte";
   import Mark from "../components/Mark.svelte";
@@ -67,12 +68,13 @@
           {@const r = summaryOf(s.latest_result)}
           {@const vs = versionsOf(s.id, "mut_count")}
           {@const run = runningOn(s.id)}
+          {@const st = stageOn(s.id)}
           {@const href = nodeUrl(n, seq === "1" ? {} : { seq })}
           <tr class="click" onclick={(e) => rowClick(e, href)}>
             <td class="ck"><input type="checkbox" checked={sel(key)} onchange={() => (ui.selection = toggleIn(ui.selection, key))} aria-label="Select {n.short} #{seq}" /></td>
             <td><a href={href} class="mono" style="color:inherit">{n.short}</a> <span class="faint">{n.sub}</span></td>
             <td>#{seq} <span class="faint">{s.run.date} · {s.run.sequencer}{s.topup ? " · top-up" : ""}</span></td>
-            <td>{#if run}<Mark s="running" /> <span class="faint">running</span>{:else if r}<Mark s={r.qc.status} /> {vlabel(r)}{#if vs.length > 1} <span class="faint">+{vs.length - 1}</span>{/if}{:else}<span class="faint">not run</span>{/if}</td>
+            <td>{#if run && st}<span data-stage={st.stage} title={stageWord(st, run)}><Mark s={st.stage === "failed" ? "failed" : st.stage === "queued" ? "queued" : st.stage === "done" ? "completed" : "running"} /> <span class="faint">{stageShort(st)}</span></span>{:else if run}<Mark s={run.state} /> <span class="faint">{run.state === "queued" ? "queued" : run.state === "awaiting" ? "collecting" : "running"}</span>{:else if r}<Mark s={r.qc.status} /> {vlabel(r)}{#if vs.length > 1} <span class="faint">+{vs.length - 1}</span>{/if}{:else}<span class="faint">not run</span>{/if}</td>
             <td class="tabnum">{r?.metrics ? Math.round(r.metrics.median_depth).toLocaleString() : ""}</td>
             <td class="tabnum">{r?.metrics ? pct(r.metrics.median_mutation_rate * 100, 2) : ""}</td>
             <td>

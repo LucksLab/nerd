@@ -81,6 +81,8 @@ export const stagedFor = (groupId: string) => proj.staged.filter((s) => s.group_
 export const stagedGroups = () => new Set(proj.staged.map((s) => s.group_id));
 export const activeTasks = () => proj.tasks.filter((t) => ["queued", "running", "awaiting"].includes(t.state));
 export const runningOn = (subject: string) => activeTasks().find((t) => t.subjects.includes(subject)) ?? null;
+/** Where a sample is in a submitted mut_count job that runs on it, when the job reports it. */
+export const stageOn = (subject: string) => { const t = runningOn(subject); return t?.stages?.find((s) => s.subject === subject) ?? null; };
 export const isOwner = () => proj.header?.role === "owner";
 
 // payloads don't change once written: cache them by id

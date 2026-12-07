@@ -296,8 +296,42 @@ test("mutation count on Quest: the Tasks panel shows where each sample is", asyn
   await expect(samples.locator("li[data-stage=aligning]")).toHaveCount(1, { timeout: 10_000 });
   await expect(samples).toContainText("ShapeMapper aligning");
   await expect(samples).toContainText("waiting for the samples before it");
+  // The Mutation count table says the same for each sample's row.
+  await expect(page.locator("#view tbody [data-stage=aligning]")).toHaveCount(1);
+  await expect(page.locator("#view tbody [data-stage=waiting]")).toHaveCount(2);
+  // An open task log follows the task.
+  await page.locator(".trow", { has: samples }).locator(".row").first().click();
+  await expect(page.locator(".trow pre.log")).toContainText(": aligning");
   await expect(samples.locator("li[data-stage=counted]")).toHaveCount(1, { timeout: 10_000 });
   await expect(samples).toContainText("ShapeMapper counting");
+  await expect(page.locator(".trow pre.log")).toContainText(": counted", { timeout: 10_000 });
+  await expect(page.locator("#view tbody [data-stage=counting]")).toHaveCount(1);
   await page.screenshot({ path: "test-results/quest-stages.png" });
   await expect(samples.locator("li[data-stage=fetching]")).toHaveCount(3, { timeout: 10_000 });
+});
+
+test("the sidebar shows the nerd version", async ({ page }) => {
+  await open(page, "#/");
+  await expect(page.locator(".lb-top .logo .ver")).toHaveText(/^v\d+\.\d+\.\d+/);
+  await page.locator(".lb-top").screenshot({ path: "test-results/version.png" });
+});
+
+test("group fit: choose the global round's sites by base and round-1 R²", async ({ page }) => {
+  await open(page, `#/p/${P}/group?run=timecourse&on=group/25_4,group/37_4`);
+  const box = page.getByRole("region", { name: "Global fit sites" });
+  await expect(box).toBeVisible();
+  const rows = box.locator(".gsprev tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText(/\d+ of \d+ sites/);
+  const all = Number((await rows.first().locator("td.tabnum").innerText()).match(/of (\d+)/)![1]);
+  await box.getByRole("button", { name: "A/C only", exact: true }).click();
+  await expect(box.getByRole("button", { name: "A", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(box.getByRole("button", { name: "G", exact: true })).toHaveAttribute("aria-pressed", "false");
+  const ac = Number((await rows.first().locator("td.tabnum b").innerText()));
+  expect(ac).toBeLessThan(all);
+  await box.getByLabel("Minimum round-1 R²").fill("0.99");
+  await expect.poll(async () => Number(await rows.first().locator("td.tabnum b").innerText())).toBeLessThanOrEqual(ac);
+  await expect(page.locator(".sh-foot")).toContainText("engine_options.global_filters.bases=A,C");
+  await expect(page.locator(".sh-foot")).toContainText("engine_options.global_filters.r2_threshold=0.99");
+  await box.screenshot({ path: "test-results/global-sites.png" });
 });

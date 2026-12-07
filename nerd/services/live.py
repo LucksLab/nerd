@@ -114,21 +114,29 @@ def task_item(conn: sqlite3.Connection, row: Mapping[str, Any], experiment: Opti
         "progress": progress, "message": str(row["message"] or ""), "label": str(row["label"]),
         "created_at": _plain_time(row["started_at"]), "ended_at": _plain_time(row["ended_at"]),
         "units": len(children) or None,
-        "stages": _stages(row, state),
+        "stages": _stages(conn, every, state),
     }
 
 
-def _stages(row: Mapping[str, Any], state: str) -> Optional[List[Dict[str, Any]]]:
-    """Each sample's stage in a submitted job (``nerd.scheduler.progress``), or None."""
+def _stages(conn: sqlite3.Connection, task_ids: Sequence[str], state: str) -> Optional[List[Dict[str, Any]]]:
+    """Each sample's stage in a submitted job (``nerd.scheduler.progress``, in its run directory), or None."""
     from nerd.scheduler import progress
 
-    if not row["output_dir"]:
+    try:
+        dirs = [str(r[0]) for r in conn.execute(
+            "SELECT path FROM core_artifacts WHERE kind = 'run_dir' AND task_id IN (%s)" % _marks(task_ids),
+            list(task_ids))]
+    except sqlite3.Error:
         return None
-    found = progress.read(Path(str(row["output_dir"])))
-    if found is None:
+    found_units: List[Mapping[str, Any]] = []
+    for path in dirs:
+        found = progress.read(Path(path))
+        if found is not None:
+            found_units.extend(found["units"])
+    if not found_units:
         return None
     units = [{"label": str(u.get("label")), "subject": str(u.get("subject") or ""),
-              "stage": str(u.get("stage")), "since": u.get("since")} for u in found["units"]]
+              "stage": str(u.get("stage")), "since": u.get("since")} for u in found_units]
     if state in ("completed", "completed_with_warnings", "partial_success", "failed_qc"):
         units = [{**u, "stage": "done" if u["stage"] != "failed" else "failed"} for u in units]
     return units
@@ -269,6 +277,10 @@ def _tail(path: Path, lines: int) -> str:
     return "\n".join(text[-lines:] if lines > 0 else text)
 
 
+#: A running remote job's command log so far (``nerd.scheduler.progress.LOG_FILE``).
+PROGRESS_LOG = ".nerd-command-tail.log"
+
+
 def task_logs(task_id: str, *, tail: int = 200) -> str:
     """A task's logs as text: each job's command log (a batch: each unit's), then the web run's log.
 
@@ -302,6 +314,8 @@ def task_logs(task_id: str, *, tail: int = 200) -> str:
         if run_dirs[str(unit["id"])] is not None:
             # A job run inside nerd (mut_count on a local executor) writes command.log in its run directory.
             candidates.append(run_dirs[str(unit["id"])] / "command.log")
+            # A remote job's log so far, copied while nerd follows it (nerd.scheduler.progress).
+            candidates.append(run_dirs[str(unit["id"])] / PROGRESS_LOG)
         log_path = next((path for path in candidates if path.is_file()), None)
         if log_path is not None:
             sections.append("%s\n%s" % (heading, _tail(log_path, tail)))

@@ -5,8 +5,9 @@
   import { LEVEL_NAME, type Node } from "../nodes";
   import { route, setQ } from "../router.svelte";
   import { proj, versionsOf } from "../stores/experiment.svelte";
-  import { api, meId, netid, vlabel } from "../stores/session.svelte";
+  import { api, meId, netid, session, vlabel } from "../stores/session.svelte";
   import { toast, ui } from "../stores/ui.svelte";
+  import GlobalSites from "./GlobalSites.svelte";
   import Mark from "./Mark.svelte";
 
   const q = $derived(route.q);
@@ -29,7 +30,8 @@
   const reactionsUsed = $derived(step === "timecourse" ? on.flatMap((g) => g.children) : []);
 
   let spec = $state<StepSpec | null>(null);
-  $effect(() => { if (step) api().spec(step).then((s) => (spec = s)); });
+  // A run opened from its URL can come before the session's API is ready.
+  $effect(() => { if (step && session.api) api().spec(step).then((s) => (spec = s)); });
   const fields = $derived(spec ? Object.entries(spec.properties) : []);
   const changed = $derived(Object.entries(set).filter(([k, v]) => spec?.properties[k] && spec.properties[k].default !== v));
 
@@ -38,7 +40,17 @@
   $effect(() => { if (step && where === "quest" && !check && !checking) recheck(); });
   $effect(() => { if (!step) { check = null; } });
 
-  const body = $derived(step ? { step, subjects: subjects.map((s) => s.id), set: Object.fromEntries(changed), uses: {}, exclude: reactionsUsed.filter((r) => ex.has(r.key)).map((r) => r.id), outliers: [], executor: where, force: false, dry_run: true } : null);
+  /** Group fit: the global round's bases and minimum round-1 R² (GlobalSites) */
+  const globalSet = $derived.by(() => {
+    if (step !== "timecourse") return {};
+    const out: Record<string, unknown> = {};
+    const gb = (q.gb ?? "").toUpperCase().replace(/[^ACGU]/g, "");
+    if (gb) out["engine_options.global_filters.bases"] = [...gb];
+    const r2 = Number(q.r2);
+    if (q.r2 && Number.isFinite(r2) && r2 >= 0 && r2 <= 1) out["engine_options.global_filters.r2_threshold"] = r2;
+    return out;
+  });
+  const body = $derived(step ? { step, subjects: subjects.map((s) => s.id), set: { ...Object.fromEntries(changed), ...globalSet }, uses: {}, exclude: reactionsUsed.filter((r) => ex.has(r.key)).map((r) => r.id), outliers: [], executor: where, force: false, dry_run: true } : null);
   let cli = $state("");
   /** why the server refuses this run (from the dry run), shown before Run is pressed */
   let refused = $state("");
@@ -55,7 +67,7 @@
     setQ({ set: Object.entries(s).map(([a, b]) => `${a}:${b}`).join(";") });
   }
   function toggleEx(k: string) { const s = new Set(ex); if (s.has(k)) s.delete(k); else s.add(k); setQ({ ex: [...s].join(",") }); }
-  function close() { setQ({ run: "", on: "", uses: "", all: "", set: "", ex: "", where: "" }); }
+  function close() { setQ({ run: "", on: "", uses: "", all: "", set: "", ex: "", where: "", gb: "", r2: "" }); }
   let busy = $state(false);
   async function submit() {
     if (!body) return;
@@ -115,6 +127,7 @@
           {/if}
         </section>
       {/if}
+      {#if step === "timecourse"}<GlobalSites groups={on} gb={q.gb ?? ""} r2={q.r2 ?? ""} />{/if}
       <section>
         <h4>Settings</h4>
         <div>

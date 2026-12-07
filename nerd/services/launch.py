@@ -420,6 +420,68 @@ def join(task_id: str, timeout: Optional[float] = None) -> Optional[str]:
     return job.status if job.error is None else "failed"
 
 
+#: Tasks followed by :func:`resume` (task ID -> its thread).
+_FOLLOWED: Dict[str, threading.Thread] = {}
+#: Task states of a submitted job that still needs following.
+_UNFINISHED = ("submitted", "running", "awaiting_collection", "collecting")
+
+
+def resume(root: Path, person: str) -> List[str]:
+    """Follow the person's submitted jobs in ``root`` that nothing in this server follows; their task IDs.
+
+    A run started from the web app is followed by the thread that started
+    it, until the server stops. A server started later (or a job submitted
+    with ``nerd run --detach``) picks the job up here, so its progress,
+    state and results keep coming in. Reads only, unless there is a job to
+    follow.
+    """
+    from nerd.steps.stores import results_path
+
+    path = results_path(Path(root), person)
+    if not path.is_file():
+        return []
+    try:
+        conn = sqlite3.connect("file:%s?mode=ro" % path.as_posix(), uri=True, timeout=2.0)
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT t.id FROM core_tasks t JOIN core_scheduler_attempts a ON a.task_id = t.id "
+                "WHERE t.parent_task_id IS NULL AND t.state IN (%s) "
+                "AND a.executor_type NOT IN ('controller', 'synchronous')" % ", ".join("?" for _ in _UNFINISHED),
+                _UNFINISHED).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+    started = []
+    with _LOCK:
+        for (task_id,) in rows:
+            task_id = str(task_id)
+            mine = _RUNS.get(task_id)
+            if mine is not None and not mine.done.is_set():
+                continue
+            thread = _FOLLOWED.get(task_id)
+            if thread is not None and thread.is_alive():
+                continue
+            thread = threading.Thread(target=_resume_one, args=(Path(root), person, task_id),
+                                      name="nerd-follow-%s" % task_id, daemon=True)
+            _FOLLOWED[task_id] = thread
+            thread.start()
+            started.append(task_id)
+    return started
+
+
+def _resume_one(root: Path, person: str, task_id: str) -> None:
+    from nerd.services import tasks
+
+    log = logging.getLogger("nerd.web.run")
+    try:
+        log.info("Task %s: following it again.", task_id)
+        tasks.watch_task(root, task_id, on_update=lambda view: None, person=person, collect=True,
+                         poll_interval=FOLLOW_POLL)
+    except Exception as exc:  # the next resume tries again
+        log.warning("Task %s: could not follow it: %s", task_id, exc)
+
+
 def running() -> List[str]:
     """IDs of the runs this server started that have not stopped."""
     with _LOCK:
@@ -427,4 +489,4 @@ def running() -> List[str]:
 
 
 __all__ = ["RunRequest", "START_WAIT", "TAKES", "step_request", "command_line", "build", "dry_run", "start",
-           "join", "running", "task_state", "run_log_path"]
+           "join", "running", "resume", "task_state", "run_log_path"]

@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 0.3.10 (2026-12-07)
+
+### Added
+
+- The web app shows the nerd version next to "nerd" in the sidebar; `GET
+  /api/me` gains `version`.
+- The Mutation count table shows where each sample of a running Quest job
+  is (waiting, started, aligning, counting, counted, fetching) instead of a
+  bare "running".
+- An open task log in the Tasks panel follows a running task: it is fetched
+  again as the task changes and every 15 seconds, and for a Quest job shows
+  the job's command log so far (nerd copies its tail at each look).
+- Run group fit has a Global fit sites section: pick the bases whose sites
+  share kdeg in the global round (A/C only, A/C/G, all four, or any set)
+  and a minimum round-1 R². They become
+  `engine_options.global_filters.bases` and `.r2_threshold` (shown in the
+  command line). For each group it counts, from its most recent fit's round
+  1, how many sites would pass, and warns when fewer than 3 would.
+
+### Fixed
+
+- 0.3.9's per-sample progress never reached the web app: it looked for the
+  progress file in the experiment's outputs folder instead of the run
+  directory, so the Tasks panel had no samples and its bar stayed empty.
+- A Quest job started from the web app stopped being followed when `nerd ui`
+  was restarted, and stayed "running" with no results. Listing tasks now
+  follows again each of your submitted jobs that nothing follows (also those
+  submitted with `nerd run --detach`).
+- A run opened straight from its link (`?run=timecourse&on=...`) could stop
+  the page loading, when the dialog asked for the step's settings before the
+  app had connected.
+
 ## 0.3.9 (2026-12-07)
 
 ### Added

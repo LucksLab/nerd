@@ -93,3 +93,16 @@ def test_a_run_returns_its_task_id_at_once_and_finishes_in_a_thread(experiment):
     assert _tasks(experiment.root)[task_id] == "completed"
     log = launch.run_log_path(experiment.root / "outputs", task_id)
     assert "started from the web UI by ekc" in log.read_text()
+
+
+def test_a_group_fit_can_choose_the_global_rounds_sites(experiment):
+    """The web app's Global fit sites: bases and a minimum round-1 R^2, as dotted engine_options keys."""
+    chosen = {"engine_options.global_filters.bases": ["A", "C"], "engine_options.global_filters.r2_threshold": 0.8}
+    plan = launch.dry_run(launch.RunRequest("timecourse", subjects=["25_4"], set={"sites": SITES, **chosen}),
+                          experiment.root, person="ekc")
+    assert plan["config"]["timecourse"]["engine_options"]["global_filters"] == {"bases": ["A", "C"],
+                                                                               "r2_threshold": 0.8}
+    assert "engine_options.global_filters.bases=" in plan["command"]
+    started = launch.start(launch.RunRequest("timecourse", subjects=["25_4"], set={"sites": SITES, **chosen},
+                                             force=True), experiment.root, person="ekc")
+    assert launch.join(started["task_id"], timeout=120) == "completed"

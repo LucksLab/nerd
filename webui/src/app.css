@@ -88,6 +88,9 @@ main.full { max-width: none; padding: 0; }
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--r2); overflow: hidden; }
 .seg button { border: 0; background: var(--surface); padding: 5px 11px; cursor: pointer; border-right: 1px solid var(--line); }
 .seg button:last-child { border-right: 0; }
+.gsrow { display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+.gsrow .k { width: 96px; color: var(--ink-2); }
+.gsprev { margin-top: 8px; } .gsprev td { padding: 3px 8px 3px 0; }
 .seg button.on { background: var(--ink); color: var(--surface); }
 .input, select.input { border: 1px solid var(--line-2); background: var(--surface); border-radius: var(--r2); padding: 6px 9px; min-width: 0; }
 .input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -331,6 +334,7 @@ body.setup #app { grid-template-columns: 0 minmax(0, 1fr) 0; } body.setup #left,
 #left { background: var(--surface-2); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .lb-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px 16px; }
 .lb-top .logo { font-weight: 700; font-size: 16px; color: var(--ink); text-decoration: none; }
+.lb-top .logo .ver { margin-left: 6px; font-weight: 400; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .lb-search { margin: 0 10px 8px; display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--line-2); background: var(--surface); border-radius: 8px; padding: 5px 10px; color: var(--ink-3); cursor: pointer; font-size: 12px; }
 .lb-scroll { flex: 1; overflow: auto; padding: 0 8px 12px; }
 .lh { font-size: 11px; color: var(--ink-3); padding: 14px 8px 4px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
