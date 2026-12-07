@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import getpass
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from nerd.settings import registry
 from nerd.settings.errors import SettingsError
@@ -143,7 +143,7 @@ def describe_lab_preview(preview: Mapping[str, Any]) -> str:
 
     counts = preview.get("registry") or {}
     # REGISTRY_TYPES maps each kind to its plural folder name (person -> people).
-    listed = ["%d %s" % (count, kind if count == 1 else REGISTRY_TYPES.get(kind, kind))
+    listed = ["%d %s" % (count, (kind if count == 1 else REGISTRY_TYPES.get(kind, kind)).replace("_", " "))
               for kind, count in counts.items() if count]
     if listed:
         parts.append("a registry of %s" % ", ".join(listed))
@@ -196,14 +196,116 @@ def lab_add(entry_type: str, *, lab: Optional[Path] = None,
     builders = {
         "construct": registry.construct_entry, "buffer": registry.buffer_entry,
         "additive": registry.additive_entry, "probe": registry.probe_entry,
+        "sequencing_run": registry.sequencing_run_entry,
     }
     if kind not in builders:
-        raise SettingsError("`nerd lab add` takes construct, buffer, additive or probe, not %s."
+        raise SettingsError("`nerd lab add` takes construct, buffer, additive, probe or seqrun, not %s."
                             % kind, hint="People are added by `nerd lab join`.")
     added_by = current_netid(environ)
     lab_config = current_lab(lab, environ=environ)
     entry = builders[kind](**fields)
     return registry.add_entry(lab_config.root, entry, added_by=added_by)
+
+
+def lab_import(paths: Sequence[Any], *, lab: Optional[Path] = None, dry_run: bool = False,
+               environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Add the constructs, buffers and sequencing runs of entry files to the lab registry, all or nothing.
+
+    Every entry is read as an import reads it, then checked against the lab
+    registry and the other files: a construct's ID comes from its sequence,
+    a buffer's from its name and a sequencing run's from its run_name, so
+    the same ID with other content (another name, disp_name, pH,
+    composition, site numbering, date, sequencer or run manager) is an
+    error and nothing is written. An identical entry is ``unchanged``.
+    """
+    from nerd.inputs import entries as entry_files
+    from nerd.inputs import registry as reg
+    from nerd.inputs.issues import Issues, Where
+
+    lab_config = current_lab(lab, environ=environ)
+    added_by = current_netid(environ)
+    issues = Issues()
+    known = {(entry.kind, entry.id): entry
+             for entry in reg.lab_entries(lab_config.root, issues) + reg.lab_runs(lab_config.root, issues)}
+    planned: Dict[Any, Any] = {}
+    results: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    for path in entry_files.collect(paths):
+        kind, row = entry_files.read_entry_file(path)
+        try:
+            entry = _entry_of(kind, row, path, reg, Issues, Where, entry_files)
+        except SettingsError as exc:
+            errors.append({"file": str(path), "error": str(exc), "hint": exc.hint})
+            continue
+        key = (entry.kind, entry.id)
+        if key in planned:
+            base, where = planned[key]
+        elif key in known:
+            base, where = known[key], known[key].path or "the lab registry"
+        else:
+            base, where = None, None
+        diffs = _entry_differences(kind, base, entry, reg) if base is not None else []
+        if diffs:
+            errors.append({"file": str(path), "error": "%s %s is already defined in %s with different content: %s." % (
+                kind, entry.id, where, "; ".join(diffs)), "hint": _entry_hint(kind, base, reg)})
+            continue
+        if key in planned:
+            results.append({"file": str(path), "type": kind, "id": entry.id, "name": entry.name,
+                            "status": "duplicate", "note": "same as %s" % where})
+            continue
+        planned[key] = (entry, str(path))
+        results.append({"file": str(path), "type": kind, "id": entry.id, "name": entry.name,
+                        "status": "unchanged" if key in known else "added"})
+    payload = {"schema_version": "1.0", "lab": _lab_summary(lab_config), "dry_run": dry_run,
+               "ok": not errors, "written": False, "entries": results, "errors": errors}
+    if errors or dry_run:
+        return payload
+    for key, (entry, _) in planned.items():
+        if key not in known:
+            written = reg.run_lab_entry(entry.id, entry.content) if entry.kind == "sequencing_run" \
+                else reg.lab_entry(entry)
+            registry.add_entry(lab_config.root, written, added_by=added_by)
+    payload["written"] = True
+    return payload
+
+
+def _entry_of(kind, row, path, reg, Issues, Where, entry_files):
+    """One entry file as a registry entry, or SettingsError naming what is wrong."""
+    from nerd import ids
+
+    if kind == "sequencing_run":
+        content = {key: str(row.get(key) or "").strip() for key in reg.RUN_FIELDS}
+        extra = sorted(set(row) - set(reg.RUN_FIELDS) - {"file", "row", "kind"})
+        if extra:
+            raise SettingsError("a sequencing run has no key %s." % ", ".join(map(repr, extra)),
+                                hint="Keys of a sequencing run: %s." % ", ".join(reg.RUN_FIELDS))
+        missing = [key for key in reg.RUN_FIELDS if not content[key]]
+        if missing:
+            raise SettingsError("sequencing run %s has no %s." % (content["run_name"] or "?", ", ".join(missing)))
+        try:
+            return reg.Entry(kind, ids.run_id(content["run_name"]), content, "import")
+        except ids.IdError as exc:
+            raise SettingsError(str(exc)) from None
+    found = Issues()
+    entry = reg.read_definition(kind, {k: v for k, v in row.items() if k not in ("file", "kind")},
+                                Where(entry_files.SECTION[kind], 1, str(path)), found, lambda value, where: value)
+    if entry is None:
+        first = next(issue for issue in found.items if issue.is_error)
+        raise SettingsError(first.message, hint=first.hint)
+    return entry
+
+
+def _entry_differences(kind, base, entry, reg) -> List[str]:
+    if kind == "sequencing_run":
+        return ["%s: %r vs %r" % (key, base.content.get(key), entry.content.get(key))
+                for key in reg.RUN_FIELDS if str(base.content.get(key)) != str(entry.content.get(key))]
+    return reg.differences(kind, base.content, entry.content)
+
+
+def _entry_hint(kind, base, reg) -> str:
+    if kind == "sequencing_run":
+        return "The ID comes from the run name; make the file match the lab's entry (%s)." % (base.path or base.id)
+    return reg._conflict_hint(kind, base)
 
 
 def construct_fields(*, name: str, disp_name: Optional[str], sequence: Optional[str],

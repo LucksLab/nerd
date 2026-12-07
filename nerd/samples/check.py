@@ -145,7 +145,7 @@ def project_catalog(project: Any) -> EntityCatalog:
     project; the joined lab being unavailable just leaves them out.
     """
     from nerd.inputs.issues import Issues
-    from nerd.inputs.registry import lab_entries
+    from nerd.inputs.registry import lab_entries, lab_runs
     from nerd.settings.errors import SettingsError
     from nerd.settings.lab import load_lab
     from nerd.settings.user import load_user_config
@@ -177,6 +177,10 @@ def project_catalog(project: Any) -> EntityCatalog:
                     if entry.kind == "buffer":
                         record["pH"] = record.pop("ph", None)
                     catalog.db[entry.kind].append(record)
+            known_runs = {str(record.get("run_name")) for record in catalog.db["sequencing_run"]}
+            for entry in lab_runs(lab_root, Issues()):
+                if entry.content["run_name"] not in known_runs:
+                    catalog.db["sequencing_run"].append(dict(entry.content, id=entry.id))
     return catalog
 
 

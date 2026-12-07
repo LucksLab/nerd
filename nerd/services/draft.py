@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import re
 from contextlib import contextmanager
@@ -69,6 +70,8 @@ from nerd.sheetbuilder.model import (
 from nerd.sheetbuilder.pattern import TokenRegistry, TokenSpec, compile_pattern, parse_name
 from nerd.sheetbuilder.pattern.compile import PatternError
 from nerd.sheetbuilder.pattern.tokens import WILDCARD_ALIASES, spec_fields, spec_from_fields
+
+log = logging.getLogger(__name__)
 
 DRAFT_FILENAME = "sample-draft.json"
 #: Where drafts were kept before the experiment's .nerd/ folder (read only).
@@ -468,17 +471,169 @@ class Draft:
                 export_mod.validate_primer_annotations(record["nt_rows"])
             except ValueError as exc:
                 raise NerdUserError(str(exc)) from None
-        registry = None
-        if entity_type in ("construct", "buffer"):
-            checked = self.registry_plan({entity_type: [record]})
-            if checked["errors"]:
-                first = checked["errors"][0]
-                line = re.sub(r"^\w+ row \d+: ", "", str(first["line"]))
-                error = ConflictError if first.get("code") == "registry_conflict" else NerdUserError
-                raise error(line, hint=first.get("hint") or None)
-            registry = next((item["status"] for item in checked["entries"]), None)
+        checked = self.registry_plan({entity_type: [record]})
+        if checked["errors"]:
+            first = checked["errors"][0]
+            line = re.sub(r"^\w+ row \d+: ", "", str(first["line"]))
+            error = ConflictError if first.get("code") in ("registry_conflict", "sequencing_run_changed") \
+                else NerdUserError
+            raise error(line, hint=first.get("hint") or None)
+        registry = next((item["status"] for item in checked["entries"] if item.get("kind") == entity_type), None)
         self.catalog.stage(entity_type, record)
         return dict(record, registry=registry)
+
+    def stage_files(self, paths: Sequence[Any]) -> Dict[str, Any]:
+        """Stage the constructs, buffers and sequencing runs of entry files (.construct, .buffer, .seqrun).
+
+        Each file is staged on its own, with the checks :meth:`stage` makes;
+        one that fails is reported and the others are still staged.
+        """
+        from nerd.inputs import entries as entry_files
+
+        staged: List[Dict[str, Any]] = []
+        errors: List[Dict[str, Any]] = []
+        for path in entry_files.collect(paths):
+            try:
+                kind, record = self._entry_record(path)
+                done = self.stage(kind, record)
+            except (NerdUserError, ConflictError) as exc:
+                errors.append({"file": str(path), "error": str(exc), "hint": getattr(exc, "hint", None)})
+                continue
+            label = done.get("run_name") if kind == "sequencing_run" else done.get("disp_name")
+            staged.append({"file": str(path), "type": kind, "value": label, "registry": done.get("registry")})
+        return {"staged": staged, "errors": errors}
+
+    def _entry_record(self, path: Path) -> Tuple[str, Dict[str, Any]]:
+        """One entry file as the record :meth:`stage` takes."""
+        from nerd.inputs import entries as entry_files
+        from nerd.inputs import registry as reg
+        from nerd.inputs.issues import Issues, Where
+
+        kind, row = entry_files.read_entry_file(path)
+        if kind == "sequencing_run":
+            return kind, {key: str(row.get(key) or "") for key in ("run_name", "date", "sequencer", "run_manager")}
+        issues = Issues()
+        entry = reg.read_definition(kind, row, Where(entry_files.SECTION[kind], 1, str(path)), issues,
+                                    lambda value, where: value)
+        if entry is None:
+            first = next(issue for issue in issues.items if issue.is_error)
+            raise NerdUserError(first.message, hint=first.hint)
+        content = entry.content
+        if kind == "buffer":
+            composition = content.get("composition") or reg.composition_text(content.get("components") or [])
+            return kind, {"disp_name": content.get("disp_name") or content["name"], "name": content["name"],
+                          "pH": content.get("ph"), "composition": composition}
+        return kind, _construct_record(content)
+
+    def known_constructs(self) -> List[Dict[str, Any]]:
+        """Every construct a sample may be assigned: staged, this experiment's, the lab's, your other experiments'.
+
+        One item per construct (a construct's ID comes from its sequence), with
+        ``sources`` saying where it is and ``ref``, the value samples will
+        name it by: its disp_name when only it has that name, else its ID. A
+        construct only another experiment has is staged (``copy``) when used.
+        """
+        from nerd.inputs import nucleotides as nt
+
+        items: Dict[str, Dict[str, Any]] = {}
+
+        def add(key: str, content: Mapping[str, Any], source: Dict[str, Any], entry_id: Optional[str]) -> None:
+            item = items.get(key)
+            if item is None:
+                sequence = str(content.get("sequence") or "")
+                item = items[key] = {
+                    "key": key, "id": entry_id, "disp_name": content.get("disp_name") or content.get("name"),
+                    "name": content.get("name"), "family": content.get("family"),
+                    "version": content.get("version"), "sequence": sequence,
+                    "length": len(re.sub(r"\s+", "", sequence)), "sources": [],
+                    "sites": content.get("sites"), "regions": content.get("regions"),
+                }
+            item["sources"].append(source)
+
+        for record in self.catalog.staged.get("construct", []):
+            content = dict(record)
+            rows = record.get("nt_rows") or []
+            if rows:
+                try:
+                    content["sites"], content["regions"] = nt.compact(
+                        [(int(r["site"]), str(r["base"]), str(r["base_region"])) for r in rows])
+                except (KeyError, TypeError, ValueError):
+                    pass
+            add("staged:%s" % str(record.get("disp_name") or "").lower(), content, {"kind": "staged"}, None)
+        for entry, source in self._registry_constructs():
+            add(entry.id, entry.content, source, entry.id)
+        # The value samples name each by: a disp_name only one construct has, else its ID.
+        names: Dict[str, set] = {}
+        for item in items.values():
+            for value in {str(item.get("disp_name") or "").lower(), str(item.get("name") or "").lower()} - {""}:
+                names.setdefault(value, set()).add(item["key"])
+        for item in items.values():
+            kinds = {source["kind"] for source in item["sources"]}
+            item["copy"] = kinds == {"other"}
+            unique = len(names.get(str(item.get("disp_name") or "").lower(), ())) == 1
+            item["ref"] = item["disp_name"] if unique or item["copy"] or item["id"] is None else item["id"]
+        order = {"staged": 0, "experiment": 1, "lab": 2, "other": 3}
+        return sorted(items.values(), key=lambda item: (min(order[s["kind"]] for s in item["sources"]),
+                                                        str(item.get("disp_name") or "").lower()))
+
+    def _registry_constructs(self) -> List[Tuple[Any, Dict[str, Any]]]:
+        """(entry, source) for the constructs of this experiment, the lab and your recent experiments."""
+        from nerd.inputs.issues import Issues
+        from nerd.inputs.registry import lab_entries
+        from nerd.settings.errors import SettingsError
+        from nerd.settings.lab import load_lab
+        from nerd.settings.user import load_user_config
+
+        found: List[Tuple[Any, Dict[str, Any]]] = []
+        own = Path(self.project_config.inputs_store) if self.project_config is not None else None
+        for entry in _store_constructs(own):
+            found.append((entry, {"kind": "experiment"}))
+        user = load_user_config()
+        if user.lab_path is not None:
+            try:
+                lab_root = load_lab(user.lab_path).root
+            except SettingsError:
+                lab_root = None
+            for entry in lab_entries(lab_root, Issues()) if lab_root is not None else []:
+                if entry.kind == "construct":
+                    found.append((entry, {"kind": "lab"}))
+        here = Path(self.root).resolve() if self.root is not None else None
+        for recent in user.recent_projects:
+            root = Path(recent.path).expanduser()
+            try:
+                if here is not None and root.resolve() == here:
+                    continue
+            except OSError:
+                continue
+            for entry in _store_constructs(root / ".nerd" / "inputs.sqlite"):
+                found.append((entry, {"kind": "other", "experiment": recent.name or root.name, "path": str(root)}))
+        return found
+
+    def assign(self, entity_type: str, value: str, key: str) -> Dict[str, Any]:
+        """Point the samples that name ``value`` at a known construct (a ``key`` of :meth:`known_constructs`).
+
+        A construct only another of your experiments has is staged first, with
+        its numbering, so the import copies it here (and into the lab).
+        """
+        if entity_type != "construct":
+            raise NerdUserError("Only a construct can be assigned this way.",
+                                hint="Type the buffer or sequencing run in its column.")
+        target = next((item for item in self.known_constructs() if item["key"] == key), None)
+        if target is None:
+            raise NotFoundError("No construct %r in the draft, this experiment, the lab or your other experiments."
+                                % key, hint="Reload the list of constructs.")
+        needle = str(value or "").strip().lower()
+        uids = [row.uid for row in self.sheet.rows
+                if str(row.get("construct") or "").strip().lower() == needle]
+        if not uids:
+            raise NotFoundError("No sample names construct %r." % value)
+        staged = False
+        if target["copy"]:
+            self.stage("construct", _construct_record(target))
+            staged = True
+        written = self.fill("construct", target["ref"], uids)["written"]
+        return {"value": value, "ref": target["ref"], "rows": written, "staged": staged,
+                "construct": {k: target[k] for k in ("key", "id", "disp_name", "name", "sources")}}
 
     def unstage(self, entity_type: str, value: str) -> Dict[str, Any]:
         """Drop a staged construct, buffer or sequencing run (by the name samples use)."""
@@ -887,7 +1042,7 @@ class Draft:
 
     def registry_plan(self, staged: Optional[Mapping[str, Sequence[Mapping[str, Any]]]] = None
                       ) -> Dict[str, Any]:
-        """Check new constructs and buffers against the lab registry and the experiment.
+        """Check new constructs, buffers and sequencing runs against the lab registry and the experiment.
 
         A dry run of the import's registry part (the same check the import
         makes, :class:`nerd.inputs.registry.RegistryView`): a construct's ID
@@ -911,9 +1066,10 @@ class Draft:
             return {"errors": errors, "entries": []}
         if constructs:
             sections["constructs"] = constructs
-        buffers = [dict(record, row=index) for index, record in enumerate(staged.get("buffer") or [], start=1)]
-        if buffers:
-            sections["buffers"] = buffers
+        for entity_type, section in (("buffer", "buffers"), ("sequencing_run", "sequencing_runs")):
+            records = [dict(record, row=index) for index, record in enumerate(staged.get(entity_type) or [], start=1)]
+            if records:
+                sections[section] = records
         if not sections:
             return {"errors": [], "entries": []}
         data = {"run": {"label": self.label}, "create": copy.deepcopy(sections)}
@@ -1027,6 +1183,44 @@ class Draft:
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
+
+def _construct_record(content: Mapping[str, Any]) -> Dict[str, Any]:
+    """A construct in the registry's form (sites, regions) as the record :meth:`Draft.stage` takes."""
+    from nerd.inputs import nucleotides as nt
+
+    sequence = re.sub(r"\s+", "", str(content.get("sequence") or ""))
+    record = {"disp_name": str(content.get("disp_name") or content.get("name") or ""),
+              "family": str(content.get("family") or ""), "name": str(content.get("name") or ""),
+              "version": str(content.get("version") or ""), "sequence": sequence}
+    if content.get("sites") or content.get("regions"):
+        try:
+            rows = nt.expand(sequence, content.get("sites"), content.get("regions"))
+        except ValueError as exc:
+            raise NerdUserError("construct %s: %s" % (record["name"], exc)) from None
+        record["nt_rows"] = [{"site": site, "base": base, "base_region": region} for site, base, region in rows]
+    return record
+
+
+def _store_constructs(store: Optional[Path]) -> List[Any]:
+    """The constructs of an inputs store, read only; none when it is missing or unreadable."""
+    from nerd.inputs.registry import store_entries
+    from nerd.store.connect import open_store
+
+    if store is None or not store.is_file():
+        return []
+    try:
+        conn = open_store(store, "inputs", read_only=True)
+    except Exception as exc:  # another nerd version's store, a locked file: leave it out
+        log.debug("Could not read %s: %s", store, exc)
+        return []
+    try:
+        return [entry for entry in store_entries(conn) if entry.kind == "construct"]
+    except Exception as exc:
+        log.debug("Could not read constructs from %s: %s", store, exc)
+        return []
+    finally:
+        conn.close()
+
 
 def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
@@ -1366,6 +1560,23 @@ def stage(project: ProjectLike = None, *, entity_type: str, record: Mapping[str,
           person: Optional[str] = None) -> Dict[str, Any]:
     """:meth:`Draft.stage` (a new construct, buffer or sequencing run), then save."""
     return _changed(project, revision, person, lambda draft: draft.stage(entity_type, record, nt_rows))
+
+
+def stage_files(project: ProjectLike = None, *, paths: Sequence[Any], revision: Optional[int],
+                person: Optional[str] = None) -> Dict[str, Any]:
+    """:meth:`Draft.stage_files` (entry files or folders of them), then save."""
+    return _changed(project, revision, person, lambda draft: draft.stage_files(paths))
+
+
+def known_constructs(project: ProjectLike = None) -> Dict[str, Any]:
+    """:meth:`Draft.known_constructs` (reads only)."""
+    return {"constructs": open_draft(project).known_constructs()}
+
+
+def assign(project: ProjectLike = None, *, entity_type: str, value: str, key: str, revision: Optional[int],
+           person: Optional[str] = None) -> Dict[str, Any]:
+    """:meth:`Draft.assign`, then save."""
+    return _changed(project, revision, person, lambda draft: draft.assign(entity_type, value, key))
 
 
 def unstage(project: ProjectLike = None, *, entity_type: str, value: str, revision: Optional[int],

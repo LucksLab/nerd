@@ -66,7 +66,7 @@ export interface StepProgress {
 }
 export type Progress = Partial<Record<Step, StepProgress>>;
 
-export interface SequencingRun { id: Id; name: string; date: string; sequencer: string; run_manager?: string }
+export interface SequencingRun { id: Id; name: string; date: string; sequencer: string; run_manager?: string; added_by?: Id | null }
 
 /** One FASTQ pair of a reaction. A reaction sequenced twice has two. */
 export interface TreeSample {
@@ -183,7 +183,7 @@ export interface Construct { id: Id; name: string; disp_name: string; family: st
 export interface Buffer { id: Id; name: string; disp_name: string; pH: number; composition_text: string; added_by: Id }
 export interface Additive { id: Id; name: string; kind: string; default_unit: string; added_by: Id }
 export interface Probe { id: Id; name: string; disp_name: string; solvent: string }
-export interface Registry { constructs: Construct[]; buffers: Buffer[]; additives: Additive[]; probes: Probe[]; people: Person[] }
+export interface Registry { constructs: Construct[]; buffers: Buffer[]; additives: Additive[]; probes: Probe[]; people: Person[]; sequencing_runs?: SequencingRun[] }
 export interface Inputs {
   experiment: string;
   owner: Id;
@@ -480,8 +480,24 @@ export interface ImportOutcome {
   added_to_lab?: { kind: string; id: string; name: string }[];
 }
 /** Where a new construct or buffer will go: added_to_lab (new to the lab), copied (the lab has it, identical),
- *  unchanged (the experiment has it), experiment_only (no lab joined); null for a sequencing run (experiment only). */
+ *  unchanged (the experiment has it), experiment_only (no lab joined). Sequencing runs are lab entries too. */
 export type RegistryStatus = "added_to_lab" | "copied" | "unchanged" | "experiment_only" | null;
+/** Where a known construct is: staged in this import, this experiment, the lab, or another of your experiments. */
+export interface ConstructSource { kind: "staged" | "experiment" | "lab" | "other"; experiment?: string; path?: string }
+/** A construct samples may be assigned (GET .../draft/constructs). */
+export interface KnownConstruct {
+  key: string; id: string | null; disp_name: string | null; name: string | null; family: string | null; version: string | null;
+  sequence: string; length: number; sites: string | null; regions: string | null; sources: ConstructSource[];
+  /** the value samples will name it by: its disp_name, or its ID when another construct has that name */
+  ref: string;
+  /** only another experiment has it: assigning stages a copy */
+  copy: boolean;
+}
+/** What staging entry files did: one line per file staged, and the files that failed. */
+export interface StagedFiles {
+  staged: { file: string; type: EntityType; value: string | null; registry: RegistryStatus }[];
+  errors: { file: string; error: string; hint?: string | null }[];
+}
 
 // ---------------------------------------------------------------- interpret, settings, lab
 

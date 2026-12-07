@@ -62,7 +62,7 @@ All primary keys are TEXT IDs from `nerd.ids`, or composite keys made of such an
 | additive | `add_` | slug of the name | `additives` |
 | probe | `prb_` | slug of the name | `probes` |
 | person | `ppl_` | slug of the NetID | `people`, every `owner` column |
-| sequencing run | `seq_` | UUIDv7 | `sequencing_runs` |
+| sequencing run | `seq_` | slug of the run_name (0.3.6 and older wrote a UUIDv7; those stay valid) | `sequencing_runs` |
 | sample | `smp_` | UUIDv7 | `samples`, `derived_samples` |
 | reaction group | `grp_` | UUIDv7 | `reaction_groups` |
 | NMR reaction | `nmr_` | UUIDv7 | `nmr_reactions` |

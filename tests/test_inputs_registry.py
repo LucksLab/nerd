@@ -24,7 +24,9 @@ def test_used_lab_entries_are_copied_into_the_project(tmp_path):
     statuses = {(item["kind"], item["name"]): item["status"] for item in report.registry}
     assert statuses == {("construct", "WT"): "copied", ("buffer", "pH7"): "copied",
                         ("probe", "dms"): "copied", ("probe", "etoh"): "copied",
-                        ("additive", "ZTP"): "copied"}
+                        ("additive", "ZTP"): "copied",
+                        # A sequencing run is a lab entry too: this one is new to the lab.
+                        ("sequencing_run", "run1"): "added_to_lab"}
     # Only what the samples use is copied: MgCl2 is in the lab but unused.
     assert [r["name"] for r in query(store, "SELECT name FROM additives")] == ["ZTP"]
     (construct,) = query(store, "SELECT * FROM constructs")
@@ -87,7 +89,7 @@ def test_definitions_in_the_import_are_added_to_the_lab(tmp_path):
     report = run(store, inputs, lab=lab)
     assert report.ok and report.written, [i.line() for i in report.issues]
     added = sorted(item["name"] for item in report.registry if item["status"] == "added_to_lab")
-    assert added == ["WT", "ZTP", "pH7"]
+    assert added == ["WT", "ZTP", "pH7", "run1"]
 
     entry = yaml.safe_load((lab / "registry" / "buffers" / "buf_ph7.yaml").read_text())
     assert entry["components"] == [{"name": "HEPES", "concentration_m": 0.05},
@@ -112,7 +114,8 @@ def test_without_a_lab_definitions_stay_in_the_experiment_with_a_warning(tmp_pat
     assert report.ok and report.written
     # dms and etoh are nerd's built-in probes, so they resolve without a lab.
     statuses = {item["name"]: item["status"] for item in report.registry}
-    assert statuses == {"dms": "copied", "etoh": "copied", "WT": "experiment_only", "pH7": "experiment_only"}
+    assert statuses == {"dms": "copied", "etoh": "copied", "WT": "experiment_only", "pH7": "experiment_only",
+                        "run1": "experiment_only"}
     warning = issue(report, "no_lab")
     assert not warning.is_error and "2 registry entries" in warning.message
     assert "nerd lab join" in warning.hint
@@ -134,7 +137,7 @@ def test_joining_a_lab_later_adds_the_project_definitions_to_it(tmp_path, settin
     statuses = {item["name"]: item["status"] for item in report.registry}
     # etoh is built in, so it is not written into a lab that lacks it.
     assert statuses == {"dms": "unchanged", "etoh": "unchanged", "WT": "added_to_lab",
-                        "pH7": "added_to_lab"}
+                        "pH7": "added_to_lab", "run1": "added_to_lab"}
     assert not (lab / "registry" / "probes" / "prb_etoh.yaml").exists()
     assert (lab / "registry" / "buffers" / "buf_ph7.yaml").is_file()
 

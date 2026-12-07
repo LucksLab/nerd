@@ -94,7 +94,7 @@ class Entry:
 
     @property
     def name(self) -> str:
-        return str(self.content.get("name") or self.id)
+        return str(self.content.get("name") or self.content.get("run_name") or self.id)
 
 
 # ------------------------------------------------------------------ content helpers
@@ -397,6 +397,34 @@ def lab_entries(lab_root: Optional[Path], issues: Issues) -> List[Entry]:
             found.append(Entry(kind, str(raw["id"]), clean(kind, content), "lab",
                                added_by=raw.get("added_by"), path=raw.get("path")))
     return found
+
+
+#: A sequencing run's fields; its ID is a slug of run_name (:func:`nerd.ids.run_id`).
+RUN_FIELDS: Tuple[str, ...] = ("run_name", "date", "sequencer", "run_manager")
+
+
+def lab_runs(lab_root: Optional[Path], issues: Issues) -> List[Entry]:
+    """The lab registry's sequencing runs (content: run_name, date, sequencer, run_manager)."""
+    if lab_root is None:
+        return []
+    from nerd.settings import registry as lab_registry
+
+    found = []
+    for raw in lab_registry.list_entries(Path(lab_root), "sequencing_run"):
+        if raw.get("error"):
+            issues.warning("registry_unreadable", "Lab registry entry %s could not be read, so "
+                           "nothing can refer to it: %s" % (raw.get("path"), raw["error"]),
+                           kind="sequencing_run", name=raw.get("id"), hint="Fix or remove the file by hand.")
+            continue
+        content = {key: str(raw.get(key) or "").strip() for key in RUN_FIELDS}
+        found.append(Entry("sequencing_run", str(raw["id"]), content, "lab",
+                           added_by=raw.get("added_by"), path=raw.get("path")))
+    return found
+
+
+def run_lab_entry(run_id: str, fields: Mapping[str, Any]) -> Dict[str, Any]:
+    """The dict :func:`nerd.settings.registry.add_entry` writes for a sequencing run."""
+    return dict({"id": run_id, "type": "sequencing_run"}, **{key: str(fields[key]) for key in RUN_FIELDS})
 
 
 def with_builtins(lab: Sequence[Entry]) -> List[Entry]:

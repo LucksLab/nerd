@@ -49,6 +49,7 @@ To try every step on example data first, see the
 - **CLI Reference**: `nerd create …`, `nerd run …`, `nerd results …`
   - [Output and JSON contract](cli/output-contract.md)
   - [create (`nerd create samples|nmr|group`)](cli/create.md)
+  - [Entry files (`.construct`, `.buffer`, `.seqrun`)](cli/entries.md)
   - [Run a step with flags](guides/experiments-and-config.md#run-a-step-with-flags)
   - [mut_count](cli/mut_count.md)
   - [NMR reactions (nmr_create)](cli/nmr_create.md)

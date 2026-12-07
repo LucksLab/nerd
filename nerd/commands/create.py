@@ -1,4 +1,4 @@
-"""``nerd create samples|nmr|group``: import inputs into the experiment (the experiment owner only)."""
+"""``nerd create samples|entries|nmr|group``: import inputs into the experiment (the experiment owner only)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ from nerd.reporting.summary import TaskSummary, summary_exit_code
 
 create_app = typer.Typer(
     no_args_is_help=True,
-    help="Import inputs: samples, NMR reactions and reaction groups (the experiment owner only).",
+    help="Import inputs: samples, NMR reactions and reaction groups, and entry files of constructs, "
+         "buffers and sequencing runs (the experiment owner only).",
 )
 
 _DRY_RUN = typer.Option(False, "--dry-run", help="Check everything and show what would be imported; write nothing.")
@@ -126,6 +127,31 @@ def create_samples(
         usage_error("--label is only used when SHEET_OR_CONFIG is a sample sheet (CSV/TSV).",
                     "Set run.label in the YAML config instead.")
     _import(ctx, lambda where: inputs.prepare_samples(source, label=label, project=where), project=project,
+            dry_run=dry_run, json_output=json_output)
+
+
+@create_app.command("entries")
+def create_entries(
+    ctx: typer.Context,
+    paths: List[Path] = typer.Argument(
+        ..., metavar="FILE_OR_FOLDER...", exists=True, file_okay=True, dir_okay=True, readable=True,
+        resolve_path=True, show_default=False,
+        help="Entry files (NAME.construct, NAME.buffer, NAME.seqrun) or folders of them."),
+    label: Optional[str] = typer.Option(None, "--label", help="run.label of the import (default: entries)."),
+    dry_run: bool = _DRY_RUN,
+    project: Optional[Path] = PROJECT_OPTION,
+    json_output: bool = JSON_OPTION,
+):
+    """Import constructs, buffers and sequencing runs from entry files, all or nothing.
+
+    Each file holds one entry (`nerd export entries` writes them, e.g. from a
+    0.2 nerd.sqlite). Constructs and buffers are also added to the lab
+    registry, checked against it: a sequence or buffer name already
+    registered with other content is refused.
+    """
+    from nerd.services import inputs
+
+    _import(ctx, lambda where: inputs.prepare_entries(paths, label=label, project=where), project=project,
             dry_run=dry_run, json_output=json_output)
 
 

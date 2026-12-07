@@ -9,7 +9,7 @@
  */
 import type { Api } from "../api";
 import type {
-  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
+  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownConstruct, StagedFiles, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
   KdegContext, Ladder, Me, MutCountPayload, NmrReaction, PatternPreview, Person, Progress, ExperimentHeader, ExperimentSummary,
   Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest, Sample, SequencingRun, ServerEvent, Settings, SheetColumn,
   StageRequest, Staged, Step, StepProgress, StepSpec, Task, TimecoursePayload, Token, Tree, TreeGroup, TreeNmrReaction,
@@ -92,7 +92,8 @@ export class MockApi implements Api {
     this.speed = opts.speed ?? 1;
     const lab = labJ as any;
     this.people = lab.registry.people.map((p: Person) => (p.id === "ppl_ekc" ? { ...p, name: "Edric Choi" } : p));
-    this.registry_ = { ...lab.registry, people: this.people };
+    this.registry_ = { ...lab.registry, people: this.people,
+      sequencing_runs: [{ id: "seq_260904-vh01990", name: "260904_VH01990", date: "260904", sequencer: "NextSeq", run_manager: "EKC", added_by: "ppl_ekc" }] };
     this.experiments_ = (experimentsJ as any).experiments.map((p: any) => ({ ...p, loaded: !!p.this_fixture }));
     const inp = clone(inputsJ as any);
     this.samples = inp.samples;
@@ -660,7 +661,7 @@ export class MockApi implements Api {
     const d = this.draft_;
     d.staged[type] = [...d.staged[type].filter((r) => r[key] !== name), { ...record, ...(ntRows ? { nt_rows: ntRows } : {}) }];
     for (const r of d.rows) if (r.cells[type].value === name && r.cells[type].source === "bad") r.cells[type].source = "hand";
-    return { draft: this.touch(), registry: (type === "sequencing_run" ? null : "added_to_lab") as RegistryStatus };
+    return { draft: this.touch(), registry: "added_to_lab" as RegistryStatus };
   }
   async unstageEntity(p: string, type: EntityType, value: string) {
     await this.wait();
@@ -669,6 +670,65 @@ export class MockApi implements Api {
     this.draft_.staged[type] = this.draft_.staged[type].filter((r) => r[key] !== value);
     for (const r of this.draft_.rows) if (r.cells[type].value === value && r.cells[type].source === "hand") r.cells[type].source = "bad";
     return this.touch();
+  }
+  private knownList(): KnownConstruct[] {
+    const nt = (seq: string) => ({ sites: null, regions: null, length: seq.length, sequence: seq });
+    const staged = this.draft_.staged.construct.map((r): KnownConstruct => ({
+      key: `staged:${String(r.disp_name).toLowerCase()}`, id: null, disp_name: r.disp_name, name: r.name, family: r.family, version: r.version,
+      ...nt(String(r.sequence ?? "")), sources: [{ kind: "staged" }], ref: r.disp_name, copy: false,
+    }));
+    return [
+      ...staged,
+      { key: "con_4u0wt", id: "con_4u0wt", disp_name: this.draftInit.construct_display, name: "4U_wt", family: "4U", version: "1",
+        ...nt("ggaaAGCUUCGAUCGAAGCUUcgcuu"), sources: [{ kind: "experiment" }, { kind: "lab" }], ref: this.draftInit.construct_display, copy: false },
+      { key: "con_4ua8c", id: "con_4ua8c", disp_name: "4U_A8C", name: "4U_A8C", family: "4U", version: "1",
+        ...nt("ggaaAGCUUCGCUCGAAGCUUcgcuu"), sources: [{ kind: "lab" }], ref: "4U_A8C", copy: false },
+      { key: "con_hivwt", id: "con_hivwt", disp_name: "HIV_wt", name: "HIV_wt", family: "HIV-1_TAR", version: "2",
+        ...nt("ggcacctcataacataacTAACCAGATCTGAGCCTGGGAGCTCTCTGGAATCCactaacctcactcacaatc"), sites: "-18..-1,1..69", regions: null,
+        sources: [{ kind: "other", experiment: "01.075.probe_more_HIV", path: "~/LucksLab Dropbox/EKC/01.075.probe_more_HIV" }], ref: "HIV_wt", copy: true },
+    ];
+  }
+  async knownConstructs(p: string) {
+    await this.wait();
+    void p;
+    return clone(this.knownList());
+  }
+  async assignConstruct(p: string, value: string, key: string) {
+    await this.wait();
+    void p;
+    const target = this.knownList().find((c) => c.key === key);
+    if (!target) throw new Error(`No construct ${key}.`);
+    const d = this.draft_;
+    const rows = d.rows.filter((r) => r.cells.construct.value.toLowerCase() === value.toLowerCase());
+    if (!rows.length) throw new Error(`No sample names construct "${value}".`);
+    if (target.copy) {
+      const record = { disp_name: target.disp_name ?? "", family: target.family ?? "", name: target.name ?? "", version: target.version ?? "", sequence: target.sequence };
+      d.staged.construct = [...d.staged.construct.filter((r) => r.disp_name !== record.disp_name), record];
+    }
+    for (const r of rows) r.cells.construct = { value: target.ref, source: "hand" };
+    return { draft: this.touch(), ref: target.ref, rows: rows.length, staged: target.copy };
+  }
+  async stageFiles(p: string, paths: string[]) {
+    await this.wait();
+    void p;
+    if (!paths.length) throw new Error("Name an entry file or a folder of them.");
+    const d = this.draft_;
+    const folder = paths[0].replace(/\/$/, "");
+    const construct = { disp_name: "DEL14", family: "HIV-1_TAR", name: "DEL14", version: "1", sequence: "ggcacctcataacataacTAACCAGATCTGAGCCTGGGAGCTCTCTGGAATCCactaacctcactcacaatc" };
+    const buffer = { disp_name: "HIV_pH6.4", name: "HIV_pH6.4", pH: "6.4", composition: "150 mM bis-tris, 25 mM NaCl" };
+    d.staged.construct = [...d.staged.construct.filter((r) => r.disp_name !== construct.disp_name), construct];
+    d.staged.buffer = [...d.staged.buffer.filter((r) => r.disp_name !== buffer.disp_name), buffer];
+    const run = { run_name: "260904_VH01990", date: "260904", sequencer: "NextSeq", run_manager: "EKC" };
+    d.staged.sequencing_run = [...d.staged.sequencing_run.filter((r) => r.run_name !== run.run_name), run];
+    const result: StagedFiles = {
+      staged: [
+        { file: `${folder}/DEL14.construct`, type: "construct", value: "DEL14", registry: "added_to_lab" },
+        { file: `${folder}/HIV_pH6.4.buffer`, type: "buffer", value: "HIV_pH6.4", registry: "added_to_lab" },
+        { file: `${folder}/260904_VH01990.seqrun`, type: "sequencing_run", value: "260904_VH01990", registry: "copied" },
+      ],
+      errors: [{ file: `${folder}/U4.construct`, error: "construct U4: nt_info base 31 is G but the sequence has U there.", hint: null }],
+    };
+    return { draft: this.touch(), result };
   }
   async ntRows(p: string, sequence: string, copyFrom?: string) {
     await this.wait();
@@ -798,7 +858,15 @@ export class MockApi implements Api {
   async executorSetupStatus(name: string): Promise<ExecutorSetupStatus> { await this.wait(); return { name, defined: true, lab: null, account: "b1044", partition: "buyin", container_sif: "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif", suggested_container_sif: "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif", host: "quest" }; }
   async saveExecutorLogin(_n: string, _h: string, _id?: string, _lab?: { account?: string; partition?: string; containerSif?: string; confirmLab?: boolean }) { await this.wait(); }
   async sshAliases() { await this.wait(); return ["quest"]; }
-  async addRegistryEntry(kind: string, fields: Record<string, unknown>) { await this.wait(); return { status: "added", id: `${kind}_${String(fields.name ?? "new")}` }; }
+  async addRegistryEntry(kind: string, fields: Record<string, unknown>) {
+    await this.wait();
+    if (kind === "seqrun") {
+      const run = { id: `seq_${String(fields.run_name).toLowerCase().replace(/[^0-9a-z.]+/g, "-")}`, name: String(fields.run_name), date: String(fields.date), sequencer: String(fields.sequencer), run_manager: String(fields.run_manager), added_by: "ppl_ekc" };
+      this.registry_.sequencing_runs = [...(this.registry_.sequencing_runs ?? []).filter((r) => r.id !== run.id), run];
+      return { status: "added", id: run.id };
+    }
+    return { status: "added", id: `${kind}_${String(fields.name ?? "new")}` };
+  }
   async settings(): Promise<Settings> { await this.wait(); return clone((uiJ as any).settings); }
   async registry(): Promise<Registry> { await this.wait(); return clone(this.registry_); }
 }

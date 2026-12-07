@@ -11,7 +11,9 @@
   import { toast } from "../stores/ui.svelte";
 
   const tab = $derived(route.q.tab === "registry" ? "registry" : "accepted");
-  const kind = $derived((["constructs", "buffers", "additives", "probes", "people"] as const).find((k) => k === route.q.kind) ?? "constructs");
+  const KINDS = ["constructs", "buffers", "seqruns", "additives", "probes", "people"] as const;
+  const KIND_LABEL: Record<string, string> = { seqruns: "sequencing runs" };
+  const kind = $derived(KINDS.find((k) => k === route.q.kind) ?? "constructs");
   let reg = $state<Registry | null>(null);
   $effect(() => { untrack(() => { loadLab(); api().registry().then((r) => (reg = r)).catch(() => {}); }); });
 
@@ -42,7 +44,9 @@
     buffers: [["name", "Name", "pH6.5_A"], ["ph", "pH", "6.5"], ["components", "Components", "MgCl2=10mM, NaCl=50mM"]],
     additives: [["name", "Name", "Mg2+"], ["kind", "Kind", "ligand, metal or other"]],
     probes: [["name", "Name", "DMS"]],
+    seqruns: [["run_name", "Run name", "260904_VH01990"], ["date", "Date (YYMMDD)", "260904"], ["sequencer", "Sequencer", "NextSeq"], ["run_manager", "Run manager", "EKC"]],
   };
+  const firstField = $derived(FIELDS[kind]?.[0]?.[0] ?? "name");
   let adding = $state(false), busy = $state(false), addErr = $state("");
   let form = $state<Record<string, string>>({});
   $effect(() => { void kind; adding = false; });
@@ -55,7 +59,7 @@
       const r = await api().addRegistryEntry(kind.slice(0, -1) as "construct", fields);
       reg = await api().registry();
       adding = false;
-      toast({ icon: "✓", title: r.status === "unchanged" ? "Already in the registry" : `Added ${fields.name}`, body: r.id });
+      toast({ icon: "✓", title: r.status === "unchanged" ? "Already in the registry" : `Added ${fields[firstField]}`, body: r.id });
     } catch (e) { addErr = (e as Error).message; }
     finally { busy = false; }
   }
@@ -98,8 +102,8 @@
   {/if}
 {:else}
   <div class="row" style="margin-bottom:12px">
-    <div class="seg">{#each ["constructs", "buffers", "additives", "probes", "people"] as k (k)}<button class:on={k === kind} onclick={() => setQ({ kind: k })}>{k}</button>{/each}</div>
-    <span class="grow"></span>{#if kind !== "people" && session.me?.lab}<button class="btn" onclick={startAdd}>Add {kind.slice(0, -1)}…</button>{:else if kind === "people"}<span class="faint">People join with nerd's setup.</span>{/if}
+    <div class="seg">{#each KINDS as k (k)}<button class:on={k === kind} onclick={() => setQ({ kind: k })}>{KIND_LABEL[k] ?? k}</button>{/each}</div>
+    <span class="grow"></span>{#if kind !== "people" && session.me?.lab}<button class="btn" onclick={startAdd}>Add {(KIND_LABEL[kind] ?? kind).slice(0, -1)}…</button>{:else if kind === "people"}<span class="faint">People join with nerd's setup.</span>{/if}
   </div>
   {#if adding && kind !== "people"}
     <div class="card" style="margin-bottom:12px">
@@ -112,7 +116,7 @@
           {/if}
         {/each}
         {#if addErr}<div class="notice warn">{addErr}</div>{/if}
-        <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn ghost" onclick={() => (adding = false)}>Cancel</button><button class="btn primary" onclick={add} disabled={busy || !form.name?.trim()}>{busy ? "Adding…" : "Add to the lab registry"}</button></div>
+        <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn ghost" onclick={() => (adding = false)}>Cancel</button><button class="btn primary" onclick={add} disabled={busy || !form[firstField]?.trim()}>{busy ? "Adding…" : "Add to the lab registry"}</button></div>
       </div>
     </div>
   {/if}
@@ -128,6 +132,9 @@
         {:else if kind === "additives"}
           <thead><tr><th>name</th><th>kind</th><th>unit</th><th>added by</th></tr></thead>
           <tbody>{#each reg.additives as a (a.id)}<tr><td><b>{a.name}</b></td><td>{a.kind}</td><td>{a.default_unit}</td><td><Person id={a.added_by} /></td></tr>{/each}</tbody>
+        {:else if kind === "seqruns"}
+          <thead><tr><th>run name</th><th>date</th><th>sequencer</th><th>run manager</th><th>added by</th></tr></thead>
+          <tbody>{#each reg.sequencing_runs ?? [] as s (s.id)}<tr><td><b class="mono">{s.name}</b></td><td>{s.date}</td><td>{s.sequencer}</td><td>{s.run_manager}</td><td>{#if s.added_by}<Person id={s.added_by} />{/if}</td></tr>{/each}</tbody>
         {:else if kind === "probes"}
           <thead><tr><th>name</th><th>solvent</th></tr></thead>
           <tbody>{#each reg.probes as p (p.id)}<tr><td><b>{p.disp_name}</b></td><td>{p.solvent}</td></tr>{/each}</tbody>

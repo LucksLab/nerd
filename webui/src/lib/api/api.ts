@@ -1,6 +1,6 @@
 /** One interface over §4 of docs/design/ui-handoff-v7.md, with two adapters: MockApi and HttpApi. */
 import type {
-  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
+  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownConstruct, StagedFiles, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
   PatternPreview, ExperimentHeader, ExperimentSummary, Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest,
   ServerEvent, Settings, Folder, NewExperiment, SheetImported, RegistryKind, SheetColumn, StageRequest, Staged, Step, StepSpec, Task, Token, Tree,
 } from "./types";
@@ -85,6 +85,12 @@ export interface Api {
   unstageEntity(p: string, type: EntityType, value: string): Promise<Draft>;
   /** a new construct's numbering: from the sequence's case, or copied from another construct */
   ntRows(p: string, sequence: string, copyFrom?: string): Promise<{ nt_rows: NtRow[]; source: string }>;
+  /** stage the entries of .construct, .buffer and .seqrun files (or folders of them); a file that fails is listed, not staged */
+  stageFiles(p: string, paths: string[]): Promise<{ draft: Draft; result: StagedFiles }>;
+  /** every construct samples may be assigned: staged, this experiment's, the lab's, your other experiments' */
+  knownConstructs(p: string): Promise<KnownConstruct[]>;
+  /** point the samples that name `value` at a known construct (another experiment's is staged first) */
+  assignConstruct(p: string, value: string, key: string): Promise<{ draft: Draft; ref: string; rows: number; staged: boolean }>;
   checkDraft(p: string): Promise<CheckItem[]>;
   importDraft(p: string): Promise<ImportOutcome>;
   writeConfig(p: string, csv: boolean): Promise<{ paths: string[] }>;

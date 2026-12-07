@@ -130,7 +130,7 @@ next command. Check it with `nerd doctor` and `nerd executor show NAME`.
 
 ## The registry
 
-Constructs, buffers, additives, probes and people the lab uses. Anyone in the
+Constructs, buffers, sequencing runs, additives, probes and people the lab uses. Anyone in the
 lab can add entries. Each entry is one file named by its global ID:
 
 | Type | ID | Example |
@@ -140,6 +140,7 @@ lab can add entries. Each entry is one file named by its global ID:
 | additive | `add_` + a slug of the name | `add_ztp` |
 | probe | `prb_` + a slug of the name | `prb_dms` |
 | person | `ppl_` + the NetID | `ppl_abc123` |
+| sequencing run | `seq_` + a slug of the run name | `seq_260904-vh01990` |
 
 Because the ID comes from the content, two people who add the same thing get
 the same file. Adding an entry that is already there with the same content
@@ -162,7 +163,7 @@ joined, and when the joined lab has no entry with that ID; a lab's own entry
 always wins. Built-in entries show `added_by: nerd`. Importing does not write
 them into a lab; `nerd lab init` writes them into each new lab.
 
-### `nerd lab add construct|buffer|additive|probe`
+### `nerd lab add construct|buffer|seqrun|additive|probe`
 
 ```bash
 nerd lab add construct --name ZTP_WT --disp-name WT --fasta ztp_wt.fa
@@ -170,6 +171,7 @@ nerd lab add construct --name ZTP_WT --disp-name WT --sequence GGAUCCAAGUU...
 nerd lab add buffer --name Schwalbe_bistris --ph 6.5 --component MgCl2=10mM --component bistris=50mM
 nerd lab add additive --name ZTP --kind ligand
 nerd lab add probe --name DMS
+nerd lab add seqrun --run-name 260904_VH01990 --date 260904 --sequencer NextSeq --run-manager EKC
 ```
 
 | Type | Options |
@@ -178,6 +180,7 @@ nerd lab add probe --name DMS
 | buffer | `--name`, `--ph` (0–14), and `--component NAME=CONC`, repeatable. Concentrations take a unit of `M`, `mM` or `uM` (`µM` also works) and are stored in mol/L as `concentration_m`; components are sorted by name, so their order does not matter. |
 | additive | `--name`, `--kind ligand|metal|other`. |
 | probe | `--name`. |
+| seqrun | `--run-name`, `--date` (YYMMDD), `--sequencer`, `--run-manager`, all required. |
 
 Every command also takes `--lab PATH` (default: the lab you joined) and
 `--json`. `added_by` is your NetID from `nerd setup`, which is required.
@@ -198,6 +201,19 @@ components:
 added_by: abc123
 added_at: '2026-12-05T15:04:05Z'
 ```
+
+### `nerd lab import FILE_OR_FOLDER...`
+
+```bash
+nerd export entries --from-db OLD/.nerd/nerd.sqlite -o entries/
+nerd lab import entries/ --dry-run
+nerd lab import entries/
+```
+
+Adds the constructs, buffers and sequencing runs of [entry files](entries.md)
+to the registry, all or nothing: one already there identically is
+`unchanged`, one with the same ID and other content stops the import, naming
+the file.
 
 ### `nerd lab registry list [TYPE]`
 

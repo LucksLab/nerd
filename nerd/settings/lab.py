@@ -55,6 +55,7 @@ REGISTRY_TYPES: Dict[str, str] = {
     "additive": "additives",
     "probe": "probes",
     "person": "people",
+    "sequencing_run": "sequencing_runs",
 }
 
 _TOP_LEVEL = ("lab", "executors", "defaults", "qc")

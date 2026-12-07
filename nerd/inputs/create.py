@@ -192,6 +192,8 @@ class _Plan:
     issues: Issues
     registry: Dict[Tuple[str, str], reg.Resolved] = field(default_factory=dict)
     runs: List[Tuple[str, normalize.SequencingRun, str]] = field(default_factory=list)
+    #: run ID -> where the run stands in the lab registry: added_to_lab, copied, unchanged or experiment_only.
+    run_registry: Dict[str, Tuple[normalize.SequencingRun, str]] = field(default_factory=dict)
     samples: List[_SampleRow] = field(default_factory=list)
     groups: List[Tuple[str, group_rules.GroupPlan, str, int]] = field(default_factory=list)
     memberships: List[Tuple[str, str]] = field(default_factory=list)
@@ -281,6 +283,7 @@ def create_inputs(
     report.lab = str(lab_config.root) if lab_config is not None else None
     lab_root = lab_config.root if lab_config is not None else None
     lab_list = reg.with_builtins(reg.lab_entries(lab_root, issues))
+    lab_list = lab_list + reg.lab_runs(lab_root, issues)
     people = _People(owner_id, _owner_name(owner_id), reg.lab_people(lab_root, issues))
     # A definition of a built-in probe (dms, etoh) is nerd's own entry, so it
     # is not "kept in this project only".
@@ -300,9 +303,10 @@ def create_inputs(
             conn.close()
     issues.extend(plan.issues.items)
     to_lab = [resolved for resolved in plan.registry.values() if resolved.status == "added_to_lab"]
+    runs_to_lab = [(run_id, run) for run_id, (run, status) in plan.run_registry.items() if status == "added_to_lab"]
     # Nothing new (a re-import of the same rows) leaves the store, its lease
     # and the lab untouched, so Dropbox has nothing to sync.
-    if issues.has_errors or dry_run or not (to_lab or _has_changes(plan)):
+    if issues.has_errors or dry_run or not (to_lab or runs_to_lab or _has_changes(plan)):
         _fill(report, plan, issues)
         return report
 
@@ -313,6 +317,15 @@ def create_inputs(
         except SettingsError as exc:
             issues.error("registry_conflict", str(exc), hint=exc.hint, kind=resolved.entry.kind,
                          name=resolved.entry.name, where=resolved.entry.where)
+            _fill(report, plan, issues)
+            return report
+    for run_id, run in runs_to_lab:
+        try:
+            lab_registry.add_entry(lab_config.root, reg.run_lab_entry(run_id, vars(run)),
+                                   added_by=owner_id[len("ppl_"):])
+        except SettingsError as exc:
+            issues.error("registry_conflict", str(exc), hint=exc.hint, kind="sequencing_run",
+                         name=run.run_name, where=run.where)
             _fill(report, plan, issues)
             return report
     if not _has_changes(plan):
@@ -469,6 +482,8 @@ def _plan(conn: Optional[sqlite3.Connection], read: _Read, lab_list: Sequence[re
           lab_joined: bool, people: _People) -> _Plan:
     issues = Issues()
     plan = _Plan(issues)
+    lab_runs = [entry for entry in lab_list if entry.kind == "sequencing_run"]
+    lab_list = [entry for entry in lab_list if entry.kind != "sequencing_run"]
     view = reg.RegistryView(definitions=read.definitions, store=reg.store_entries(conn), lab=lab_list,
                             lab_joined=lab_joined, issues=issues)
     used: List[Tuple[str, str]] = []
@@ -555,7 +570,8 @@ def _plan(conn: Optional[sqlite3.Connection], read: _Read, lab_list: Sequence[re
     names = {entry_id: (view.get(kind, entry_id).name if view.get(kind, entry_id) else entry_id)
              for kind, entry_id in used}
 
-    run_ids = _plan_runs(conn, read.runs, plan)
+    run_ids = _plan_runs(conn, read.runs, plan, lab_runs, lab_joined,
+                         [sample.sequencing_run for sample in read.samples if sample.sequencing_run])
     _plan_samples(conn, [row for row in sample_rows if row is not None], read.runs, run_ids, plan, names)
     # A group with a sample that has an error of its own is checked once
     # that error is fixed; checking it now would only report the same row again.
@@ -592,19 +608,62 @@ def _plan_people(conn, plan: _Plan, people: _People) -> None:
             plan.people.append(_Person(person, people.names.get(person), "new"))
 
 
-def _plan_runs(conn, runs: Sequence[normalize.SequencingRun], plan: _Plan) -> Dict[str, str]:
-    """run_name (and ID) -> sequencing run ID, for every run the import or the store has."""
+def _plan_runs(conn, runs: Sequence[normalize.SequencingRun], plan: _Plan,
+               lab_runs: Sequence[reg.Entry] = (), lab_joined: bool = False,
+               refs: Sequence[str] = ()) -> Dict[str, str]:
+    """run_name (and ID) -> sequencing run ID, for every run the import, the store or the lab has.
+
+    Sequencing runs are lab registry entries, like constructs and buffers: a
+    run's ID is a slug of its run_name, so the same run has the same ID in
+    every experiment. A run the import defines is checked against the
+    experiment and the lab (the same run_name with another date, sequencer
+    or run_manager is an error) and added to the lab; a run the samples name
+    that only the lab has is copied into the experiment. Runs written by
+    0.3.6 and older keep their UUIDv7 IDs and are matched by run_name.
+    """
     issues = plan.issues
     stored: Dict[str, List[sqlite3.Row]] = {}
+    stored_ids: Dict[str, str] = {}
     if conn is not None:
         for row in conn.execute("SELECT * FROM sequencing_runs"):
             stored.setdefault(row["run_name"], []).append(row)
+            stored_ids[row["id"]] = row["run_name"]
+    lab_by_name = {entry.content["run_name"]: entry for entry in lab_runs}
+    lab_by_id = {entry.id: entry for entry in lab_runs}
     lookup: Dict[str, str] = {}
     for name, rows in stored.items():
         lookup[name] = rows[0]["id"] if len(rows) == 1 else ""
         for row in rows:
             lookup[row["id"]] = row["id"]
+
+    def lab_fields(entry: reg.Entry) -> Tuple[str, str, str]:
+        return (entry.content["date"], entry.content["sequencer"], entry.content["run_manager"])
+
+    def lab_conflict(run: normalize.SequencingRun, entry: reg.Entry) -> None:
+        issues.error("registry_conflict", "sequencing run %s is in the lab registry with date %s, sequencer %s, "
+                     "run_manager %s; this import says %s, %s, %s." % (run.run_name, *lab_fields(entry), *run.fields()),
+                     hint="A registry entry is never changed in place; correct the row to match the lab's (%s)."
+                          % (entry.path or entry.id),
+                     where=run.where, kind="sequencing_run", name=run.run_name)
+
+    def new_id(run: normalize.SequencingRun) -> Optional[str]:
+        """The ID a new run gets, or None (with an error) when another run already has it."""
+        try:
+            run_id = ids.run_id(run.run_name)
+        except ids.IdError as exc:
+            issues.error("bad_value", "sequencing run %r: %s" % (run.run_name, exc), where=run.where,
+                         kind="sequencing_run", name=run.run_name)
+            return None
+        other = stored_ids.get(run_id) or (lab_by_id[run_id].content["run_name"] if run_id in lab_by_id else None)
+        if other is not None and other != run.run_name:
+            issues.error("sequencing_run_id_taken", "sequencing run %s would get ID %s, which run %s already has."
+                         % (run.run_name, run_id, other), hint="Name the run as the other is named, or rename it.",
+                         where=run.where, kind="sequencing_run", name=run.run_name)
+            return None
+        return run_id
+
     seen: Dict[str, normalize.SequencingRun] = {}
+    new_ids: Dict[str, str] = {}
     for run in runs:
         first = seen.get(run.run_name)
         if first is not None:
@@ -615,23 +674,67 @@ def _plan_runs(conn, runs: Sequence[normalize.SequencingRun], plan: _Plan) -> Di
                              name=run.run_name)
             continue
         seen[run.run_name] = run
+        labbed = lab_by_name.get(run.run_name)
         existing = stored.get(run.run_name)
+        same = [row for row in existing or [] if (row["date"], row["sequencer"], row["run_manager"]) == run.fields()]
+        if existing and not same:
+            row = existing[0]
+            issues.error("sequencing_run_changed", "sequencing run %s is in the experiment with date %s, "
+                         "sequencer %s, run_manager %s; this import says %s, %s, %s." % (
+                             run.run_name, row["date"], row["sequencer"], row["run_manager"], *run.fields()),
+                         hint="nerd never changes a sequencing run samples use; correct the row to match.",
+                         where=run.where, kind="sequencing_run", name=run.run_name)
+            continue
+        if labbed is not None and lab_fields(labbed) != run.fields():
+            lab_conflict(run, labbed)
+            continue
         if existing:
-            same = [row for row in existing if (row["date"], row["sequencer"], row["run_manager"]) == run.fields()]
-            if not same:
-                row = existing[0]
-                issues.error("sequencing_run_changed", "sequencing run %s is in the experiment with date %s, "
-                             "sequencer %s, run_manager %s; this import says %s, %s, %s." % (
-                                 run.run_name, row["date"], row["sequencer"], row["run_manager"], *run.fields()),
-                             hint="nerd never changes a sequencing run samples use; correct the row to match.",
-                             where=run.where, kind="sequencing_run", name=run.run_name)
-                continue
-            plan.runs.append((same[0]["id"], run, "unchanged"))
-            lookup[run.run_name] = same[0]["id"]
-        else:
-            new_id = ids.new_id("sequencing_run")
-            plan.runs.append((new_id, run, "new"))
-            lookup[run.run_name] = new_id
+            run_id = same[0]["id"]
+            plan.runs.append((run_id, run, "unchanged"))
+            lookup[run.run_name] = run_id
+            if labbed is not None:
+                plan.run_registry[run_id] = (run, "unchanged")
+            elif lab_joined:
+                # In the experiment since before the lab had it: the lab gets it under its own ID.
+                lab_id = new_id(run)
+                if lab_id is not None:
+                    plan.run_registry[lab_id] = (run, "added_to_lab")
+            continue
+        run_id = labbed.id if labbed is not None else new_id(run)
+        if run_id is None:
+            continue
+        if run_id in new_ids and new_ids[run_id] != run.run_name:
+            issues.error("sequencing_run_id_taken", "sequencing runs %s and %s would both get ID %s."
+                         % (new_ids[run_id], run.run_name, run_id), hint="Rename one of them.",
+                         where=run.where, kind="sequencing_run", name=run.run_name)
+            continue
+        new_ids[run_id] = run.run_name
+        plan.runs.append((run_id, run, "new"))
+        lookup[run.run_name] = run_id
+        plan.run_registry[run_id] = (run, "copied" if labbed is not None
+                                     else "added_to_lab" if lab_joined else "experiment_only")
+    # Runs the samples name that only the lab has: copied into the experiment.
+    for ref in dict.fromkeys(refs):
+        if lookup.get(ref) is not None or ref in seen:
+            continue
+        labbed = lab_by_name.get(ref) or lab_by_id.get(ref)
+        if labbed is None:
+            continue
+        run_name = labbed.content["run_name"]
+        existing_id = lookup.get(run_name)
+        if existing_id:
+            lookup[ref] = existing_id
+            continue
+        run = normalize.SequencingRun(Where("sequencing_runs", None, labbed.path), run_name, *lab_fields(labbed))
+        if labbed.id in stored_ids:
+            issues.error("sequencing_run_id_taken", "sequencing run %s is in the lab as %s, which run %s already "
+                         "has in this experiment." % (run_name, labbed.id, stored_ids[labbed.id]),
+                         hint="Name the run as the experiment's is named.", kind="sequencing_run", name=run_name)
+            continue
+        plan.runs.append((labbed.id, run, "new"))
+        plan.run_registry[labbed.id] = (run, "copied")
+        lookup[run_name] = lookup[labbed.id] = lookup[ref] = labbed.id
+        seen[run_name] = run
     return lookup
 
 
@@ -695,10 +798,12 @@ def _plan_samples(conn, rows: Sequence[_SampleRow], runs: Sequence[normalize.Seq
         run_id = run_ids.get(ref)
         if not run_id:
             message = ("sequencing run %r is in the experiment more than once; refer to it by ID." % ref
-                       if run_id == "" else "sequencing run %r is not in this import or the experiment." % ref)
+                       if run_id == "" else "sequencing run %r is not in this import, the experiment or the lab "
+                       "registry." % ref)
             issues.error("unknown_sequencing_run", message, where=sample.where, field="sequencing_run",
                          kind="sequencing_run", name=ref,
-                         hint="Define it under sequencing_runs (run_name, date, sequencer, run_manager).",
+                         hint="Define it under sequencing_runs (run_name, date, sequencer, run_manager), "
+                              "or add it to the lab with `nerd lab add seqrun`.",
                          fix={"action": "add_sequencing_run", "run_name": ref}, merge_key=("run", ref))
             row.rejected = True
             continue
@@ -1089,7 +1194,9 @@ def _fill(report: InputsReport, plan: _Plan, issues: Issues) -> None:
 
     report.registry = [
         {"kind": kind, "id": entry_id, "name": resolved.entry.name, "status": resolved.status}
-        for (kind, entry_id), resolved in plan.registry.items()]
+        for (kind, entry_id), resolved in plan.registry.items()] + [
+        {"kind": "sequencing_run", "id": run_id, "name": run.run_name, "status": status}
+        for run_id, (run, status) in plan.run_registry.items()]
     report.sequencing_runs = [{"id": shown(run_id, status), "run_name": run.run_name, "status": status}
                               for run_id, run, status in plan.runs]
     report.samples = [{"id": shown(row.id, row.status), "sample_name": row.source.sample_name,

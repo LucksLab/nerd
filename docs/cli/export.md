@@ -23,6 +23,10 @@ Choose exactly one selector: subjects, `--all` or `--task-id`. With none,
 or more than one, the command exits 2. Every row ends with `owner`, `version` and `result_id`,
 so you can tell which result it came from.
 
+Constructs, buffers and sequencing runs are exported as entry files, not
+CSV: `nerd export entries -o DIR` (from this experiment, `--from-db` an old
+`nerd.sqlite`, or `--lab`). See [Entry files](entries.md).
+
 ## Mutation counts
 
 Export named samples, every sample of some reaction groups, or every sample

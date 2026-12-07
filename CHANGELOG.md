@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+## 0.3.7 (2026-12-07)
+
+### Changed
+
+- Sequencing runs are lab registry entries, like constructs and buffers
+  (`registry/sequencing_runs/seq_<slug of run_name>.yaml`). An import adds
+  the runs it defines to the lab, and a run the samples name that only the
+  lab has is copied into the experiment, so the next experiment from the same
+  run needs no sequencing run row. A run the lab has with another date,
+  sequencer or run_manager is a `registry_conflict`. New runs get the ID
+  `seq_` + a slug of the run name instead of a UUIDv7; runs already in an
+  experiment keep their IDs and are matched by run name. `nerd lab add
+  seqrun`, `nerd lab registry list seqruns`, the web app's Lab › Registry ›
+  sequencing runs tab, and entry files: `nerd lab import` takes `.seqrun`
+  files and `nerd export entries --lab` writes them. `GET /lab/registry` gains
+  `sequencing_runs`.
+
+### Added
+
+- Entry files: one construct, buffer or sequencing run per file
+  (`NAME.construct`, `NAME.buffer`, `NAME.seqrun`; small YAML with the
+  create config's keys). A construct keeps its numbering as `sites` (ranges,
+  gaps kept, e.g. `-18..-1,15..44,46..69`) and `regions` (one digit per
+  base). `nerd export entries -o DIR` writes them from this experiment, a
+  nerd 0.2 `nerd.sqlite` or a 0.3 `inputs.sqlite` (`--from-db`) or the lab
+  (`--lab`), with `--kind` and `--name`; a construct whose stored bases do not
+  match its sequence is skipped with a message. `nerd create entries
+  FILE_OR_FOLDER...` imports them into the experiment (and the lab), and
+  `nerd lab import` into the lab alone; both are all
+  or nothing and check each entry against the lab registry. See
+  `docs/cli/entries.md`.
+- New samples › Fill details: **⇪ From files…** stages the entries of entry
+  files or a folder of them, and **Use an existing construct…** assigns the
+  samples naming a construct value to a construct nerd already knows: the
+  lab's, this experiment's, one new in this import, or one from your other
+  recent experiments (copied into the import with its numbering). Samples
+  name it by its disp_name, or by its ID when another construct has that
+  name. A sheet may now name a construct or buffer by its ID. New API routes:
+  `POST .../draft/stage-files`, `GET .../draft/constructs`, `POST
+  .../draft/assign`.
+
 ## 0.3.6 (2026-12-07)
 
 ### Added

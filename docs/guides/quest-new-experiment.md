@@ -184,14 +184,25 @@ on the Mac; nerd copies them to Quest when it submits a job.
    **Copy** takes the sites and labels of another construct of the same
    length. Edit or paste the table, or label a run of sites at once. New
    entries are listed under **New in this import** (✕ removes one) and are
-   created with the samples when you import. New constructs and buffers also
-   go into the lab registry then, so other experiments can use them;
-   sequencing runs stay in the experiment. Each one is checked against the
-   lab registry when you add it: a construct's ID comes from its sequence and
-   a buffer's from its name, so a sequence or buffer name already registered
-   with other content (another name, pH, composition or site numbering) is
+   created with the samples when you import. They also go into the lab
+   registry then, so other experiments can use them: a sequencing run in the
+   lab needs no form in the next experiment whose samples name it. Each one
+   is checked against the lab registry when you add it: a construct's ID
+   comes from its sequence, a buffer's from its name and a sequencing run's
+   from its run name, so one already registered with other content (another
+   name, pH, composition, site numbering, date, sequencer or run manager) is
    refused, and one registered identically is simply used. The Create step
    checks again, in case the lab changed meanwhile.
+
+   A name need not mean the same construct in every run. For a construct
+   value the lab does not know (or one you want to point elsewhere), **Use
+   an existing construct…** lists every construct nerd knows: the lab's,
+   this experiment's, those new in this import, and those in your other
+   recent experiments. Pick one and the samples naming that value name it
+   instead; one from another experiment is copied into this import with its
+   numbering. **⇪ From files…** adds the entries of `.construct`, `.buffer`
+   and `.seqrun` files, such as those `nerd export entries --from-db
+   OLD/nerd.sqlite` writes from a 0.2 database ([Entry files](../cli/entries.md)).
 4. **Reaction groups.** **Find time courses** groups the samples into
    reaction groups. When the names carry only time-point numbers (tp1, tp2,
    …), give each group its reaction times, in order: choose a saved time

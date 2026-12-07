@@ -13,7 +13,11 @@ autoincrement counter. Every ID is a string ``<prefix>_<value>``:
   - buffer, additive, probe, person: ``buf_``/``add_``/``prb_``/``ppl_`` +
     a slug of the name (``Schwalbe_bistris`` -> ``buf_schwalbe-bistris``).
 
-* **Everything else** (sequencing runs, samples, reaction groups, NMR
+  - sequencing run: ``seq_`` + a slug of its run_name
+    (``260904_VH01990`` -> ``seq_260904-vh01990``). Runs a 0.3.6 or older
+    import wrote keep their UUIDv7 IDs, which stay valid.
+
+* **Everything else** (samples, reaction groups, NMR
   reactions, results, tasks, experiments, staged exclusions, history
   events) gets a UUIDv7: 48 bits of Unix milliseconds,
   then random bits, written as 32 hex digits. IDs therefore sort by creation
@@ -123,6 +127,11 @@ def named_id(kind: str, name: str) -> str:
     return "%s_%s" % (_prefix(kind), slug(name))
 
 
+def run_id(run_name: str) -> str:
+    """A sequencing run's ID: ``seq_`` + a slug of its run_name (the lab registry's file name too)."""
+    return "seq_%s" % slug(run_name)
+
+
 def parse_id(value: str) -> Tuple[str, str]:
     """Split an ID into (kind, value), or raise IdError."""
     match = _ID_PATTERN.match(str(value or ""))
@@ -131,7 +140,8 @@ def parse_id(value: str) -> Tuple[str, str]:
                       % (value, ", ".join(sorted(KINDS))))
     kind = KINDS[match.group(1)]
     body = match.group(2)
-    if kind in GENERATED_KINDS and not re.fullmatch(r"[0-9a-f]{32}", body):
+    # A sequencing run's ID is a slug of its run_name, or (written by 0.3.6 and older) a UUIDv7.
+    if kind in GENERATED_KINDS and kind != "sequencing_run" and not re.fullmatch(r"[0-9a-f]{32}", body):
         raise IdError("%s IDs are 32 hex digits after the prefix: %r" % (kind, value))
     if kind == "construct" and not re.fullmatch(r"[0-9a-f]{16}", body):
         raise IdError("construct IDs are 16 hex digits after con_: %r" % value)
