@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from nerd.settings.defaults import validate_defaults
 from nerd.settings.errors import SettingsError, SettingsFileUnavailable
@@ -93,6 +93,50 @@ QC thresholds; an experiment's own [qc] replaces the lab's per check.
 [qc.mut_count.read_depth_median]
 warn = 1000
 fail = 100"""
+
+
+#: Where the Lucks Lab folder sits inside each member's Dropbox.
+LUCKSLAB_IN_DROPBOX = Path("LucksLab") / "DataDrop" / "nerd_main"
+
+
+def dropbox_roots(home: Optional[Path] = None) -> List[Path]:
+    """Folders that may be the root of this computer's Dropbox, most likely first.
+
+    Dropbox lists its accounts in ``~/.dropbox/info.json``; a team account's
+    path is the member folder, so its parent (the team root, e.g.
+    ``~/LucksLab Dropbox``) is a root too. The usual places follow:
+    ``~/Library/CloudStorage/Dropbox*`` (macOS) and ``~/*Dropbox*``.
+    """
+    import json
+
+    home = Path(home or Path.home())
+    roots: List[Path] = []
+    try:
+        info = json.loads((home / ".dropbox" / "info.json").read_text())
+    except (OSError, ValueError):
+        info = {}
+    for account in info.values() if isinstance(info, dict) else ():
+        if isinstance(account, dict) and account.get("path"):
+            roots += [Path(account["path"]), Path(account["path"]).parent]
+    for pattern_root, pattern in ((home / "Library" / "CloudStorage", "Dropbox*"), (home, "*Dropbox*")):
+        try:
+            roots += sorted(x for x in pattern_root.glob(pattern) if x.is_dir())
+        except OSError:
+            continue
+    unique: List[Path] = []
+    for root in roots:
+        if root not in unique and root != home:
+            unique.append(root)
+    return unique
+
+
+def find_lab_folder(home: Optional[Path] = None) -> Optional[Path]:
+    """The Lucks Lab folder (``<Dropbox>/LucksLab/DataDrop/nerd_main``) when this computer syncs it."""
+    for root in dropbox_roots(home):
+        candidate = root / LUCKSLAB_IN_DROPBOX
+        if (candidate / LAB_FILE).is_file():
+            return candidate
+    return None
 
 
 def lab_file_for(path: Path) -> Path:

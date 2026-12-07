@@ -58,7 +58,7 @@ command stops with exit 2 and writes nothing.
 ```bash
 nerd setup                                         # in a terminal: asks
 nerd setup --name "Ada Lovelace" --netid abc123
-nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-lab
+nerd setup --name "Ada Lovelace" --netid abc123 --lab "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
 ```
 
 | Option | Meaning |
@@ -158,7 +158,7 @@ name = "Ada Lovelace"
 netid = "abc123"
 
 [lab]
-path = "/Users/ada/Dropbox/LucksLab/nerd-lab"
+path = "/Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
 
 # Your personal fields for an executor the lab or experiment defines.
 [executors.quest]

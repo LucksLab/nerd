@@ -338,7 +338,12 @@ def offer_personal_setup(name: str, *, project: Any = None, settings: Optional[S
 def _ask_lab(current: Optional[Path], *, environ: Optional[Mapping[str, str]]) -> Optional[Path]:
     from nerd.settings.services import describe_lab_preview, lab_init, lab_preview
 
-    default = str(current) if current else None
+    from nerd.settings.lab import find_lab_folder
+
+    found = None if current else find_lab_folder()
+    if found:
+        p.say("Found the lab folder in your Dropbox: %s" % found)
+    default = str(current or found) if (current or found) else None
     while True:
         folder = p.path("Lab folder (the shared Dropbox folder with lab.toml; empty to skip)",
                         default=default, only_directories=True, allow_empty=True)

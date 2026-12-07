@@ -60,7 +60,7 @@ How each kind of setting combines:
 
 ```bash
 nerd setup --name "Ada Lovelace" --netid abc123
-nerd lab join ~/Dropbox/LucksLab/nerd-lab
+nerd lab join          # LucksLab/DataDrop/nerd_main in your Dropbox
 ```
 
 `nerd setup` writes `[user]` to your user config (pass `--lab PATH` to join a

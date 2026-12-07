@@ -34,7 +34,7 @@
     {:else if s === 2}
       <h2>Join the lab</h2>
       <p class="muted">Pick the lab folder in Dropbox. Joining brings the lab's settings and registry.</p>
-      <div class="row"><input class="input grow mono" value={session.me?.lab?.path ?? "~/LucksLab Dropbox/nerd-lab"} /></div>
+      <div class="row"><input class="input grow mono" value={session.me?.lab?.path ?? "~/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"} /></div>
       <div class="card" style="margin-top:12px;background:var(--surface-2)">
         <h3>{session.me?.lab?.name ?? "The lab"} brings</h3>
         <table class="t">

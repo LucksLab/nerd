@@ -22,7 +22,7 @@ The whole setup, in order:
 curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 ssh abc123@login.quest.northwestern.edu        # log into Quest once, by hand
 nerd setup                                     # you, the lab, Quest
-nerd lab join ~/Dropbox/LucksLab/nerd-lab      # only if you skipped the lab in setup
+nerd lab join                                  # only if you skipped the lab in setup
 nerd ui                                        # check that the web app opens
 ```
 
@@ -107,7 +107,8 @@ question; Ctrl-C stops at any point. A session looks like this:
 nerd setup: who you are, your lab, and Quest. Press Enter to keep a shown value.
 ? Your full name (as labmates know you) Ada Lovelace
 ? Your NetID abc123
-? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) ~/Dropbox/LucksLab/nerd-lab
+Found the lab folder in your Dropbox: /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
+? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
 Joining Lucks Lab: the quest executor (account b1044, partition buyin); a registry of ...
 ? Do you run jobs on Quest? Yes
 
@@ -143,7 +144,7 @@ Created (or found) /scratch/abc123/nerd-runs, /scratch/abc123/nerd-container-cac
 
 Saved to /Users/ada/.config/nerd/config.toml.
   You: Ada Lovelace (abc123)
-  Lab: Lucks Lab (/Users/ada/Dropbox/LucksLab/nerd-lab)
+  Lab: Lucks Lab (/Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main)
   Jobs: connected to quest; sbatch, squeue, sacct and scancel are available
   Folders: /scratch/abc123/nerd-runs exists and is writable; ...
   Containers: the ShapeMapper image is not prepared yet (hint: Run `nerd image prepare shapemapper CONFIG --profile quest` once (a large download).)
@@ -158,10 +159,12 @@ image ... is readable`.
 
 What each question does:
 
-- **Lab folder.** The lab's shared folder in Dropbox, with `lab.toml`. It
-  brings the Quest allocation, analysis defaults, QC thresholds and the
-  registry of constructs, buffers and probes. Leave it empty to skip (a lab is
-  optional; see step 4).
+- **Lab folder.** The lab's shared folder in Dropbox, with `lab.toml`:
+  `LucksLab/DataDrop/nerd_main` inside your Dropbox folder. When Dropbox
+  syncs it, nerd finds it and offers it; press Enter. It brings the Quest
+  allocation, analysis defaults, QC thresholds and the registry of
+  constructs, buffers and probes. Leave it empty to skip (a lab is optional;
+  see step 4).
 - **SSH alias.** nerd connects to Quest with your Mac's own `ssh`, through a
   `Host` alias in `~/.ssh/config`. If you already have one that reaches
   `login.quest.northwestern.edu`, nerd lists it. Otherwise it shows the block
@@ -193,7 +196,7 @@ Without a terminal (in a script), `nerd setup` asks nothing; give the answers
 as flags:
 
 ```bash
-nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-lab
+nerd setup --name "Ada Lovelace" --netid abc123 --lab "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
 nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
 ```
 
@@ -202,8 +205,13 @@ nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-inpu
 If you skipped the lab folder in `nerd setup`, join it now:
 
 ```bash
-nerd lab join ~/Dropbox/LucksLab/nerd-lab
+nerd lab join
 ```
+
+The Lucks Lab folder is `LucksLab/DataDrop/nerd_main` inside your Dropbox
+folder (usually `~/LucksLab Dropbox`). nerd finds it there; if it does not,
+check that Dropbox syncs `LucksLab/DataDrop`, or give the folder:
+`nerd lab join "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"`.
 
 If the lab defines the Quest executor and you have not answered the Quest
 questions yet, run `nerd executor add quest`: it asks only for your own

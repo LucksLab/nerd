@@ -72,7 +72,7 @@ command. Without a terminal (a script, or `--no-input`), give the answers as
 flags:
 
 ```bash
-nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-lab
+nerd setup --name "Ada Lovelace" --netid abc123 --lab "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
 nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
 ```
 

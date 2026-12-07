@@ -13,7 +13,7 @@ Example::
     netid = "abc123"
 
     [lab]
-    path = "/Users/me/Dropbox/LucksLab/nerd-lab"
+    path = "/Users/me/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
 
     [executors.quest]
     host = "quest-nerd"

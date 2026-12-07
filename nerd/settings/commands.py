@@ -207,11 +207,24 @@ def lab_init(
 
 @lab_app.command("join")
 def lab_join(
-    path: Path = typer.Argument(..., metavar="PATH", help="An existing lab folder (with lab.toml)."),
+    path: Optional[Path] = typer.Argument(
+        None, metavar="[PATH]",
+        help="An existing lab folder (with lab.toml); default: LucksLab/DataDrop/nerd_main in your Dropbox."),
     json_output: bool = _JSON,
 ):
     """Check a lab folder and record it in your user config."""
     try:
+        if path is None:
+            from nerd.settings.errors import SettingsError
+            from nerd.settings.lab import LUCKSLAB_IN_DROPBOX, find_lab_folder
+
+            path = find_lab_folder()
+            if path is None:
+                raise SettingsError(
+                    "no lab folder given, and none found at <Dropbox>/%s on this computer"
+                    % LUCKSLAB_IN_DROPBOX.as_posix(),
+                    hint="Pass the folder: nerd lab join PATH (it holds lab.toml), or check that Dropbox "
+                         "syncs LucksLab/DataDrop.")
         payload = services.lab_join(path)
     except _ERRORS as exc:
         _fail("Lab join failed", exc, json_output)

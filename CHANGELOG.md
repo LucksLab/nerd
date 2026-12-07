@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.2 (2026-12-07)
+
+### Added
+
+- The Lucks Lab folder is `LucksLab/DataDrop/nerd_main` in each member's
+  Dropbox. `nerd lab join` without a path finds it, and `nerd setup` offers
+  it, by looking in the Dropbox folders on this computer (the accounts in
+  `~/.dropbox/info.json` and a team account's team folder, such as
+  `~/LucksLab Dropbox`, then `~/Library/CloudStorage/Dropbox*` and
+  `~/*Dropbox*`). The docs use this path.
+
 ## 0.3.1 (2026-12-07)
 
 ### Added

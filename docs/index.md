@@ -10,7 +10,7 @@ curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.
 
 # once per computer: who you are, and (optionally) your lab's shared folder
 nerd setup --name "Ada Lovelace" --netid abc123
-nerd lab join ~/Dropbox/LucksLab/nerd-lab
+nerd lab join          # finds LucksLab/DataDrop/nerd_main in your Dropbox
 
 # create an experiment (the same command as `nerd init`)
 nerd experiment new EKC.07.00.000

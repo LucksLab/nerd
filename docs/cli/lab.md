@@ -24,7 +24,7 @@ JSON on standard output; on failure, `{"status": "failed", "error": ...,
 ## `nerd lab init PATH --name NAME`
 
 ```bash
-nerd lab init ~/Dropbox/LucksLab/nerd-lab --name "Lucks Lab"
+nerd lab init "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main" --name "Lucks Lab"
 ```
 
 Run once, by whoever maintains the lab. Creates `PATH` if needed, `lab.toml`
@@ -40,11 +40,19 @@ the global fit, reduced chi-squared above 1.5, k_deg reference outside
 to revise). Edit them there for the whole lab. A lab made before 0.3 has none,
 and the review then uses nerd's defaults, shown with source `default`.
 
-## `nerd lab join PATH`
+## `nerd lab join [PATH]`
 
 ```bash
-nerd lab join ~/Dropbox/LucksLab/nerd-lab
+nerd lab join                # the Lucks Lab folder in your Dropbox, when found
+nerd lab join "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
 ```
+
+Without `PATH`, nerd looks for `LucksLab/DataDrop/nerd_main` (with a
+`lab.toml`) in each Dropbox folder on this computer: the accounts in
+`~/.dropbox/info.json` (and, for a team account, the team folder above
+yours, such as `~/LucksLab Dropbox`), then `~/Library/CloudStorage/Dropbox*`
+and `~/*Dropbox*`. `nerd setup` offers the same folder as its answer to the
+lab question.
 
 Checks that `PATH` (the folder, or its `lab.toml`) is a valid lab and records
 it as `[lab] path` in your [user config](setup.md#the-user-config). When the

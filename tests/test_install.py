@@ -92,3 +92,27 @@ def test_web_app_dependencies_are_not_optional():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     names = {dep.split(">")[0].split("=")[0].strip() for dep in project["dependencies"]}
     assert {"fastapi", "uvicorn"} <= names
+
+
+def test_the_lab_folder_is_found_in_a_team_dropbox(tmp_path):
+    from nerd.settings.lab import LUCKSLAB_IN_DROPBOX, find_lab_folder
+
+    home = tmp_path / "home"
+    member = home / "LucksLab Dropbox" / "Ada Lovelace"
+    member.mkdir(parents=True)
+    (home / ".dropbox").mkdir()
+    (home / ".dropbox" / "info.json").write_text(json.dumps({"business": {"path": str(member)}}))
+    assert find_lab_folder(home) is None
+    lab = home / "LucksLab Dropbox" / LUCKSLAB_IN_DROPBOX
+    lab.mkdir(parents=True)
+    (lab / "lab.toml").write_text('[lab]\nname = "Lucks Lab"\n')
+    assert find_lab_folder(home) == lab
+
+
+def test_the_lab_folder_is_found_in_cloud_storage(tmp_path):
+    from nerd.settings.lab import LUCKSLAB_IN_DROPBOX, find_lab_folder
+
+    lab = tmp_path / "Library" / "CloudStorage" / "Dropbox-LucksLab" / LUCKSLAB_IN_DROPBOX
+    lab.mkdir(parents=True)
+    (lab / "lab.toml").write_text('[lab]\nname = "Lucks Lab"\n')
+    assert find_lab_folder(tmp_path) == lab
