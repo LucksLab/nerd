@@ -10,7 +10,7 @@
   import { hrefOf, route } from "../router.svelte";
   import { ctx } from "../stores/ctx.svelte";
   import { isOwner, proj } from "../stores/experiment.svelte";
-  import { api, netid } from "../stores/session.svelte";
+  import { api, expName, netid } from "../stores/session.svelte";
   import { tip } from "../components/charts/tip";
   import { toast, ui } from "../stores/ui.svelte";
   import Mark from "../components/Mark.svelte";
@@ -245,7 +245,7 @@
   const autofocus = (el: HTMLInputElement) => { el.focus(); el.select(); };
 </script>
 
-<h1>New samples <span class="faint" style="font-size:13px;font-weight:400">in {p}{draft ? ` · draft saved` : ""}{busy ? " · saving…" : ""}</span></h1>
+<h1>New samples <span class="faint" style="font-size:13px;font-weight:400">in {expName(p)}{draft ? ` · draft saved` : ""}{busy ? " · saving…" : ""}</span></h1>
 <div style="margin:12px 0 18px">
   <nav class="steps7 cr7">
     {#each STEPS as [k, l], i (k)}
@@ -459,9 +459,9 @@
           {/each}
         </div>
         <div style="font-size:24px;font-weight:600;margin-top:18px">{rows.length} samples in {draft.groups?.length ?? 0} reaction groups</div>
-        <div class="muted">into {p}</div>
+        <div class="muted">into {expName(p)}</div>
         <div class="row" style="margin-top:16px;gap:10px">
-          <button class="btn primary" disabled={!!blocking.length || ro || busy} onclick={doImport}>Import into {p}</button>
+          <button class="btn primary" disabled={!!blocking.length || ro || busy} onclick={doImport}>Import into {expName(p)}</button>
           <button class="btn" disabled={!!blocking.length} onclick={doWrite}>Write config files</button>
           <label class="checkline" style="margin:0"><input type="checkbox" bind:checked={csv} /> write every table as CSV instead</label>
         </div>

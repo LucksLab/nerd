@@ -4,6 +4,8 @@
 * ``GET /experiments``
 * ``GET /experiments/{e}``: the header (name, title, kind, owner, role, counts)
 * ``GET /experiments/{e}/inputs``
+* ``GET /lab/registry``: the joined lab's registry
+* ``GET /settings``: settings with their levels, for the Settings page
 * ``GET /specs/{step}``
 * ``POST /executors/{name}/check`` (S9)
 
@@ -231,6 +233,26 @@ class Inputs(BaseModel):
     registry: Registry = Field(description="The registry entries the inputs reference, as in lab.json.")
 
 
+class SettingRow(BaseModel):
+    key: str = Field(description="The dotted key, as in `nerd defaults show` (an executor's field name).")
+    value: Any = Field(None, description="The value a run gets.")
+    source: str = Field(description="The level that set it: nerd, lab, experiment, user or env.")
+    origin: str = Field("", description="The file that set it (empty for nerd's default).")
+    overrides: str = Field("", description="The lower level's value it replaces, e.g. `lab: 4`, else empty.")
+
+
+class SettingsSection(BaseModel):
+    section: str = Field(description="`<step> defaults` or `executor <name>`.")
+    rows: List[SettingRow]
+
+
+class SettingsOut(BaseModel):
+    experiment: Optional[str] = Field(None, description="The exp_ ID whose defaults count, or null.")
+    lab: Optional[str] = Field(None, description="The joined lab's lab.toml, or null.")
+    lab_warning: Optional[str] = None
+    sections: List[SettingsSection]
+
+
 class SpecProperty(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -306,6 +328,24 @@ def get_inputs(e: str) -> Dict[str, Any]:
     from nerd.services import who
 
     return who.experiment_inputs(deps.experiment_root(e))
+
+
+@router.get("/lab/registry", response_model=Registry)
+def get_lab_registry() -> Dict[str, Any]:
+    """The joined lab's registry (with nerd's built-in probes), in the shapes of the inputs' `registry`."""
+    from nerd.services import who
+
+    return who.lab_registry()
+
+
+@router.get("/settings", response_model=SettingsOut)
+def get_settings(experiment: Optional[str] = Query(
+        None, description="An exp_ ID: count that experiment's defaults and executors too.")) -> Dict[str, Any]:
+    """Each step's defaults and each executor's fields, with the level that set them and what they override."""
+    from nerd.services import who
+
+    root = deps.experiment_root(experiment) if experiment else None
+    return who.settings_levels(root)
 
 
 @router.get("/specs/{step}", response_model=StepSpec, response_model_by_alias=True)

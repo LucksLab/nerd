@@ -5,7 +5,7 @@
 import type { Index, Node, Tab } from "./nodes";
 import { nodeUrl } from "./nodes";
 
-export const STEPS_OF = (kind: "probing" | "nmr"): Tab[] => (kind === "nmr" ? ["reaction", "series"] : ["count", "group", "series"]);
+export const STEPS_OF = (kind: "probing" | "nmr" | "both"): Tab[] => (kind === "nmr" ? ["reaction", "series"] : kind === "both" ? ["count", "group", "reaction", "series"] : ["count", "group", "series"]);
 export const STEP_LABEL: Record<Tab, string> = { count: "Mutation count", group: "Group fit", series: "Series fit", reaction: "Reaction fit" };
 
 export interface QItem { node: Node; seq?: string; href: string; label: string }

@@ -6,7 +6,7 @@
   import { nodeUrl } from "../nodes";
   import { ctx } from "../stores/ctx.svelte";
   import { onServerEvent, proj, summaryOf } from "../stores/experiment.svelte";
-  import { api, nowMs, vlabel } from "../stores/session.svelte";
+  import { api, expName, nowMs, vlabel } from "../stores/session.svelte";
   import Mark from "../components/Mark.svelte";
   import Person from "../components/Person.svelte";
 
@@ -47,7 +47,7 @@
 </script>
 
 <h1>History</h1>
-<div class="muted" style="margin-bottom:14px">Runs, drops, re-fits, accepts and imports in {p}, newest first.</div>
+<div class="muted" style="margin-bottom:14px">Runs, drops, re-fits, accepts and imports in {expName(p)}, newest first.</div>
 {#if err}<div class="notice warn">{err}</div>{/if}
 <div class="hist">
   {#each days as d (d.day)}

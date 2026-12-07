@@ -15,13 +15,14 @@
   const bw = $derived(9 * zoom), gap = $derived(Math.max(1, Math.round(bw * 0.18)));
   const W = $derived(60 + n * bw + 20), H = 260, top = 14, bot = H - 44;
   const vals = $derived(diff && cmp ? r.modrate.map((v, i) => v - cmp!.modrate[i]) : r.modrate);
-  const max = $derived(Math.max(...vals.map(Math.abs), ...(untreated?.modrate ?? [0]), ...(cmp && !diff ? cmp.modrate : [0])) * 1.08 || 1);
+  const max = $derived(Math.max(...[...vals.map(Math.abs), ...(untreated?.modrate ?? [0]), ...(cmp && !diff ? cmp.modrate : [0])].filter(Number.isFinite), 0) * 1.08 || 1);
   const ys = $derived(diff ? scale(-max, max, bot, top) : scale(0, max, bot, top));
   const base = $derived(ys(0));
   const ticks = $derived(diff ? nice(-max, max, 4) : nice(0, max, 4));
   const rw = $derived(cmp && !diff ? (bw - gap) / 2 : bw - gap);
   const regionX = $derived(60 + Math.max(0, r.site.indexOf(1)) * bw);
   function bar(x: number, v: number, w: number) {
+    if (!Number.isFinite(v)) return ""; // a site with no value (masked or too shallow)
     const h = Math.abs(ys(v) - base), up = v >= 0, hh = Math.max(h - 2, 0);
     return `M${x},${base} v${up ? -hh : hh} q0,${up ? -2 : 2} 2,${up ? -2 : 2} h${Math.max(w - 4, 0)} q2,0 2,${up ? 2 : -2} v${up ? hh : -hh} z`;
   }
@@ -58,7 +59,7 @@
           {#if !dim}
             <path d={bar(x, vals[i], rw)} fill={diff ? (vals[i] >= 0 ? "var(--s1)" : "var(--fail)") : cmp ? "var(--s1)" : ntColor(b)} />
             {#if cmp && !diff}<path d={bar(x + rw, cmp.modrate[i], rw)} fill="var(--s2)" />{/if}
-            {#if untreated && !cmp}<line x1={x - 1} x2={x + bw - gap + 1} y1={ys(untreated.modrate[i])} y2={ys(untreated.modrate[i])} stroke="var(--ink)" stroke-width="2" />{/if}
+            {#if untreated && !cmp && Number.isFinite(untreated.modrate[i])}<line x1={x - 1} x2={x + bw - gap + 1} y1={ys(untreated.modrate[i])} y2={ys(untreated.modrate[i])} stroke="var(--ink)" stroke-width="2" />{/if}
           {/if}
         </g>
         <text x={x + (bw - gap) / 2} y={bot + 13} text-anchor="middle" style="font:{zoom >= 2 ? 11 : 8}px var(--mono);fill:{ntColor(b)}">{ntName(b)}</text>

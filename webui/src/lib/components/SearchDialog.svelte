@@ -17,15 +17,15 @@
     void lab.loaded;
     const out: Hit[] = [];
     for (const x of session.experiments) {
-      out.push({ kind: "Experiment", label: x.id, sub: x.title, href: `#/p/${x.id}/${defaultTab(x.id)}`, text: `${x.id} ${x.title} ${person(x.owner).netid}` });
+      out.push({ kind: "Experiment", label: x.name, sub: x.title, href: `#/p/${x.id}/${defaultTab(x.id)}`, text: `${x.name} ${x.title} ${person(x.owner).netid}` });
       const ix: Index | undefined = x.id === proj.id && proj.ix ? proj.ix : lab.ix[x.id];
       if (!ix) continue;
-      for (const g of ix.groups) out.push({ kind: "Reaction group", label: g.name, sub: `${x.id} · ${g.sub} · DMS`, href: tabUrl(x.id, "group", g), text: `${g.name} ${x.id} ${g.sub} DMS` });
+      for (const g of ix.groups) out.push({ kind: "Reaction group", label: g.name, sub: `${x.name} · ${g.sub}`, href: tabUrl(x.id, "group", g), text: `${g.name} ${x.id} ${g.sub} DMS` });
       for (const n of ix.reactions) {
         const r = n.rx!;
-        out.push({ kind: "Reaction", label: n.name, sub: `${x.id} › ${n.parent?.name} · ${r.temperature_c} °C · DMS · ${r.treated ? fmtTime(r.reaction_time_s) : "untreated"}`, href: nodeUrl(n), text: `${n.name} ${n.parent?.name} ${r.temperature_c} °C ${r.temperature_c}c DMS ${n.sub} ${r.treated ? "treated" : "untreated"} ${x.id}` });
+        out.push({ kind: "Reaction", label: n.name, sub: `${x.name} › ${n.parent?.name} · ${r.temperature_c} °C · DMS · ${r.treated ? fmtTime(r.reaction_time_s) : "untreated"}`, href: nodeUrl(n), text: `${n.name} ${n.parent?.name} ${r.temperature_c} °C ${r.temperature_c}c DMS ${n.sub} ${r.treated ? "treated" : "untreated"} ${x.id}` });
       }
-      for (const n of ix.nmrs) out.push({ kind: "NMR reaction", label: n.short, sub: `${x.id} · ${n.x!.substrate ?? ""}`, href: nodeUrl(n), text: `${n.short} ${n.x!.temperature_c} °C ${n.x!.reaction_type === "deg" ? "degradation" : "adduction"} ${n.x!.substrate ?? ""} ${x.id} nmr` });
+      for (const n of ix.nmrs) out.push({ kind: "NMR reaction", label: n.short, sub: `${x.name} · ${n.x!.substrate ?? ""}`, href: nodeUrl(n), text: `${n.short} ${n.x!.temperature_c} °C ${n.x!.reaction_type === "deg" ? "degradation" : "adduction"} ${n.x!.substrate ?? ""} ${x.id} nmr` });
     }
     return out;
   });

@@ -365,6 +365,134 @@ def experiment_inputs(root: Path) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# GET /lab/registry
+# ---------------------------------------------------------------------------
+
+def lab_registry(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """The joined lab's registry, ``{constructs, buffers, additives, probes, people}``.
+
+    Items have the shapes of the ``registry`` block of
+    :func:`experiment_inputs`: the lab's entries are copied into an in-memory
+    store as an import would copy them (:func:`nerd.inputs.registry.write_copy`)
+    and read back the same way. nerd's built-in entries (the dms and etoh
+    probes) are listed unless the lab has its own entry with that ID; with
+    no lab joined (or one not synced yet) they are all there is. An entry
+    that cannot be read is left out.
+    """
+    import sqlite3
+
+    from nerd.inputs import registry as reg
+    from nerd.inputs.issues import Issues
+    from nerd.store import schema
+
+    lab, _warning = _lab(environ)
+    lab_root = lab.root if lab is not None else None
+    issues = Issues()
+    entries = reg.with_builtins(reg.lab_entries(lab_root, issues))
+    people = reg.lab_people(lab_root, issues)
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    try:
+        # TEMP tables: _registry reads temp.<table>, as it does over an experiment reader.
+        for name, group, sql in schema.TABLES:
+            if group == schema.REGISTRY:
+                conn.execute(sql.replace("CREATE TABLE ", "CREATE TEMP TABLE ", 1))
+        ids: Dict[str, set] = {kind: set() for kind in reg.KINDS}
+        for entry in entries:
+            try:
+                conn.execute("SAVEPOINT entry")
+                reg.write_copy(conn, entry, owner_id="")
+                conn.execute("RELEASE entry")
+            except (sqlite3.Error, KeyError, TypeError, ValueError):
+                conn.execute("ROLLBACK TO entry")
+                conn.execute("RELEASE entry")
+                continue
+            ids[entry.kind].add(entry.id)
+        conn.executemany("INSERT OR IGNORE INTO people (id, netid, name) VALUES (?, ?, ?)",
+                         [(p["id"], p["id"].split("_", 1)[1], p["name"]) for p in people])
+        return _registry(conn, ids["construct"], ids["buffer"], ids["additive"], ids["probe"])
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# GET /settings
+# ---------------------------------------------------------------------------
+
+#: Settings sources, as the API names them: a value no file sets is nerd's own default.
+SETTING_SOURCES = {"spec": "nerd", "default": "nerd", "preset": "nerd"}
+
+
+def _shown(value: Any) -> str:
+    import json
+
+    value = plain(value)
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def _overrides(lower: List[Any]) -> str:
+    """``lab: 4``: the value of the next level down that this one replaces, or ""."""
+    for source, value in lower:
+        if value is not None:
+            return "%s: %s" % (SETTING_SOURCES.get(source, source), _shown(value))
+    return ""
+
+
+def settings_levels(root: Optional[Path] = None, *,
+                    environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Every setting the Settings page shows, with the level it comes from and what it overrides.
+
+    ``{experiment, lab, lab_warning, sections: [{section, rows: [{key, value,
+    source, origin, overrides}]}]}``. Sections are each step's defaults
+    (``mut_count defaults``, ...: every key ``nerd defaults show`` lists,
+    engine options included) and each executor the experiment or lab
+    defines (``executor quest``). ``source`` is the level that set the
+    value: ``nerd`` (nerd's default, or for an executor field a packaged
+    ``preset``), ``lab``, ``experiment``, and for an executor field also
+    ``user`` (your user config) or ``env``. ``overrides`` names the
+    lower level's value it replaces (``lab: 4``), else "". ``origin`` is
+    the file that set it ("" for nerd's default).
+    """
+    from nerd.settings.errors import SettingsError
+    from nerd.settings.services import settings_for
+    from nerd.settings.step_defaults import STEPS as DEFAULT_STEPS
+    from nerd.settings.step_defaults import _layer_defaults, step_fields
+
+    project = None
+    if root is not None:
+        from nerd.project import load_project
+
+        project = load_project(Path(root))
+    settings = settings_for(project, environ=environ)
+    sections: List[Dict[str, Any]] = []
+    for step in DEFAULT_STEPS:
+        layers = {source: leaves for source, _origin, leaves in _layer_defaults(settings, step)}
+        rows = []
+        for field in step_fields(step, settings)["fields"]:
+            below = {"experiment": [("lab", layers.get("lab", {}).get(field.key)), ("spec", field.default)],
+                     "lab": [("spec", field.default)]}.get(field.source, [])
+            rows.append({"key": field.key, "value": plain(field.effective),
+                         "source": SETTING_SOURCES.get(field.source, field.source), "origin": field.origin or "",
+                         "overrides": _overrides(below)})
+        sections.append({"section": "%s defaults" % step, "rows": rows})
+    for name in settings.executor_names():
+        try:
+            resolved = settings.executor(name)
+        except SettingsError:
+            continue
+        rows = []
+        for key, setting in resolved.fields.items():
+            rows.append({"key": key, "value": plain(setting.effective),
+                         "source": SETTING_SOURCES.get(setting.source, setting.source),
+                         "origin": setting.origin or "",
+                         "overrides": _overrides([(source, value) for source, _origin, value in setting.overridden])})
+        sections.append({"section": "executor %s" % name, "rows": rows})
+    return {"experiment": project.project_uuid if project is not None else None,
+            "lab": str(settings.lab.path) if settings.lab else None, "lab_warning": settings.lab_warning,
+            "sections": sections}
+
+
+# ---------------------------------------------------------------------------
 # GET /specs/{step}
 # ---------------------------------------------------------------------------
 
@@ -516,5 +644,5 @@ def check_executor(name: str, *, root: Optional[Path] = None, runner_factory: An
     return out
 
 
-__all__ = ["STEPS", "person", "me", "experiments", "experiment_header", "experiment_inputs", "step_spec",
-           "check_executor"]
+__all__ = ["STEPS", "person", "me", "experiments", "experiment_header", "experiment_inputs", "lab_registry",
+           "settings_levels", "step_spec", "check_executor"]

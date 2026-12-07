@@ -15,6 +15,8 @@
   const kind = $derived(node.s!.kind);
   const versions = $derived(versionsOf(node.id, "tempgrad"));
   const cur = $derived(versions.find((r) => route.q.r && r.id.endsWith(route.q.r)) ?? versions[0] ?? null);
+  /** melt or Arrhenius (HttpApi lifts it from the first fit's settings) */
+  const mode = $derived(String(cur?.settings.mode ?? "two_state_melt"));
   let full = $state<Result<TempgradPayload> | null>(null);
   let used = $state<{ label: string; payload: TimecoursePayload }[]>([]);
   $effect(() => {
@@ -40,11 +42,21 @@
   {:else if !cur}
     {#if kind === "nmr"}
       <div class="notice" style="margin-bottom:12px">No series fit on this series yet. The reaction fits it would use:</div>
-      <NmrRates type={node.s!.id.includes("degradation") ? "deg" : "add"} />
+      <NmrRates ids={node.s!.member_ids} />
     {/if}
     <div class="empty" style="margin-top:12px"><div class="big">∅</div>No series fit for {node.name} yet.<br /><br /><button class="btn primary" onclick={() => setQ({ run: "tempgrad", on: "series/" + node.key })}>Run series fit…</button></div>
   {:else}
     <VerdictBar {node} {cur} />
-    {#if full}<TempgradCharts p={full.payload} mode={String(cur.settings.mode ?? "two_state_melt")} label={vlabel(cur)} {used} />{:else}<div class="loading">Loading the fit…</div>{/if}
+    {#if !full}<div class="loading">Loading the fit…</div>
+    {:else if kind === "nmr"}
+      <!-- an NMR series has one Arrhenius fit through its reactions' rates, no sites -->
+      <div class="mstrip" style="margin-bottom:12px">
+        {#each full.payload.sites as s, i (i)}
+          {@const a = s as any}
+          <div class="m7"><span class="faint">E<sub>a</sub> · {a.target_label ?? a.fit_kind ?? ""}</span><b class="tabnum">{Number(a.activation_energy_kcal_per_mol).toFixed(1)} <span style="font-size:12px;font-weight:400">kcal/mol</span></b><span class="faint">{a.activation_energy_err_kcal_per_mol != null ? `± ${Number(a.activation_energy_err_kcal_per_mol).toFixed(1)} · ` : ""}ln A {Number(a.ln_prefactor).toFixed(2)}{a.r2 != null ? ` · R² ${Number(a.r2).toFixed(3)}` : ""}</span></div>
+        {/each}
+      </div>
+      <NmrRates ids={node.s!.member_ids} />
+    {:else}<TempgradCharts p={full.payload} mode={mode} label={vlabel(cur)} {used} />{/if}
   {/if}
 </ResultShell>

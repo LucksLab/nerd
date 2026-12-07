@@ -10,7 +10,7 @@
   import { ctx, defaultTab } from "../stores/ctx.svelte";
   import { lab, loadLab } from "../stores/lab.svelte";
   import { fullResult, proj } from "../stores/experiment.svelte";
-  import { vlabel } from "../stores/session.svelte";
+  import { expName, vlabel } from "../stores/session.svelte";
   import { toggleIn, ui } from "../stores/ui.svelte";
   import NmrRates from "../components/NmrRates.svelte";
   import NmrTraceChart from "../components/charts/NmrTraceChart.svelte";
@@ -174,10 +174,10 @@
   {#if !lab.loaded}
     <div class="loading">Loading…</div>
   {:else if !seriesCards.length && !groupCards.length && !nmrCards.length && !nCounted}
-    <div class="muted" style="margin-bottom:16px">Accepted results in {p}</div>
+    <div class="muted" style="margin-bottom:16px">Accepted results in {expName(p)}</div>
     {@render emptyFor(p, null)}
   {:else}
-    <div class="muted" style="margin-bottom:6px">Accepted results in {p}. They're final: to change one, process it again and accept the new version.</div>
+    <div class="muted" style="margin-bottom:6px">Accepted results in {expName(p)}. They're final: to change one, process it again and accept the new version.</div>
     <div class="faint" style="margin-bottom:16px;font-size:12px">Tick any two to compare them: two groups, two people's fits, or two fit modes of one series.</div>
     {#if seriesCards.length}
       <h3 class="sh">Series fits</h3>

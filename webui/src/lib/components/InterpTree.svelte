@@ -5,7 +5,7 @@
   import { ctx } from "../stores/ctx.svelte";
   import { lab, loadLab, savedItems, type SavedItem } from "../stores/lab.svelte";
   import { proj } from "../stores/experiment.svelte";
-  import { netid } from "../stores/session.svelte";
+  import { expName, netid } from "../stores/session.svelte";
   import { toggleIn, ui } from "../stores/ui.svelte";
 
   const IGB = [["exp", "Experiment"], ["construct", "Construct"], ["probe", "Probe"], ["person", "Person"]] as const;
@@ -46,7 +46,7 @@
     <div class="pj">
       <div class="ti pjh {cur && !ctx.scope ? 'on' : ''}">
         <button class="tc" onclick={() => (ui.popen = toggleIn(ui.popen, "closed:" + id))}>{open ? "▾" : "▸"}</button>
-        {#if ui.igb === "exp"}<a href="#/p/{k}/interpret" class="ellip">{k}</a>{:else}<span class="ellip grow">{k}</span>{/if}
+        {#if ui.igb === "exp"}<a href="#/p/{k}/interpret" class="ellip">{expName(k)}</a>{:else}<span class="ellip grow">{k}</span>{/if}
         <span class="cntx faint">{list.length}</span>
       </div>
       {#if open}
@@ -55,7 +55,7 @@
           {@const kopen = ui.lopen.includes(gk)}
           <div class="ti {it.node && ctx.scope?.id === it.node.id ? 'on' : ''}" style="padding-left:10px">
             {#if it.kids.length}<button class="tc" onclick={() => (ui.lopen = toggleIn(ui.lopen, gk))}>{kopen ? "▾" : "▸"}</button>{:else}<span class="tc"></span>{/if}
-            <a href={iUrl(it.exp, it.node)} class="ellip">{#if ui.igb !== "exp"}<span class="faint">{it.exp} · </span>{/if}<b class={it.level === "group" ? "gl" : ""}>{it.label}</b> <span class="faint">{it.sub}</span></a>
+            <a href={iUrl(it.exp, it.node)} class="ellip">{#if ui.igb !== "exp"}<span class="faint">{expName(it.exp)} · </span>{/if}<b class={it.level === "group" ? "gl" : ""}>{it.label}</b> <span class="faint">{it.sub}</span></a>
             <span class="ltag">{TAG[it.level]}</span><span class="lab">◆</span>
           </div>
           {#if kopen}

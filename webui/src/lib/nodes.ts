@@ -50,8 +50,11 @@ export const LEVEL_NAME: Record<Level, string> = { reaction: "reaction", group: 
 export function buildIndex(t: Tree): Index {
   const ix: Index = { experiment: t.experiment, kind: t.kind, nodes: new Map(), byId: new Map(), groups: [], series: [], reactions: [], nmrs: [], bySample: new Map() };
   const add = (n: Node) => { ix.nodes.set(n.level + "/" + n.key, n); ix.byId.set(n.id, n); return n; };
+  const keys = new Set<string>();
+  /** a series' URL key: the end of its ID, made unique (two series can share their temperatures) */
+  const seriesKey = (id: string) => { const k0 = slug(id); let k = k0; for (let i = 2; keys.has(k); i++) k = `${k0}-${i}`; keys.add(k); return k; };
   for (const s of t.series) {
-    ix.series.push(add({ level: "series", key: slug(s.id), id: s.id, experiment: t.experiment, name: s.label, short: s.label, sub: "", parent: null, children: [], progress: s.progress, latest: s.latest_result, step: "tempgrad", s }));
+    ix.series.push(add({ level: "series", key: seriesKey(s.id), id: s.id, experiment: t.experiment, name: s.label, short: s.label, sub: "", parent: null, children: [], progress: s.progress, latest: s.latest_result, step: "tempgrad", s }));
   }
   for (const g of t.groups) {
     const ser = g.series_id ? ix.byId.get(g.series_id) ?? null : null;

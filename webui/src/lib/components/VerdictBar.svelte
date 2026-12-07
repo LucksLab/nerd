@@ -6,7 +6,7 @@
   import { go } from "../router.svelte";
   import { ctx } from "../stores/ctx.svelte";
   import { keys } from "../stores/keys.svelte";
-  import { acceptedOf, proj, runningOn, stagedGroups } from "../stores/experiment.svelte";
+  import { acceptedOf, fullResult, proj, runningOn, stagedGroups } from "../stores/experiment.svelte";
   import { api, meId, netid, vlabel } from "../stores/session.svelte";
   import { toast } from "../stores/ui.svelte";
   import Mark from "./Mark.svelte";
@@ -17,11 +17,20 @@
   const sample = $derived(isCount ? node.rx!.samples.find((s) => s.key === seqKey) ?? node.rx!.samples[0] : null);
   const subject = $derived(isCount ? sample!.id : node.id);
   const acc = $derived(acceptedOf(subject, cur.step));
+  // a re-fit's changes come with the full result (the list leaves them out)
+  let fetched = $state<{ id: string; changes: ResultSummary["changes"] } | null>(null);
+  $effect(() => {
+    const id = cur.id;
+    if (cur.changes || cur.step !== "timecourse" || fetched?.id === id) return;
+    fullResult(id).then((r) => { if (cur.id === id) fetched = { id, changes: r.changes }; }).catch(() => {});
+  });
+  const changes = $derived(cur.changes ?? (fetched?.id === cur.id ? fetched.changes : undefined));
+  const r3 = (v: number) => (Number.isFinite(v) ? v.toFixed(3) : "–");
   const dropped = $derived(isCount ? sample!.dropped : null);
   const running = $derived(isGroup ? runningOn(node.id) : null);
   const nStaged = $derived(staged.length);
   const mine = $derived(cur.owner === meId());
-  const stage = $derived(dropped || running || nStaged ? 2 : acc?.id === cur.id ? 4 : cur.changes ? 3 : 0);
+  const stage = $derived(dropped || running || nStaged ? 2 : acc?.id === cur.id ? 4 : changes ? 3 : 0);
   const warns = $derived(cur.qc.checks.filter((c) => c.level !== "ok"));
   const sugRows = $derived(res ? res.suggested.filter((s) => s.site === null && !staged.some((x) => x.kind === "sample" && x.sample_id === s.sample_id)) : []);
   const sugPts = $derived(res ? res.suggested.filter((s) => s.site !== null && !staged.some((x) => x.sample_id === s.sample_id && (x.kind === "sample" || x.site === s.site))) : []);
@@ -54,8 +63,8 @@
     toast({ icon: "✕", title: `Dropped ${node.short} from fits`, body: node.parent ? `${node.parent.name} needs a re-fit without it.` : undefined });
   }
   async function undrop() {
-    const st = proj.staged.find((s) => s.sample_id === sample!.id && s.from_step === "mut_count");
-    if (st) await api().unstage(st.id);
+    // The server does not record which page staged a drop: undo every whole-sample drop of this sample.
+    for (const st of proj.staged.filter((s) => s.sample_id === sample!.id && s.kind === "sample")) await api().unstage(st.id);
   }
   async function clearStaged() { for (const s of staged.filter((x) => x.from_step !== "mut_count")) await api().unstage(s.id); }
   let refitDesc = $state("");
@@ -94,8 +103,8 @@
       {:else} · <span class="faint">no outliers suggested</span>{/if}
     {/if}
   </div>
-  {#if cur.changes && !running}
-    <div class="chg"><b>What changed from {(() => { const f = proj.results.find((r) => r.id === cur.changes!.from_result); return f ? vlabel(f) : "the last version"; })()}</b> · without {cur.changes.dropped} · median R² {cur.changes.median_r2_before} → <b>{cur.changes.median_r2_after}</b> · {cur.changes.n_sites_moved} sites moved k<sub>obs</sub> by more than 1.5×</div>
+  {#if changes && !running}
+    <div class="chg"><b>What changed from {(() => { const f = proj.results.find((r) => r.id === changes!.from_result); return f ? vlabel(f) : "the last version"; })()}</b> · without {changes.dropped || "the dropped points"} · median R² {r3(changes.median_r2_before)} → <b>{r3(changes.median_r2_after)}</b> · {changes.n_sites_moved} sites moved k<sub>obs</sub> by more than 1.5×</div>
   {/if}
   <div class="vrow7">
     {#if dropped}

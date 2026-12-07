@@ -11,11 +11,12 @@
 
   let { k, kctx, groupId, groupLabel, temperature }: { k: Kdeg; kctx: KdegContext | null; groupId: string; groupLabel: string; temperature: number } = $props();
   const th = $derived(kctx?.thresholds);
+  const set = (v: number | undefined) => v !== undefined && Number.isFinite(v);
   const rel = $derived((k.ci95[1] - k.ci95[0]) / 2 / k.value_per_s);
   const cov = $derived(k.n_sites / k.n_sites_total);
   const bad = $derived({
-    ci: !!th && rel > th.ci_rel, cov: !!th && cov < th.coverage, chi: !!th && k.chi2_red > th.chi2_red,
-    ref: !!th && (k.nmr_ratio < th.nmr_ratio[0] || k.nmr_ratio > th.nmr_ratio[1]),
+    ci: set(th?.ci_rel) && rel > th!.ci_rel, cov: set(th?.coverage) && cov < th!.coverage, chi: set(th?.chi2_red) && k.chi2_red > th!.chi2_red,
+    ref: set(th?.nmr_ratio[0]) && (k.nmr_ratio < th!.nmr_ratio[0] || k.nmr_ratio > th!.nmr_ratio[1]),
   });
   const nbad = $derived(Object.values(bad).filter(Boolean).length);
 
@@ -23,12 +24,12 @@
   const W = 470, H = 210, L = 54, top = 10, bot = H - 36;
   const xs = scale(5, 85, L, W - 12);
   const R = 1.987e-3;
-  const nmrAt = (T: number) => (kctx ? Math.exp(kctx.nmr_fit.ln_a - kctx.nmr_fit.ea_kcal_per_mol / (R * (T + 273.15))) : NaN);
+  const nmrAt = (T: number) => (kctx?.nmr_fit ? Math.exp(kctx.nmr_fit.ln_a - kctx.nmr_fit.ea_kcal_per_mol / (R * (T + 273.15))) : NaN);
   const groupsK = $derived((kctx?.groups ?? []).map((g) => (g.group_id === groupId ? { ...g, kdeg_per_s: k.value_per_s } : g)));
   const allK = $derived([...groupsK.map((g) => g.kdeg_per_s), ...(kctx?.nmr ?? []).map((p) => p.k_per_s), k.value_per_s].filter((v) => v > 0));
   const y0 = $derived(Math.floor(Math.log10(Math.min(...allK)))), y1 = $derived(Math.ceil(Math.log10(Math.max(...allK))));
   const ys = $derived(scale(y0, y1, bot, top));
-  const line = $derived.by(() => { if (!kctx) return ""; let d = ""; for (let T = 5; T <= 85; T += 2) d += (d ? "L" : "M") + xs(T).toFixed(1) + "," + ys(Math.log10(nmrAt(T))).toFixed(1); return d; });
+  const line = $derived.by(() => { if (!kctx?.nmr_fit) return ""; let d = ""; for (let T = 5; T <= 85; T += 2) d += (d ? "L" : "M") + xs(T).toFixed(1) + "," + ys(Math.log10(nmrAt(T))).toFixed(1); return d; });
 
   // plot 2: the free round's per-site k_deg, binned, with the global value
   const free = $derived(kctx?.free_round_kdeg ?? []);
@@ -39,13 +40,13 @@
   const xs2 = $derived(scale(lo, hi, L2, W2 - 10)), ys2 = $derived(scale(0, Math.max(1, ...cnt) * 1.15, bot2, 10)), bw = (W2 - 10 - L2) / bins;
 </script>
 
-<Plot id="kdeg" title="Global fit · k<sub>deg</sub>" sub="probe degradation, shared by every site · {nbad ? `<b style='color:var(--accent)'>${nbad} check${nbad > 1 ? 's' : ''} to look at</b>` : th ? 'all checks pass' : 'no thresholds set (D4)'}" rows={groupsK.map((g) => ({ group: g.label, temperature_c: g.temperature_c, kdeg_per_s: g.kdeg_per_s, se: g.se }))}>
+<Plot id="kdeg" title="Global fit · k<sub>deg</sub>" sub="probe degradation, shared by every site · {nbad ? `<b style='color:var(--accent)'>${nbad} check${nbad > 1 ? 's' : ''} to look at</b>` : th && Object.values(th).flat().some(set) ? 'all checks pass' : 'no thresholds set (D4)'}" rows={groupsK.map((g) => ({ group: g.label, temperature_c: g.temperature_c, kdeg_per_s: g.kdeg_per_s, se: g.se }))}>
   <div class="mstrip">
     <div class="m7"><span class="faint">k<sub>deg</sub></span><b class="tabnum">{@html sciHtml(k.value_per_s)} <span style="font-size:12px;font-weight:400">s⁻¹</span></b><span class="faint">± {@html sciHtml(k.se_per_s)} · t½ {halfLife(k.half_life_s)}</span></div>
-    <div class="m7 {bad.ci ? 'bad' : ''}" use:tip={th ? `Warn above ± ${th.ci_rel * 100} %` : "No threshold set"}><span class="faint">95 % CI</span><b class="tabnum">± {(rel * 100).toFixed(0)} %</b><span class="faint">{@html sciHtml(Math.max(k.ci95[0], 0))} – {@html sciHtml(k.ci95[1])}</span></div>
-    <div class="m7 {bad.cov ? 'bad' : ''}" use:tip={`Sites that passed the free round's filter.${th ? ` Warn below ${th.coverage * 100} %.` : ""}`}><span class="faint">Sites in the global fit</span><b class="tabnum">{k.n_sites} / {k.n_sites_total}</b><span class="faint">{(cov * 100).toFixed(0)} % of sites</span></div>
-    <div class="m7 {bad.chi ? 'bad' : ''}" use:tip={th ? `Warn above ${th.chi2_red}` : "No threshold set"}><span class="faint">Reduced χ²</span><b class="tabnum">{k.chi2_red.toFixed(2)}</b><span class="faint">global round</span></div>
-    <div class="m7 {bad.ref ? 'bad' : ''}" use:tip={`The same probe's degradation measured by NMR${kctx ? ` (${esc(kctx.nmr_fit.reference.experiment)})` : ""}, at this temperature.${th ? ` Warn outside ${th.nmr_ratio[0]}–${th.nmr_ratio[1]}×.` : ""}`}><span class="faint">vs NMR</span><b class="tabnum">{k.nmr_ratio.toFixed(2)}×</b><span class="faint">NMR at {temperature} °C: {@html sciHtml(k.nmr_per_s)}</span></div>
+    <div class="m7 {bad.ci ? 'bad' : ''}" use:tip={set(th?.ci_rel) ? `Warn above ± ${th!.ci_rel * 100} %` : "No threshold set"}><span class="faint">95 % CI</span><b class="tabnum">± {(rel * 100).toFixed(0)} %</b><span class="faint">{@html sciHtml(Math.max(k.ci95[0], 0))} – {@html sciHtml(k.ci95[1])}</span></div>
+    <div class="m7 {bad.cov ? 'bad' : ''}" use:tip={`Sites that passed the free round's filter.${set(th?.coverage) ? ` Warn below ${th!.coverage * 100} %.` : ""}`}><span class="faint">Sites in the global fit</span><b class="tabnum">{k.n_sites} / {k.n_sites_total}</b><span class="faint">{(cov * 100).toFixed(0)} % of sites</span></div>
+    <div class="m7 {bad.chi ? 'bad' : ''}" use:tip={set(th?.chi2_red) ? `Warn above ${th!.chi2_red}` : "No threshold set"}><span class="faint">Reduced χ²</span><b class="tabnum">{Number.isFinite(k.chi2_red) ? k.chi2_red.toFixed(2) : "–"}</b><span class="faint">global round</span></div>
+    <div class="m7 {bad.ref ? 'bad' : ''}" use:tip={`The same probe's degradation measured by NMR${kctx?.nmr_fit ? ` (${esc(kctx.nmr_fit.reference.label)})` : ""}, at this temperature.${set(th?.nmr_ratio[0]) ? ` Warn outside ${th!.nmr_ratio[0].toFixed(2)}–${th!.nmr_ratio[1].toFixed(2)}×.` : ""}`}><span class="faint">vs NMR</span><b class="tabnum">{Number.isFinite(k.nmr_ratio) ? `${k.nmr_ratio.toFixed(2)}×` : "–"}</b><span class="faint">{Number.isFinite(k.nmr_per_s) ? "" : "no NMR reference"}{#if Number.isFinite(k.nmr_per_s)}NMR at {temperature} °C: {@html sciHtml(k.nmr_per_s)}{/if}</span></div>
   </div>
   {#if k.flags.length}<div class="notice warn" style="margin:8px 0">{k.flags.join(" · ")}</div>{/if}
   <div class="kd2">
@@ -67,7 +68,7 @@
             </g>
           {/each}
         </svg>
-        <div class="faint" style="font-size:11px">NMR reference: {kctx.nmr_fit.reference.label} ({kctx.nmr_fit.reference.experiment})</div>
+        <div class="faint" style="font-size:11px">{#if kctx.nmr_fit}NMR reference: {kctx.nmr_fit.reference.label}{:else}No NMR Arrhenius fit for this probe and buffer yet: run a series fit on its NMR degradation reactions.{/if}</div>
       {:else}<div class="faint">Loading…</div>{/if}
     </div>
     <div>

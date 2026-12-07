@@ -18,6 +18,8 @@ export function person(id: string): Person {
   return session.me?.people.find((p) => p.id === id) ?? { id, netid: id.replace(/^ppl_/, ""), name: id };
 }
 export const netid = (id: string) => person(id).netid;
+/** an experiment's name (its ID is an exp_ ID) */
+export const expName = (id: string) => session.experiments.find((x) => x.id === id)?.name ?? id;
 /** "ekc v3" */
 export const vlabel = (r: { owner: string; version: number }) => `${netid(r.owner)} v${r.version}`;
 

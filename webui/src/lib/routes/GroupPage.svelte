@@ -66,7 +66,11 @@
     {#if fail && fail.at > cur.created_at}<div class="notice fail" style="margin-bottom:12px"><Mark s="failed" /> {netid(fail.owner)}'s newer attempt {ago(fail.at, nowMs())} failed: {fail.message}</div>{/if}
     <VerdictBar {node} {cur} {staged} {res} payload={full?.payload} />
     {#if full}
-      <KdegSection k={full.payload.kdeg} {kctx} groupId={node.id} groupLabel={node.name} temperature={full.payload.temperature_c} />
+      {#if full.payload.kdeg}
+        <KdegSection k={full.payload.kdeg} {kctx} groupId={node.id} groupLabel={node.name} temperature={full.payload.temperature_c} />
+      {:else}
+        <div class="notice" style="margin-bottom:16px">No global k<sub>deg</sub> in this fit: its best round ({full.payload.best_round}) fits each site on its own. Re-fit with a global round to check k<sub>deg</sub> against the NMR reference.</div>
+      {/if}
       {#if res}<ResidualGrid {res} groupId={node.id} version={vlabel(cur)} {staged} readonly={!cur.is_latest} />{/if}
       <div style="margin-top:16px"><RatesChart p={full.payload} label={vlabel(cur)} /></div>
       <div style="margin-top:16px"><TimecourseChart p={full.payload} {points} label={vlabel(cur)} /></div>

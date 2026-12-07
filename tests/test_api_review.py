@@ -37,6 +37,15 @@ def test_tree(api):
     assert next(g for g in smf["groups"] if g["label"] == "25_4")["progress"]["timecourse"]["state"] == "none"
 
 
+def test_tree_series(api):
+    tree = _ok(api.get("/experiments/%s/tree" % api.e))
+    (series,) = tree["series"]
+    assert set(series) == {"id", "label", "source", "group_ids", "nmr_reaction_ids", "temperatures_c", "progress"}
+    assert series["progress"]["tempgrad"]["result_id"] == api.project.results["ekc_tempgrad"]
+    group = next(g for g in tree["groups"] if g["label"] == "37_4")
+    assert group["progress"]["tempgrad"]["series"] == [series["id"]] and group["id"] in series["group_ids"]
+
+
 def test_results_list(api):
     body = _ok(api.get("/experiments/%s/results" % api.e, params={"step": "timecourse"}))
     ids = {r["id"] for r in body["results"]}
@@ -59,6 +68,13 @@ def test_result_with_payload(api):
     assert counts["accepted_via"] == "qc"
     assert [m["name"] for m in counts["payload"]["metrics"]] == ["median_depth", "median_mutation_rate"]
     assert api.get("/results/res_%s" % ("0" * 32)).status_code == 404
+
+
+def test_payloads_give_the_curves(api):
+    sites = _ok(api.get("/results/%s" % api.project.results["ekc_tc_37_4"]))["payload"]["sites"]
+    assert sites[0]["kappa"] > 0 and sites[0]["fmod0"] is not None and sites[0]["kdeg_per_s"] > 0
+    trace = _ok(api.get("/results/%s" % api.project.results["ekc_nmr_37"]))["payload"]["trace"]
+    assert len(trace["t_s"]) == len(trace["values"]) == len(trace["fitted"]) and trace["units"] == "a.u."
 
 
 def test_accept(api):

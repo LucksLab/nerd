@@ -9,12 +9,14 @@ and writes nothing. Units follow the store: seconds, M, °C, 1/s, kcal/mol.
     list per valtype, ``depth[]``), ``metrics`` (the result's
     ``mut_count_metrics``: ``{name, value, units, description}`` in the
     dictionary's order; a metric the tool did not report is absent) and ``qc``;
-  - timecourse: ``temperature_c``, ``sites`` (each site's best fit),
+  - timecourse: ``temperature_c``, ``sites`` (each site's best fit, with
+    ``kappa`` and ``fmod0`` beside ``kdeg_per_s``: :func:`model_params`),
     ``rounds`` (each round's status, note, metrics and per-site params),
     ``best_round`` and ``kdeg`` (:func:`kdeg_summary`);
   - tempgrad: ``series`` and ``sites`` as in the fixtures;
   - nmr_kinetic_fit: ``k_per_s``, ``k_err_per_s``, ``species`` (and the
-    model, units and R²).
+    model, units and R²) and ``trace`` (:func:`nmr_trace`: the data the fit
+    read and the fitted curve, or None).
 
 * :func:`kdeg_summary` (S5): the global k_deg of a timecourse result, its
   95 % interval, sites, reduced χ² and the review checks with their
@@ -29,6 +31,7 @@ from __future__ import annotations
 import json
 import math
 import statistics
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from nerd import qc as nerd_qc
@@ -135,13 +138,29 @@ def _bases(conn, result_id: str) -> Dict[int, str]:
     return found
 
 
+def model_params(params: Mapping[str, Any]) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """``(kappa, kdeg, fmod0)`` of a fit's params for fmod(t) = 1 - exp(-kappa (1 - exp(-kdeg t))) + fmod0.
+
+    The log-scale params win when present (the engine fits those); kappa
+    falls back to kobs / kdeg. Each is None when the fit does not give it.
+    """
+    log_kappa, log_kdeg, log_fmod0 = (_num(params.get(k)) for k in ("log_kappa", "log_kdeg", "log_fmod0"))
+    kdeg = math.exp(log_kdeg) if log_kdeg is not None else _num(params.get("kdeg"))
+    kappa = math.exp(log_kappa) if log_kappa is not None else _num(params.get("kappa"))
+    if kappa is None and _num(params.get("kobs")) is not None and kdeg:
+        kappa = float(params["kobs"]) / kdeg
+    fmod0 = math.exp(log_fmod0) if log_fmod0 is not None else _num(params.get("fmod0"))
+    return kappa, kdeg, fmod0
+
+
 def _site_row(fit: Mapping[str, Any], base: str) -> Dict[str, Any]:
     p = fit["params"]
+    kappa, _, fmod0 = model_params(p)
     return {"site": fit["site"], "base": base, "valtype": fit["valtype"], "round": ROUND_NAMES.get(fit["round"],
                                                                                                  fit["round"]),
             "model": fit["model"], "kobs_per_s": _num(p.get("kobs")), "kobs_err_per_s": _num(p.get("kobs_err")),
             "log_kobs": _num(p.get("log_kobs")), "log_kobs_err": _num(p.get("log_kobs_err")),
-            "kdeg_per_s": _num(p.get("kdeg")), "r2": _num(p.get("diag:r2")),
+            "kdeg_per_s": _num(p.get("kdeg")), "kappa": kappa, "fmod0": fmod0, "r2": _num(p.get("diag:r2")),
             "status": p.get("diag:status") or p.get("status")}
 
 
@@ -353,6 +372,118 @@ def tempgrad_payload(conn, header: Mapping[str, Any]) -> Dict[str, Any]:
             "sites": sites, "qc": qc_block(conn, header["result_id"], header["status"])}
 
 
+#: Points a trace keeps; a longer trace is subsampled evenly (first and last kept).
+TRACE_POINTS = 500
+#: NMR fit plugin -> (the plugin's trace role, the signal column, the signal's units).
+#: The columns are the ones the plugin reads (``time`` is seconds).
+NMR_TRACES = {
+    "lmfit_deg": ("decay_trace", "peak_integral", "a.u."),
+    "ode_lsq_ntp_add": ("peak_trace", "peak", "fraction"),
+}
+
+
+def _nmr_params(conn, result_id: str) -> Dict[str, Any]:
+    return {str(row[0]): (row[1] if row[1] is not None else row[2]) for row in conn.execute(
+        "SELECT param_name, param_numeric, param_text FROM temp.nmr_params WHERE result_id = ? AND fit_index = "
+        "(SELECT MIN(fit_index) FROM temp.nmr_params WHERE result_id = ?)", (result_id, result_id))}
+
+
+def _load_nmr_trace(plugin: str, path: Path):
+    """The trace as the plugin reads it (pandas; checks the plugin's columns)."""
+    if plugin == "lmfit_deg":
+        from nerd.pipeline.plugins.nmr_fit_kinetics.lmfit_deg import _load_trace
+
+        return _load_trace(str(path))
+    from nerd.pipeline.plugins.nmr_fit_kinetics.ode_lsq_ntp_add import _load_trace
+
+    return _load_trace(str(path), name="NTP reporter")
+
+
+def _nmr_fitted(plugin: str, times: Sequence[float], params: Mapping[str, Any],
+                reaction: Mapping[str, Any]) -> Optional[List[Optional[float]]]:
+    """The fitted model at ``times``, or None when the params do not give it.
+
+    lmfit_deg: ``amplitude · exp(-t / tau)`` (lmfit's ExponentialModel).
+    ode_lsq_ntp_add: the unreacted fraction U(t) / [NTP]0 of the plugin's ODE
+    (dU/dt = -k_add U S, dS/dt = -k_add U S - k_deg S, U0 = [NTP]0 =
+    substrate_concentration_m, S0 = probe_concentration_m).
+    """
+    if plugin == "lmfit_deg":
+        amplitude, tau = _num(params.get("amplitude")), _num(params.get("tau"))
+        if tau is None and _num(params.get("k_value")):
+            tau = 1.0 / float(params["k_value"])
+        if amplitude is None or not tau:
+            return None
+        return [_num(amplitude * math.exp(-t / tau)) for t in times]
+    k_add, k_deg = _num(params.get("k_value")), _num(params.get("k_deg"))
+    u0, s0 = _num(reaction.get("substrate_concentration_m")), _num(reaction.get("probe_concentration_m"))
+    if k_add is None or k_deg is None or not u0 or s0 is None or not times:
+        return None
+    from scipy.integrate import solve_ivp
+
+    def system(_t, y):
+        u, s, _m = y
+        return [-k_add * u * s, -k_add * u * s - k_deg * s, k_add * u * s]
+
+    order = sorted(set(float(t) for t in times))
+    if order[0] < 0:
+        return None
+    solved = solve_ivp(system, [0.0, max(order[-1], 0.0)], [u0, s0, 0.0], t_eval=order, rtol=1e-8, atol=1e-12)
+    if not solved.success:
+        return None
+    at = dict(zip(order, solved.y[0]))
+    return [_num(at[float(t)] / u0) for t in times]
+
+
+def nmr_trace(conn, header: Mapping[str, Any], fit: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The reaction's trace the fit read, ``{t_s, values, species, fitted, units}``, or None.
+
+    The trace is the file of the plugin's role (``decay_trace`` for
+    lmfit_deg, ``peak_trace`` for ode_lsq_ntp_add, through the result's
+    ``trace_roles``) in ``nmr_trace_files``, read as the plugin reads it.
+    ``fitted`` is the model at ``t_s`` from the stored params (None when they
+    do not give it). At most :data:`TRACE_POINTS` points. None when the file
+    cannot be read here (not synced, moved, another plugin).
+    """
+    try:
+        return _nmr_trace(conn, header, fit)
+    except Exception:  # noqa: BLE001 - a trace that cannot be read here is simply not shown
+        return None
+
+
+def _nmr_trace(conn, header: Mapping[str, Any], fit: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    from nerd.inputs.paths import resolve_input_path
+
+    settings = _json(header.get("settings_json"))
+    plugin = str(settings.get("plugin") or fit.get("plugin") or "")
+    if plugin not in NMR_TRACES or getattr(conn, "project_root", None) is None:
+        return None
+    role, column, units = NMR_TRACES[plugin]
+    stored_role = (settings.get("trace_roles") or {}).get(role, role)
+    trace = conn.execute("SELECT path, species FROM temp.nmr_trace_files WHERE nmr_reaction_id = ? AND role = ?",
+                         (header["subject_id"], stored_role)).fetchone()
+    if trace is None:
+        return None
+    path = resolve_input_path(conn.project_root, str(trace["path"]))
+    if not path.is_file():
+        return None
+    frame = _load_nmr_trace(plugin, path)
+    times = [float(t) for t in frame["time"]]
+    values = [_num(float(v)) for v in frame[column]]
+    if len(times) > TRACE_POINTS:
+        step = (len(times) - 1) / (TRACE_POINTS - 1)
+        keep = sorted({int(round(i * step)) for i in range(TRACE_POINTS)})
+        times, values = [times[i] for i in keep], [values[i] for i in keep]
+    reaction = conn.execute("SELECT * FROM temp.nmr_reactions WHERE id = ?", (header["subject_id"],)).fetchone()
+    try:
+        fitted = _nmr_fitted(plugin, times, _nmr_params(conn, header["result_id"]),
+                             dict(reaction) if reaction is not None else {})
+    except Exception:  # noqa: BLE001 - the trace is still worth showing without its curve
+        fitted = None
+    return {"t_s": times, "values": values, "species": trace["species"] or fit.get("species") or None,
+            "fitted": fitted, "units": units}
+
+
 def nmr_payload(conn, header: Mapping[str, Any]) -> Dict[str, Any]:
     rows = [dict(r) for r in conn.execute(
         "SELECT * FROM temp.v_nmr_rates_all WHERE result_id = ? ORDER BY fit_index", (header["result_id"],))]
@@ -363,6 +494,7 @@ def nmr_payload(conn, header: Mapping[str, Any]) -> Dict[str, Any]:
             "temperature_c": first.get("temperature_c"),
             "fits": [{k: row.get(k) for k in ("fit_index", "plugin", "model", "species", "k_value", "k_error",
                                                  "k_units", "r2", "fit_status")} for row in rows],
+            "trace": nmr_trace(conn, header, first) if rows else None,
             "qc": qc_block(conn, header["result_id"], header["status"])}
 
 
@@ -412,12 +544,7 @@ def changes(conn, header: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 
 def _model(t: float, params: Mapping[str, Any]) -> Optional[float]:
     """fmod(t) = 1 - exp(-kappa (1 - exp(-kdeg t))) + fmod0 from a fit's params, or None."""
-    log_kappa, log_kdeg, log_fmod0 = (_num(params.get(k)) for k in ("log_kappa", "log_kdeg", "log_fmod0"))
-    kdeg = math.exp(log_kdeg) if log_kdeg is not None else _num(params.get("kdeg"))
-    kappa = math.exp(log_kappa) if log_kappa is not None else _num(params.get("kappa"))
-    if kappa is None and _num(params.get("kobs")) is not None and kdeg:
-        kappa = float(params["kobs"]) / kdeg
-    fmod0 = math.exp(log_fmod0) if log_fmod0 is not None else _num(params.get("fmod0"))
+    kappa, kdeg, fmod0 = model_params(params)
     if kappa is None or kdeg is None or fmod0 is None:
         return None
     return 1.0 - math.exp(-kappa * (1.0 - math.exp(-kdeg * float(t)))) + fmod0
@@ -661,5 +788,5 @@ def kdeg_context(conn, header: Mapping[str, Any], thresholds: Mapping[str, Mappi
 __all__ = [
     "payload", "mut_count_payload", "timecourse_payload", "tempgrad_payload", "nmr_payload", "kdeg_summary",
     "residuals", "kdeg_context", "saved_candidates", "changes", "review_thresholds", "qc_block", "fits",
-    "best_sites", "median_r2", "seed_use",
+    "best_sites", "median_r2", "seed_use", "model_params", "nmr_trace",
 ]

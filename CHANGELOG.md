@@ -5,8 +5,22 @@
 ### Added
 
 - `nerd ui` serves the 4.6 web UI (source in `webui/`, built into
-  `nerd/webui/dist/`, which ships in the wheel). Until the HTTP API is
-  mounted, the page shows example data.
+  `nerd/webui/dist/`, which ships in the wheel) over the HTTP API: the
+  tree, mutation counts, group, reaction and series fits, the review loop
+  (accept, drop, re-fit), runs from the run dialog, history, settings and
+  the create wizard. `?api=mock` shows the example data instead, and
+  `npm run dev` uses it by default.
+- `GET /api/settings` lists each step default and executor setting with
+  its source (nerd, lab, experiment, user or environment), and
+  `GET /api/lab/registry` lists the lab's constructs and buffers.
+- The tree lists series (`series`, with the groups or NMR reactions each
+  uses); group payloads give each site's `kappa` and `fmod0`; NMR reaction
+  payloads give the trace (at most 500 points) and its fitted values.
+
+### Fixed
+
+- The input-store lease is safe across threads in one process: each thread
+  writes its own temp file, and acquire and release hold one lock.
 
 ## 0.3.0 (2026-12-05)
 

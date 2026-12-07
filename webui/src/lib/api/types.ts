@@ -9,7 +9,8 @@
 export type Id = string;
 export type Step = "mut_count" | "timecourse" | "tempgrad" | "nmr_kinetic_fit";
 export type QcStatus = "completed" | "completed_with_warnings" | "partial_success" | "failed" | "failed_qc";
-export type ExperimentKind = "probing" | "nmr";
+/** "both": probing groups and NMR reactions in one experiment */
+export type ExperimentKind = "probing" | "nmr" | "both";
 
 // ---------------------------------------------------------------- who and where
 
@@ -21,6 +22,9 @@ export interface Me {
   people: Person[];
   /** the server's clock, so "3 min ago" agrees with it */
   now: string;
+  /** true until `nerd setup` has set a NetID */
+  setup_needed?: boolean;
+  lab_warning?: string | null;
 }
 
 export interface ExperimentSummary {
@@ -36,6 +40,8 @@ export interface ExperimentSummary {
   picked_not_saved: number;
   /** false when the folder isn't readable here (or, in the mock, has no data) */
   loaded: boolean;
+  /** why it isn't loaded */
+  problem?: string | null;
 }
 export interface ExperimentHeader extends ExperimentSummary { role: "owner" | "collaborator" }
 
@@ -103,6 +109,8 @@ export interface TreeSeries {
   member_ids: Id[];
   latest_result: Id | null;
   progress: Progress;
+  /** not fitted yet: conditions that would make a series (HttpApi groups them; the API lists only fitted series) */
+  candidate?: boolean;
 }
 export interface TreeNmrReaction {
   id: Id;
@@ -113,6 +121,8 @@ export interface TreeNmrReaction {
   series_id: string;
   latest_result: Id | null;
   progress: Progress;
+  /** its data folder's name, e.g. ATP_20C_rep1 */
+  label?: string;
 }
 export interface Tree {
   experiment: string;
@@ -245,9 +255,13 @@ export interface TimecourseSite {
   log_kobs_err: number;
   r2: number;
   round: string;
-  /** model y = baseline + amp·(1 − exp(−kobs·t)) */
-  amp: number;
-  baseline: number;
+  /** the fixtures' model: y = baseline + amp·(1 − exp(−kobs·t)) */
+  amp?: number;
+  baseline?: number;
+  /** nerd's model: y = 1 − exp(−kappa·(1 − exp(−kdeg·t))) + fmod0 (see fitAt) */
+  kappa?: number | null;
+  fmod0?: number | null;
+  kdeg_per_s?: number | null;
 }
 export interface Kdeg {
   value_per_s: number;
@@ -261,14 +275,17 @@ export interface Kdeg {
   nmr_ratio: number;
   /** failed checks, worded (D4 thresholds) */
   flags: string[];
+  checks?: { name: string; value: number | null; warn: number | null; level: string }[];
 }
-export interface TimecoursePayload { temperature_c: number; sites: TimecourseSite[]; best_round: string; kdeg: Kdeg }
+/** kdeg is null when no round estimated it (a free fit with a fixed k_deg) */
+export interface TimecoursePayload { temperature_c: number; sites: TimecourseSite[]; best_round: string; kdeg: Kdeg | null }
 
 export interface MeltSite { site: number; base: string; tm_c: number; dh_kcal_per_mol: number; r2: number }
 export interface ArrheniusSite { site: number; base: string; activation_energy_kcal_per_mol: number; ln_prefactor: number }
 export interface TempgradPayload { series?: Record<string, unknown>; sites: (MeltSite | ArrheniusSite)[] }
 
-export interface NmrPayload { k_per_s: number; k_err_per_s: number; species: string | null; trace: { t_s: number[]; fraction: number[] } }
+/** trace is null when its data file can't be read here; fitted (the model at t_s) is null when the API can't evaluate it */
+export interface NmrPayload { k_per_s: number; k_err_per_s: number; species: string | null; trace: { t_s: number[]; fraction: number[]; fitted?: number[] | null; units?: string | null } | null }
 
 export type Payload = MutCountPayload | TimecoursePayload | TempgradPayload | NmrPayload;
 export interface Result<P extends Payload = Payload> extends ResultSummary { payload: P }
@@ -290,15 +307,18 @@ export interface Residuals {
   threshold_sd: number;
   /** site null = the whole time point */
   suggested: Suggestion[];
+  valtype?: string;
 }
 
 export interface KdegContext {
   groups: { group_id: Id; label: string; temperature_c: number; kdeg_per_s: number; se: number; result_id: Id }[];
   nmr: { temperature_c: number; k_per_s: number; se: number }[];
-  nmr_fit: { ea_kcal_per_mol: number; ln_a: number; reference: { experiment: string; label: string } };
+  nmr_fit: { ea_kcal_per_mol: number; ln_a: number; reference: { experiment: string; label: string } } | null;
   free_round_kdeg: number[];
   /** D4 thresholds for the k_deg checks; the UI colours a card only when its check has one */
   thresholds: { ci_rel: number; coverage: number; chi2_red: number; nmr_ratio: [number, number] };
+  /** D5: k_deg seeds to choose from, best match first */
+  candidates?: unknown[];
 }
 
 export interface Staged {
@@ -355,6 +375,8 @@ export interface Task {
   result_count: number;
   message: string;
   created_at: string;
+  /** nerd's own state name (pending, awaiting_collection, failed_qc, …), when it differs */
+  nerd_state?: string;
   /** 0–1 while running */
   progress?: number;
   results?: Id[];
@@ -371,7 +393,7 @@ export type ServerEvent =
 
 // ---------------------------------------------------------------- history (S8)
 
-export type EventKind = "run" | "accept" | "unaccept" | "stage_drop" | "unstage_drop" | "refit" | "save" | "create";
+export type EventKind = "run" | "accept" | "unaccept" | "reject" | "stage_drop" | "unstage_drop" | "refit" | "save" | "create";
 export interface HistoryEvent {
   id: Id;
   experiment: string;
@@ -395,7 +417,7 @@ export const SHEET_COLUMNS = [
   ["sequencing_run", "sequencing_run"], ["r1", "r1_file"], ["r2", "r2_file"],
 ] as const;
 export type SheetColumn = (typeof SHEET_COLUMNS)[number][0];
-export interface DraftRow { cells: Record<SheetColumn, Cell>; pattern: number | null }
+export interface DraftRow { cells: Record<SheetColumn, Cell>; pattern: number | null; uid?: number }
 export interface DraftGroup {
   label: string;
   varies: "time" | "temperature";
@@ -405,6 +427,10 @@ export interface DraftGroup {
   /** index into the saved ladders, or null when not chosen */
   ladder: number | null;
   suggested_ladder: number | null;
+  /** the chosen ladder's times, when it isn't one of the saved ladders */
+  ladder_points?: number[] | null;
+  needs_ladder?: boolean;
+  key_id?: string;
 }
 export interface Token { name: string; help: string; color: string | null }
 export interface Ladder { name: string; times_s: number[] }

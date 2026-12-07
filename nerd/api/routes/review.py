@@ -161,6 +161,7 @@ class StepProgress(Model):
     symbol: Optional[str] = None
     round: Optional[str] = None
     note: Optional[str] = None
+    series: Optional[List[str]] = Field(None, description="tempgrad only: the IDs (keys) of the series it covers.")
 
 
 class TreeSequencingSample(Model):
@@ -198,6 +199,16 @@ class TreeNmr(Model):
     progress: Dict[str, StepProgress]
 
 
+class TreeSeries(Model):
+    id: str = Field(description="The series key (results.subject_id).")
+    label: str = Field(description="construct · buffer · probe · T range; NMR: type · substrate · probe · T range.")
+    source: Literal["timecourse", "endpoint", "nmr"]
+    group_ids: List[str] = Field(description="Reaction groups whose results the series used.")
+    nmr_reaction_ids: List[str] = Field(description="NMR reactions whose results the series used.")
+    temperatures_c: List[float]
+    progress: Dict[str, StepProgress] = Field(description="{tempgrad: ...}, as `nerd status` counts it.")
+
+
 class TreeOut(Model):
     experiment: str
     kind: Literal["probing", "nmr"]
@@ -206,6 +217,7 @@ class TreeOut(Model):
     nmr_steps: List[str]
     groups: List[TreeGroup]
     nmr_reactions: List[TreeNmr]
+    series: List[TreeSeries] = Field(default_factory=list, description="tempgrad series with a result you see.")
     states: List[str]
     legend: Dict[str, str]
 

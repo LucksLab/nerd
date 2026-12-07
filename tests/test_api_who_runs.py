@@ -89,6 +89,28 @@ def test_specs(api_experiment):
     assert api_experiment.client.get("/api/specs/create").status_code == 400
 
 
+def test_settings(api_experiment):
+    path = api_experiment.root / ".nerd" / "experiment.toml"
+    path.write_text(path.read_text() + "\n[defaults.mut_count]\nparams = {dms_mode = true}\n", encoding="utf-8")
+    body = api_experiment.client.get("/api/settings", params={"experiment": EXP}).json()
+    section = next(s for s in body["sections"] if s["section"] == "mut_count defaults")
+    row = next(r for r in section["rows"] if r["key"] == "params.dms_mode")
+    assert row == {"key": "params.dms_mode", "value": True, "source": "experiment", "origin": str(path),
+                   "overrides": "nerd: false"}
+    assert body["experiment"] == EXP
+    assert api_experiment.client.get("/api/settings").json()["experiment"] is None
+    assert api_experiment.client.get("/api/settings", params={"experiment": "exp_nope"}).status_code == 404
+
+
+def test_lab_registry(api_experiment):
+    body = api_experiment.client.get("/api/lab/registry").json()
+    assert set(body) == {"constructs", "buffers", "additives", "probes", "people"}
+    inputs = api_experiment.client.get("%s/inputs" % api_experiment.base).json()["registry"]
+    assert {c["id"] for c in inputs["constructs"]} <= {c["id"] for c in body["constructs"]}
+    construct = body["constructs"][0]
+    assert construct["length_nt"] == len(construct["nucleotides"]) > 0
+
+
 def test_executor_check(api_experiment, monkeypatch):
     _quest(api_experiment)
     cluster = ListingCluster()
@@ -226,5 +248,6 @@ def test_openapi_documents_every_route(api_experiment):
     for path in ("/api/me", "/api/experiments", "/api/experiments/{e}", "/api/experiments/{e}/inputs",
                  "/api/specs/{step}", "/api/executors/{name}/check", "/api/experiments/{e}/run",
                  "/api/experiments/{e}/tasks", "/api/tasks/{task_id}", "/api/tasks/{task_id}/logs",
-                 "/api/experiments/{e}/events", "/api/results/{result_id}/log"):
+                 "/api/experiments/{e}/events", "/api/results/{result_id}/log", "/api/settings",
+                 "/api/lab/registry"):
         assert path in paths, path

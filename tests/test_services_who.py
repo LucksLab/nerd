@@ -109,6 +109,59 @@ def test_step_spec_says_which_layer_set_a_default(experiment):
     assert who.step_spec("timecourse")["properties"]["min_points"]["x-source"] == "nerd"
 
 
+def test_lab_registry_lists_the_labs_entries_as_the_inputs_do(experiment):
+    from nerd.settings import registry
+
+    registry.add_entry(experiment.project.lab, registry.person_entry(name="S. M. F.", netid="smf"), added_by="smf")
+    lab = who.lab_registry()
+    assert set(lab) == {"constructs", "buffers", "additives", "probes", "people"}
+    inputs = who.experiment_inputs(experiment.root)["registry"]
+    for kind in ("constructs", "buffers", "probes"):
+        for item in inputs[kind]:
+            assert item in lab[kind], (kind, item["id"])
+    assert {p["id"] for p in lab["probes"]} == {"prb_dms", "prb_etoh"}
+    assert lab["people"] == [{"id": "ppl_smf", "netid": "smf", "name": "S. M. F."}]
+
+
+def test_lab_registry_without_a_lab_has_the_builtin_probes(tmp_path):
+    lab = who.lab_registry()
+    assert [p["id"] for p in lab["probes"]] == ["prb_dms", "prb_etoh"]
+    assert lab["probes"][0] == {"id": "prb_dms", "name": "dms", "disp_name": "DMS", "solvent": "etoh"}
+    assert lab["constructs"] == lab["buffers"] == lab["additives"] == lab["people"] == []
+
+
+def _row(found, section, key):
+    rows = next(s["rows"] for s in found["sections"] if s["section"] == section)
+    return next(r for r in rows if r["key"] == key)
+
+
+def test_settings_levels_say_where_each_value_comes_from(experiment):
+    lab_toml = experiment.project.lab / "lab.toml"
+    lab_toml.write_text(lab_toml.read_text() + "\n[defaults.timecourse]\nmin_points = 4\nvaltype = \"modrate\"\n",
+                        encoding="utf-8")
+    path = experiment.root / ".nerd" / "experiment.toml"
+    path.write_text(path.read_text() + "\n[defaults.timecourse]\nmin_points = 5\n", encoding="utf-8")
+    _quest(experiment)
+    found = who.settings_levels(experiment.root)
+    assert found["experiment"] == EXP and found["lab"] == str(lab_toml) and found["lab_warning"] is None
+    sections = [s["section"] for s in found["sections"]]
+    assert sections[:4] == ["mut_count defaults", "timecourse defaults", "tempgrad defaults",
+                            "nmr_kinetic_fit defaults"]
+    assert "executor quest" in sections
+    assert _row(found, "timecourse defaults", "min_points") == {
+        "key": "min_points", "value": 5, "source": "experiment", "origin": str(path), "overrides": "lab: 4"}
+    assert _row(found, "timecourse defaults", "valtype") == {
+        "key": "valtype", "value": "modrate", "source": "lab", "origin": str(lab_toml),
+        "overrides": "nerd: modrate"}
+    assert _row(found, "timecourse defaults", "engine") == {
+        "key": "engine", "value": "python_baseline", "source": "nerd", "origin": "", "overrides": ""}
+    host = _row(found, "executor quest", "host")
+    assert (host["value"], host["source"], host["overrides"]) == ("quest", "experiment", "")
+    lab_only = who.settings_levels()
+    assert lab_only["experiment"] is None
+    assert _row(lab_only, "timecourse defaults", "min_points")["source"] == "lab"
+
+
 def _quest(experiment) -> None:
     path = experiment.root / ".nerd" / "experiment.toml"
     path.write_text(path.read_text() + '\n[executors.quest]\ntype = "ssh_slurm"\nhost = "quest"\n'

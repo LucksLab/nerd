@@ -1,12 +1,17 @@
-/** Picks the adapter: `?api=http` talks to the server; MockApi is the default until the backend lands. */
+/**
+ * Picks the adapter. The built app, served by `nerd ui`, talks to the server (HttpApi);
+ * `npm run dev` has no server behind it, so it runs on the fixtures (MockApi).
+ * `?api=mock` or `?api=http` chooses either way.
+ */
 import type { Api } from "./api";
 import { HttpApi } from "./http";
 
 export type { Api } from "./api";
 
-export function chooseApi(search: string = typeof location === "undefined" ? "" : location.search): "mock" | "http" {
+export function chooseApi(search: string = typeof location === "undefined" ? "" : location.search, dev: boolean = !!import.meta.env?.DEV): "mock" | "http" {
   const v = new URLSearchParams(search).get("api");
-  return v === "http" ? "http" : "mock";
+  if (v === "http" || v === "mock") return v;
+  return dev ? "mock" : "http";
 }
 
 export async function makeApi(kind = chooseApi()): Promise<Api> {

@@ -8,7 +8,7 @@
   const sample = $derived(session.experiments.find((x) => x.loaded));
 </script>
 
-<h1>{ctx.experiment}</h1>
+<h1>{p?.name ?? ctx.experiment}</h1>
 <div class="muted">{p?.title ?? ""}</div><br />
 {#if p}<div class="notice lock">Only {netid(p.owner)} can change inputs in this experiment. You can run steps and review results.</div><br />{/if}
 <div class="empty">

@@ -11,7 +11,7 @@ from nerd.services import progress as tree_service
 from nerd.services import review
 from nerd.store import PickError
 from nerd.store.connect import open_store, transaction
-from nerd.steps.stores import results_path
+from nerd.steps.stores import inputs_path, results_path
 
 from tests.helpers_api_review import review_project
 
@@ -117,6 +117,50 @@ def test_progress_states_agree_between_status_and_tree(project):
     assert reaction["sequencing_samples"][0]["id"] == reaction["id"]
     assert by_label["10_1"]["progress"]["tempgrad"]["state"] == "none"
     assert tree["nmr_reactions"][0]["progress"]["nmr_kinetic_fit"]["state"] in ("ran", "none")
+
+
+def test_tree_lists_each_tempgrad_series_with_its_groups_and_progress(project):
+    tree = tree_service.tree(project.root)
+    (series,) = tree["series"]
+    assert series["source"] == "timecourse" and series["id"].startswith("timecourse|4U_wt=con_")
+    assert series["label"] == "4U_wt · schwalbe-bistris · dms · 25–45 °C"
+    assert series["temperatures_c"] == [25.0, 37.0, 45.0] and series["nmr_reaction_ids"] == []
+    assert sorted(series["group_ids"]) == sorted(project.groups[label] for label in ("25_4", "37_4", "45_3"))
+    progress = series["progress"]["tempgrad"]
+    assert (progress["state"], progress["result_id"], progress["owner"], progress["version"]) == (
+        "ran", project.results["ekc_tempgrad"], "ppl_ekc", 1)
+    by_label = {g["label"]: g for g in tree["groups"]}
+    assert by_label["25_4"]["progress"]["tempgrad"]["series"] == [series["id"]]
+    assert by_label["10_1"]["progress"]["tempgrad"]["series"] == []
+    assert "series" not in by_label["25_4"]["progress"]["timecourse"]
+    assert all(n["progress"]["tempgrad"]["series"] == [] for n in tree["nmr_reactions"])
+    assert tree_service.tree(project.root, owner="smf")["series"] == []
+
+
+def test_tree_lists_an_nmr_series_under_its_reactions(project):
+    from nerd.steps import tempgrad as tg
+    from nerd.steps.stores import Workspace
+
+    reactions = [project.nmr[t] for t in (25.0, 30.0, 37.0)]
+    with Workspace(project.root, "ekc") as ekc:
+        unit = tg.select_tempgrad(ekc, source="nmr", nmr_reactions=reactions, fits=[{"mode": "arrhenius"}])
+        result_id = tg.record_tempgrad(ekc, unit, tg.run_tempgrad(unit)).result_id
+    tree = tree_service.tree(project.root)
+    series = next(s for s in tree["series"] if s["source"] == "nmr")
+    assert series["id"].startswith("nmr|deg|none@") and series["label"] == "NMR deg · dms · 25–37 °C"
+    assert sorted(series["nmr_reaction_ids"]) == sorted(reactions) and series["group_ids"] == []
+    assert series["progress"]["tempgrad"]["result_id"] == result_id
+    reaction = next(n for n in tree["nmr_reactions"] if n["id"] == project.nmr[30.0])
+    assert reaction["progress"]["tempgrad"]["series"] == [series["id"]]
+
+
+def test_series_labels():
+    label = tree_service.series_label
+    assert label("endpoint|4U_wt=con_0123456789abcdef|buf_pH6.5_A|prb_dms@0.0158527M|MRT|add_ztp@1mM|t600s|"
+                 "rep1|10,25,80C") == "4U_wt · pH6.5_A · dms · t 600 s · ztp · 10–80 °C"
+    assert label("nmr|add|ATP@0.005M|buf_x|prb_dms@0.0156M|-|rep1+2|20,37,48C") == "NMR add · ATP · dms · 20–48 °C"
+    assert label("not a key") == "not a key"
+    assert tree_service.series_temperatures("nmr|add|ATP@0.005M|buf_x|prb_dms@1M|-|rep1|20,37.5C") == [20.0, 37.5]
 
 
 def test_a_sample_the_fit_left_out_is_excluded(project):
@@ -281,6 +325,74 @@ def test_result_payloads_by_step(project):
     assert tg["series"]["source"] == "timecourse" and tg["sites"]
     nmr = review.get_result(project.root, project.results["ekc_nmr_37"])["payload"]
     assert nmr["k_per_s"] > 0 and nmr["reaction_type"] == "deg"
+
+
+def test_timecourse_sites_give_the_model_params(project):
+    from nerd.services.payloads import _model
+
+    tcp = review.get_result(project.root, project.results["ekc_tc_37_4"])["payload"]
+    rows = tcp["sites"] + [row for block in tcp["rounds"] for row in block["sites"]]
+    assert rows and all({"kappa", "fmod0", "kdeg_per_s"} <= set(row) for row in rows)
+    site = tcp["sites"][0]
+    assert site["kappa"] > 0 and site["fmod0"] is not None
+    assert math.isclose(site["kappa"] * site["kdeg_per_s"], site["kobs_per_s"], rel_tol=1e-6)
+    t = 600.0
+    curve = 1 - math.exp(-site["kappa"] * (1 - math.exp(-site["kdeg_per_s"] * t))) + site["fmod0"]
+    params = {"kappa": site["kappa"], "kdeg": site["kdeg_per_s"], "fmod0": site["fmod0"]}
+    assert math.isclose(curve, _model(t, params))
+
+
+def test_nmr_payload_has_the_trace_and_the_fitted_curve(project):
+    nmr = review.get_result(project.root, project.results["ekc_nmr_25"])["payload"]
+    trace = nmr["trace"]
+    assert set(trace) == {"t_s", "values", "species", "fitted", "units"}
+    assert (trace["species"], trace["units"]) == ("dms", "a.u.")
+    assert len(trace["t_s"]) == len(trace["values"]) == len(trace["fitted"]) > 10
+    assert trace["t_s"][0] == 685.0 and trace["values"][0] == 175687.0  # the CSV's first row
+    # lmfit_deg's curve, amplitude * exp(-k t), follows the data it was fitted to.
+    assert math.isclose(trace["fitted"][-1], trace["fitted"][0] * math.exp(
+        -nmr["k_per_s"] * (trace["t_s"][-1] - trace["t_s"][0])), rel_tol=1e-6)
+    assert abs(trace["fitted"][0] - trace["values"][0]) / trace["values"][0] < 0.05
+
+
+def _set_trace(project, reaction_id, path):
+    conn = open_store(inputs_path(project.root), "inputs", owner="ekc")
+    try:
+        with transaction(conn):
+            conn.execute("UPDATE nmr_trace_files SET path = ? WHERE nmr_reaction_id = ?", (path, reaction_id))
+    finally:
+        conn.close()
+
+
+def test_a_long_nmr_trace_is_subsampled_and_a_missing_one_is_null(project):
+    rows = ["time,peak_integral"] + ["%d,%g" % (60 * i, 1000 * math.exp(-0.001 * 60 * i)) for i in range(2001)]
+    (project.root / "long.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    _set_trace(project, project.nmr[25.0], "experiment:long.csv")
+    trace = review.get_result(project.root, project.results["ekc_nmr_25"])["payload"]["trace"]
+    assert len(trace["t_s"]) == len(trace["values"]) == len(trace["fitted"]) == 500
+    assert (trace["t_s"][0], trace["t_s"][-1]) == (0.0, 120000.0)
+    _set_trace(project, project.nmr[25.0], "experiment:not-here.csv")
+    assert review.get_result(project.root, project.results["ekc_nmr_25"])["payload"]["trace"] is None
+
+
+def test_nmr_adduction_curve_is_the_plugins_ode():
+    from pathlib import Path
+
+    from nerd.pipeline.plugins.nmr_fit_kinetics import FitRequest, load_nmr_fit_plugin
+    from nerd.services.payloads import _load_nmr_trace, _nmr_fitted
+
+    folder = Path(__file__).resolve().parents[1] / "demo_folder" / "demo_data" / "nmr_ntp_adduction_data" \
+        / "CTP_peak_percentages"
+    fit = load_nmr_fit_plugin("ode_lsq_ntp_add").fit(FitRequest(
+        reaction_id="r", files={"peak_trace": folder / "37_1_peak8.csv", "dms_trace": folder / "37_1_peakDMS.csv"},
+        metadata={"ntp_conc": 0.005, "dms_conc": 0.01564}, params={}))
+    frame = _load_nmr_trace("ode_lsq_ntp_add", folder / "37_1_peak8.csv")
+    times = [float(t) for t in frame["time"]]
+    fitted = _nmr_fitted("ode_lsq_ntp_add", times, {"k_value": fit.k_value, "k_deg": fit.diagnostics["k_deg"]},
+                         {"substrate_concentration_m": 0.005, "probe_concentration_m": 0.01564})
+    assert len(fitted) == len(times)
+    assert max(abs(f - v) for f, v in zip(fitted, frame["peak"])) < 0.02
+    assert _nmr_fitted("ode_lsq_ntp_add", times, {"k_value": fit.k_value}, {}) is None
 
 
 def test_residuals_suggest_a_spiked_point(project):

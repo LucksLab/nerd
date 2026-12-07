@@ -335,7 +335,7 @@ export class MockApi implements Api {
     await this.wait();
     const groups = this.groups.filter((g) => g.varies === "time").map((g) => {
       const r = id && this.results_.find((x) => x.id === id)?.subject.id === g.id ? this.results_.find((x) => x.id === id)! : this.latest(g.id, "timecourse");
-      return r ? { group_id: g.id, label: g.label, temperature_c: g.fixed.temperature_c!, kdeg_per_s: (r.payload as TimecoursePayload).kdeg.value_per_s, se: (r.payload as TimecoursePayload).kdeg.se_per_s, result_id: r.id } : null;
+      return r ? { group_id: g.id, label: g.label, temperature_c: g.fixed.temperature_c!, kdeg_per_s: (r.payload as TimecoursePayload).kdeg!.value_per_s, se: (r.payload as TimecoursePayload).kdeg!.se_per_s, result_id: r.id } : null;
     }).filter(Boolean) as KdegContext["groups"];
     let key = id;
     while (!this.kctx.free_round_kdeg[key]) {

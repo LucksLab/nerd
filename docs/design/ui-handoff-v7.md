@@ -118,11 +118,13 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 | `GET /me` | `{person: {id, netid, name}, lab: {name, path} \| null, lab_warning, people: [{id, netid, name}], setup_needed, now}`. `people` is the lab registry's people, for names and initials; `setup_needed` is true until `nerd setup` has set a NetID; `now` is the server's clock (ISO, UTC). |
 | `GET /experiments` | Home's list, as in `experiments.json`, plus `kind` (`probing` / `nmr` / `both`), `role`, `loaded` (false when the folder cannot be read here, with `problem` saying why) and `opened_at`. `counts` adds `sequencing_runs`. `title` is null: experiments have no title yet. |
 | `GET /experiments/{e}` | header: name, title, kind (`probing` / `nmr` / `both`), owner, `role` (`owner` / `collaborator`), counts, plus `default_executor`, `executors` and `output_dir` |
+| `GET /settings?experiment=` | `{experiment, lab, lab_warning, sections: [{section, rows: [{key, value, source, origin, overrides}]}]}`, for the Settings page. Sections are each step's defaults (`mut_count defaults`, `timecourse defaults`, `tempgrad defaults`, `nmr_kinetic_fit defaults`: every key `nerd defaults show` lists) and each executor the experiment or lab defines (`executor quest`). `source` is the level that set the value: `nerd` (nerd's default; for an executor field, a packaged preset), `lab`, `experiment`, and for an executor field also `user` or `env`. `overrides` names the next lower level's value it replaces (`lab: 4`, `nerd: false`), else `""`; `origin` is the file that set it (`""` for nerd's). Without `?experiment=`, only the lab and user levels count. |
+| `GET /lab/registry` | the joined lab's registry, `{constructs, buffers, additives, probes, people}`, with the item shapes of the inputs' `registry`. nerd's built-in probes (`prb_dms`, `prb_etoh`) are listed unless the lab has its own; with no lab joined (or one not synced yet) they are all there is, and the other lists are empty. |
 
 ### The tree and progress (S7)
 | Method and path | Returns |
 |---|---|
-| `GET /experiments/{e}/tree?owner=` | `{experiment, kind, owner, group_steps, nmr_steps, groups, nmr_reactions, states, legend}`: groups, each with its reactions and their sequencing samples, or the NMR reactions. Each node carries `progress: {step: {state, n_accepted, n_ran, n_total, running, note}}`, plus `n_excluded`, `n_failed`, `fresh`, `n_staged` (drops staged for the group's next refit), `round` (timecourse: the round its fits reached), `symbol`, and for one subject its `result_id`, `version`, `owner` and `accepted_via`. `state` is `none`, `ran`, `accepted`, `running`, `excluded` (the group's chosen fit left the sample out), `na`, or `partial` for a node over several subjects of which some, not all, are accepted or ran. `nerd status` shows the same states. `owner=` counts one person's results. |
+| `GET /experiments/{e}/tree?owner=` | `{experiment, kind, owner, group_steps, nmr_steps, groups, nmr_reactions, series, states, legend}`: groups, each with its reactions and their sequencing samples, or the NMR reactions. Each node carries `progress: {step: {state, n_accepted, n_ran, n_total, running, note}}`, plus `n_excluded`, `n_failed`, `fresh`, `n_staged` (drops staged for the group's next refit), `round` (timecourse: the round its fits reached), `symbol`, and for one subject its `result_id`, `version`, `owner` and `accepted_via`. `state` is `none`, `ran`, `accepted`, `running`, `excluded` (the group's chosen fit left the sample out), `na`, or `partial` for a node over several subjects of which some, not all, are accepted or ran. `nerd status` shows the same states. `owner=` counts one person's results. A `tempgrad` entry also lists its `series` (series IDs; `[]` when none). `series` lists each tempgrad series with a result the reader sees: `{id, label, source, group_ids, nmr_reaction_ids, temperatures_c, progress: {tempgrad}}`. `id` is the series key (the result's subject); `source` is `timecourse`, `endpoint` or `nmr`; `label` is short, e.g. `4U_wt · schwalbe-bistris · dms · 25–45 °C` or `NMR deg · dms · 25–37 °C` (prefixes and concentrations dropped; temperatures as min–max); `group_ids` and `nmr_reaction_ids` are the rows whose results it used. |
 
 ### Inputs
 | Method and path | Returns |
@@ -139,8 +141,8 @@ The shapes extend `docs/design/fixtures/*.json`. Where a fixture has the field, 
 
 `payload` for each step:
 - **mut_count:** `reactivity` per valtype and site (`site[]`, `base`, one list per valtype, `depth[]`); `metrics` (S6): `[{name, value, units, description}]` in the S6 order, only what the tool reported; `qc`.
-- **timecourse:** `temperature_c`; `sites` (each site's best fit); the `rounds`, and for each round its status, note, metrics and the per-site params (kobs, kobs_err, model, r2); `best_round`; `kdeg` (S5): `{round, value_per_s, se_per_s, half_life_s, ci95, ci95_rel, n_sites, n_sites_total, chi2_red, nmr_ratio, reference, checks[], flags[]}`. `checks` are the review checks (`kdeg_ci95_rel`, `global_sites_fraction`, `global_chi2_red`, `kdeg_reference_fold`), each `{name, value, warn, fail, level, source, comparator, placeholder}` (D4); `reference` is the seed's `{result_id, step, kdeg_per_s, ratio, nmr}` when the fit was seeded.
-- **tempgrad** and **nmr_kinetic_fit:** as in the fixtures.
+- **timecourse:** `temperature_c`; `sites` (each site's best fit); the `rounds`, and for each round its status, note, metrics and the per-site params (kobs, kobs_err, model, r2). Every site row (in `sites` and in each round) has `kappa` and `fmod0` (null when the fit does not give them) beside `kdeg_per_s`, for the fitted curve fmod(t) = 1 − exp(−kappa·(1 − exp(−kdeg·t))) + fmod0; `best_round`; `kdeg` (S5): `{round, value_per_s, se_per_s, half_life_s, ci95, ci95_rel, n_sites, n_sites_total, chi2_red, nmr_ratio, reference, checks[], flags[]}`. `checks` are the review checks (`kdeg_ci95_rel`, `global_sites_fraction`, `global_chi2_red`, `kdeg_reference_fold`), each `{name, value, warn, fail, level, source, comparator, placeholder}` (D4); `reference` is the seed's `{result_id, step, kdeg_per_s, ratio, nmr}` when the fit was seeded.
+- **tempgrad** and **nmr_kinetic_fit:** as in the fixtures. nmr_kinetic_fit adds `trace: {t_s[], values[], species, fitted[] | null, units} | null`: the reaction's trace file the fit read (`decay_trace` for `lmfit_deg`, `peak_trace` for `ode_lsq_ntp_add`), read as the plugin reads it (`time` in s; `peak_integral` in `a.u.`, or `peak` as a `fraction`). `fitted` is the model at `t_s` from the stored params (`amplitude·exp(−t/tau)`; for adduction the unreacted fraction from the plugin's ODE), null when the params do not give it. At most 500 points, evenly subsampled. `trace` is null when the file cannot be read here.
 
 ### Review loop (S3, S4, S5)
 | Method and path | Returns |
@@ -215,6 +217,14 @@ The tables above now say these:
 - The stream's `staged` message carries `owner` and `groups`.
 - History is `{experiment, events, next_before}` and pages with `before`; `run` entries are derived from the task rows.
 - Accepted is `{experiment, results}`.
+
+### Changes made while wiring the frontend
+The tables above now say these:
+- The tree adds `series` (each tempgrad series with its label, source, groups, NMR reactions, temperatures and progress), and a `tempgrad` progress entry lists its `series`.
+- Timecourse site rows add `kappa` and `fmod0`.
+- The nmr_kinetic_fit payload adds `trace` (the data the fit read and the fitted curve).
+- `GET /settings?experiment=`: settings with their levels and what each overrides.
+- `GET /lab/registry`: the joined lab's registry, or nerd's built-in probes.
 
 ### Interpret
 | Method and path | Returns |

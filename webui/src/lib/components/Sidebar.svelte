@@ -47,7 +47,11 @@
   interface Bucket { key: string; label: string; sub: string; group: Node | null; items: Node[] }
   function buckets(ix: Index, id: string): Bucket[] {
     const gs = gsOf(id);
-    if (ix.kind === "nmr") return ix.series.map((s) => ({ key: s.key, label: s.name, sub: "", group: s, items: s.children }));
+    const nmrB = ix.series.filter((s) => s.children.some((c) => c.level === "nmr")).map((s) => ({ key: s.key, label: s.name, sub: "NMR", group: s, items: s.children }));
+    if (ix.kind === "nmr") return nmrB;
+    return [...probeBuckets(ix, gs), ...(ix.kind === "both" ? nmrB : [])];
+  }
+  function probeBuckets(ix: Index, gs: ReturnType<typeof gsOf>): Bucket[] {
     const sorter = (a: Node, b: Node) =>
       gs.sort === "temp" ? a.rx!.temperature_c - b.rx!.temperature_c || a.name.localeCompare(b.name)
       : gs.sort === "time" ? a.rx!.reaction_time_s - b.rx!.reaction_time_s || a.name.localeCompare(b.name)
@@ -118,9 +122,9 @@
         <div class="pj {cur ? 'cur' : ''}">
           <div class="ti pjh {cur && !ctx.scope ? 'on' : ''} {ui.gsOpen === x.id ? 'menu' : ''}">
             <button class="tc" onclick={() => (ui.popen = toggleIn(ui.popen, x.id))} aria-label={open ? "Collapse" : "Expand"}>{open ? "▾" : "▸"}</button>
-            <a href="#/p/{x.id}/{curTab(x.id)}" class="ellip" title={x.title}>{x.id}</a>
+            <a href="#/p/{x.id}/{curTab(x.id)}" class="ellip" title={x.title || x.path}>{x.name}</a>
             {#if runningHere(x.id)}<Mark s="running" />{/if}
-            <span class="cntx faint">{changed(x.id) ? "⇅ " : ""}{ix ? (ix.kind === "nmr" ? ix.nmrs.length : ix.reactions.length) : (x.kind === "nmr" ? x.counts.nmr_reactions : x.counts.samples) ?? ""}</span>
+            <span class="cntx faint">{changed(x.id) ? "⇅ " : ""}{ix ? ix.nmrs.length + ix.reactions.length : (x.kind === "nmr" ? x.counts.nmr_reactions : x.kind === "both" ? (x.counts.samples ?? 0) + (x.counts.nmr_reactions ?? 0) : x.counts.samples) ?? ""}</span>
             <span class="hov">
               <button onclick={() => (ui.gsOpen = ui.gsOpen === x.id ? "" : x.id)} title="Group and sort">⇅</button>
               <a href="#/p/{x.id}/import" title={x.kind === "nmr" ? "Add NMR reactions" : "Add samples"}>＋</a>
@@ -155,7 +159,7 @@
                       <button class="caret-btn ellip" style="flex:1;text-align:left" onclick={() => (ui.lopen = toggleIn(ui.lopen, gk))}><b>{b.label}</b></button>
                     {/if}
                     <span class="faint n">{b.items.length}</span>
-                    {#if b.group}<TicTac segs={grpSegs(b.group)} names={ix.kind === "nmr" ? NMR_SEGS : PROBE_SEGS} />{/if}
+                    {#if b.group}<TicTac segs={grpSegs(b.group)} names={b.items[0]?.level === "nmr" ? NMR_SEGS : PROBE_SEGS} />{/if}
                   </div>
                   {#if gopen}{#each b.items as n (n.key)}{@render rxRow(x.id, n, 1, true)}{/each}{/if}
                 {/if}

@@ -47,7 +47,7 @@ function onEvent(e: ServerEvent) {
   listeners.forEach((cb) => cb(e));
   if (e.type === "task") { upsertTask(e.task); pending.add("tree"); if (e.task.state === "completed") pending.add("results"); }
   else if (e.type === "result") pending.add("results");
-  else if (e.type === "staged") pending.add("staged");
+  else if (e.type === "staged") { pending.add("staged"); pending.add("tree"); } // the tree marks dropped samples
   else if (e.type === "tree") { pending.add("tree"); pending.add("results"); }
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => { const p = [...pending]; pending = new Set(); refresh(p); }, 30);

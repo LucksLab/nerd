@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
    * One site's modification fraction vs reaction time, with the fitted curve.
-   * The curve is the API's model, y = baseline + amp·(1 − e^(−k·t)), evaluated here; nothing is fitted.
+   * The curve is the API's model (fitAt), evaluated here; nothing is fitted.
    */
   import type { TimecoursePayload } from "../../api/types";
-  import { esc, fmtK, fmtTime, nice, ntName, scale } from "../../format";
+  import { esc, fitAt, fmtK, fmtTime, nice, ntName, scale } from "../../format";
   import { route, setQ } from "../../router.svelte";
   import Plot from "./Plot.svelte";
   import YAxis from "./YAxis.svelte";
@@ -15,14 +15,14 @@
   const site = $derived(+(route.q.site || p.sites[Math.min(28, p.sites.length - 1)]?.site || 0));
   const d = $derived(p.sites.find((x) => x.site === site) ?? p.sites[0]);
   const tMax = $derived(Math.max(1, ...points.map((q) => q.t)) * 1.05);
-  const yMax = $derived(Math.max(1e-6, ...points.map((q) => q.y), d.baseline + d.amp * (1 - Math.exp(-d.kobs_per_s * tMax))) * 1.15);
+  const yMax = $derived(Math.max(1e-6, ...points.map((q) => q.y), fitAt(d, tMax)) * 1.15);
   const W = 560, H = 260, L = 56, top = 12, bot = H - 40;
   const xs = $derived(scale(0, tMax / 3600, L, W - 16)), ys = $derived(scale(0, yMax, bot, top));
   function curve(res: TimecoursePayload) {
     const s = res.sites.find((x) => x.site === site);
     if (!s) return "";
     let path = "";
-    for (let i = 0; i <= 80; i++) { const t = (tMax * i) / 80; path += (i ? "L" : "M") + xs(t / 3600).toFixed(1) + "," + ys(s.baseline + s.amp * (1 - Math.exp(-s.kobs_per_s * t))).toFixed(1); }
+    for (let i = 0; i <= 80; i++) { const t = (tMax * i) / 80; path += (i ? "L" : "M") + xs(t / 3600).toFixed(1) + "," + ys(fitAt(s, t)).toFixed(1); }
     return path;
   }
 </script>

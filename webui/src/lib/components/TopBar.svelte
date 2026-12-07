@@ -4,6 +4,7 @@
   import { STEPS_OF, STEP_LABEL } from "../queue";
   import { ctx } from "../stores/ctx.svelte";
   import { activeTasks, isOwner, proj } from "../stores/experiment.svelte";
+  import { expName } from "../stores/session.svelte";
   import { setCollapsed, toast, ui } from "../stores/ui.svelte";
   import Icon from "./Icon.svelte";
 
@@ -21,7 +22,7 @@
 <div class="trow1">
   <div class="crumb">
     {#if ctx.experiment}
-      <a href="#/p/{ctx.experiment}/{ctx.module}">{ctx.experiment}</a>
+      <a href="#/p/{ctx.experiment}/{ctx.module}">{expName(ctx.experiment)}</a>
       {#each crumbs as n (n.id)}<span class="sep">›</span><a href={tabUrl(ctx.experiment, ctx.module, n)} class={n === ctx.scope ? "cur" : ""}>{crumbName(n)}</a>{/each}
       {#if ctx.module === "history"}<span class="sep">›</span><span class="cur">History</span>{/if}
       {#if ctx.module === "import"}<span class="sep">›</span><span class="cur">New samples</span>{/if}

@@ -63,7 +63,7 @@
           {#snippet extra()}<button class="btn ghost sm" style="margin-left:8px" onclick={() => (ui.logFor = cur!.id)}>Open the log</button>{/snippet}
           <div class="al3">
             <div class="funnel">
-              {#each [["Read pairs", m.read_pairs, "100 %", false], ["Merged", merged, pct(m.merged_pct), isBad("merged_pct", m.merged_pct)], ["Aligned", aligned, pct(m.aligned_pct) + " of merged", isBad("aligned_pct", m.aligned_pct)], ["Counted", m.counted_reads, pct((m.counted_reads / Math.max(1, aligned)) * 100) + " of aligned", false]] as [l, v, note, bad] (l)}
+              {#each [["Read pairs", m.read_pairs, "100 %", false], ["Merged", merged, pct(m.merged_pct), isBad("merged_pct", m.merged_pct)], ["Aligned", aligned, pct(m.aligned_pct) + " of merged", isBad("aligned_pct", m.aligned_pct)], ["Counted", m.counted_reads, pct((m.counted_reads / Math.max(1, aligned)) * 100) + " of aligned", false]].filter((x) => Number.isFinite(x[1])) as [l, v, note, bad] (l)}
                 <div class="fn"><span>{l}</span><div class="fb"><i style="width:{((v as number) / m.read_pairs) * 100}%" class={bad ? "bad" : ""}></i></div><span class="tabnum"><b>{kilo(v as number)}</b> <span class="faint">{note}</span></span></div>
               {/each}
             </div>

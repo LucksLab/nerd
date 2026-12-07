@@ -14,9 +14,9 @@ export function sciParts(v: number): { m: string; e: number } {
 }
 export const sciHtml = (v: number) => { const { m, e } = sciParts(v); return `${m}×10<sup>${e}</sup>`; };
 /** 1.2 M, 340 k */
-export const kilo = (x: number) => (x >= 1e6 ? (x / 1e6).toFixed(2) + " M" : Math.round(x / 1000).toLocaleString("en-US") + " k");
-export const pct = (x: number, d = 1) => `${x.toFixed(d)} %`;
-export const int = (x: number) => Math.round(x).toLocaleString("en-US");
+export const kilo = (x: number) => (!Number.isFinite(x) ? "–" : x >= 1e6 ? (x / 1e6).toFixed(2) + " M" : Math.round(x / 1000).toLocaleString("en-US") + " k");
+export const pct = (x: number, d = 1) => (Number.isFinite(x) ? `${x.toFixed(d)} %` : "–");
+export const int = (x: number) => (Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "–");
 export const halfLife = (s: number) => { const min = s / 60; return min < 120 ? `${min.toFixed(0)} min` : `${(min / 60).toFixed(1)} h`; };
 
 export function ago(iso: string, nowMs: number): string {
@@ -55,3 +55,12 @@ export function scale(d0: number, d1: number, r0: number, r1: number): Scale {
 export const median = (a: number[]) => { const s = a.filter(Number.isFinite).slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
 export const sid6 = (id: string) => id.slice(-6);
 export const slug = (id: string) => id.split("|").pop()!.toLowerCase().replace(/[^a-z0-9_]+/g, "-");
+
+/**
+ * A timecourse site's fitted modification fraction at time t (s). nerd's model is
+ * 1 − e^(−κ(1 − e^(−k_deg·t))) + fmod0; the fixtures' is baseline + amp·(1 − e^(−k_obs·t)).
+ */
+export function fitAt(s: { kappa?: number | null; fmod0?: number | null; kdeg_per_s?: number | null; amp?: number; baseline?: number; kobs_per_s: number }, t: number): number {
+  if (s.kappa != null && s.kdeg_per_s != null) return 1 - Math.exp(-s.kappa * (1 - Math.exp(-s.kdeg_per_s * t))) + (s.fmod0 ?? 0);
+  return (s.baseline ?? 0) + (s.amp ?? 0) * (1 - Math.exp(-s.kobs_per_s * t));
+}

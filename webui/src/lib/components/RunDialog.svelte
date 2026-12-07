@@ -40,7 +40,13 @@
 
   const body = $derived(step ? { step, subjects: subjects.map((s) => s.id), set: Object.fromEntries(changed), uses: {}, exclude: reactionsUsed.filter((r) => ex.has(r.key)).map((r) => r.id), outliers: [], executor: where, force: false, dry_run: true } : null);
   let cli = $state("");
-  $effect(() => { if (body && proj.id) api().dryRun(proj.id, body).then((d) => (cli = d.commands[0] ?? "")); });
+  /** why the server refuses this run (from the dry run), shown before Run is pressed */
+  let refused = $state("");
+  $effect(() => {
+    if (!body || !proj.id) return;
+    refused = "";
+    api().dryRun(proj.id, body).then((d) => (cli = d.commands[0] ?? "")).catch((e) => { cli = ""; refused = (e as Error).message; });
+  });
   const nextV = (id: string) => `${netid(meId())} v${versionsOf(id).filter((r) => r.owner === meId()).length + 1}`;
   const versions = $derived([...new Set(subjects.map((s) => nextV(s.id)))]);
 
@@ -64,7 +70,7 @@
     }
     busy = false;
   }
-  const disabled = $derived(!on.length || busy || (where === "quest" && !check?.ok));
+  const disabled = $derived(!on.length || busy || !!refused || (where === "quest" && !check?.ok));
 </script>
 
 <div id="scrim" class={step ? "open" : ""} onclick={close} role="presentation"></div>
@@ -142,6 +148,7 @@
       </section>
     </div>
     <div class="sh-foot">
+      {#if refused}<div class="notice warn" style="margin-bottom:8px">Can't run this yet: {refused}</div>{/if}
       <div>Makes <b>{subjects.length} {STEPNAME[step].toLowerCase()} result{subjects.length > 1 ? "s" : ""}</b> ({versions.slice(0, 2).join(", ")}{versions.length > 2 ? "…" : ""}) {where === "quest" ? `as ${subjects.length} Quest jobs` : "on this computer"}.</div>
       <div class="row" style="margin-top:10px">
         <span class="faint mono ellip grow" title={cli}>›_ {cli}</span>
