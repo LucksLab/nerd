@@ -91,7 +91,10 @@ curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.
 ```
 
 It installs uv and NERD under your home directory (`~/.local/bin` and
-`~/.local/share/uv`), where scratch cleanup does not reach.
+`~/.local/share/uv`), where scratch cleanup does not reach. It takes under a
+minute. An older NERD you installed with pip or conda is replaced in
+`~/.local/bin`; stop activating its conda environment, or that environment's
+`nerd` comes first.
 
 ## 5. Check that NERD runs
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `scripts/install.sh` replaces a `nerd` command it did not install (an
+  older pip install in `~/.local/bin`) instead of stopping, and finds uv when
+  `UV_INSTALL_DIR` or `XDG_BIN_HOME` put it elsewhere. Tested on a Quest
+  login node (RHEL 8.10): uv, Python 3.12 and nerd in 37 seconds.
+
 ## 0.3.2 (2026-12-07)
 
 ### Added

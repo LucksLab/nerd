@@ -22,6 +22,7 @@ die() { say "$*"; exit 1; }
 
 find_uv() {
     for candidate in "${UV:-}" "$(command -v uv 2>/dev/null || true)" \
+        "${UV_INSTALL_DIR:+$UV_INSTALL_DIR/uv}" "${XDG_BIN_HOME:+$XDG_BIN_HOME/uv}" \
         "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv" /opt/homebrew/bin/uv /usr/local/bin/uv; do
         if [ -n "$candidate" ] && [ -x "$candidate" ]; then
             printf '%s\n' "$candidate"
@@ -56,7 +57,8 @@ if [ -n "${NERD_VERSION:-}" ] && [ "$NERD_VERSION" != "latest" ]; then
 fi
 
 say "installing $requirement"
-"$uv_bin" tool install --python "$PYTHON" --reinstall "$requirement"
+# --force replaces a `nerd` command uv did not install (an old pip install) in uv's bin folder.
+"$uv_bin" tool install --python "$PYTHON" --reinstall --force "$requirement"
 
 bin_dir=$("$uv_bin" tool dir --bin)
 if [ -z "${NERD_NO_MODIFY_PATH:-}" ]; then
