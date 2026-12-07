@@ -228,16 +228,19 @@ def save_executor_login(name: str, *, ssh_host: str, netid: Optional[str] = None
 
 def add_registry_entry(kind: str, fields: Mapping[str, Any], *,
                        environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """``nerd lab add construct|buffer|additive|probe``: ``{status, id, path}``."""
+    """``nerd lab add construct|buffer|additive|probe|seqrun``: ``{status, id, path}``."""
     from nerd.settings.services import lab_add
 
     allowed = {
         "construct": ("name", "disp_name", "sequence"), "buffer": ("name", "ph", "components"),
         "additive": ("name", "kind"), "probe": ("name",),
+        "sequencing_run": ("run_name", "date", "sequencer", "run_manager"),
     }
     kind = str(kind).strip().lower().rstrip("s")
+    kind = {"seqrun": "sequencing_run", "run": "sequencing_run"}.get(kind, kind)
     if kind not in allowed:
-        raise NerdUserError("The registry takes a construct, buffer, additive or probe, not %r." % kind)
+        raise NerdUserError("The registry takes a construct, buffer, additive, probe or sequencing run, not %r."
+                            % kind)
     given = {key: value for key, value in fields.items() if key in allowed[kind] and value not in (None, "")}
     extra = sorted(set(fields) - set(allowed[kind]))
     if extra:

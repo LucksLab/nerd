@@ -15,6 +15,10 @@ UI (``nerd webui create``) and the terminal wizard share.
 * ``POST .../draft/stage`` and ``/unstage``: a new construct, buffer or
   sequencing run, imported with the samples; ``/nt-rows`` (read only) seeds
   a new construct's numbering; ``GET /entity-fields``: what each form asks.
+  ``/stage-files`` stages entry files (.construct, .buffer, .seqrun).
+* ``GET .../draft/constructs``: every construct samples may be assigned
+  (staged, this experiment's, the lab's, your other experiments');
+  ``POST .../draft/assign`` points the samples naming a value at one.
 * ``POST .../draft/fill``, ``/groups/find``, ``/groups/{label}/ladder``.
 * ``POST .../draft/check`` (read only), ``/import`` (all or nothing) and
   ``/write-config``.
@@ -404,6 +408,96 @@ def unstage(e: str, body: UnstageBody) -> Dict[str, Any]:
 def nt_rows(e: str, body: NtRowsBody) -> Dict[str, Any]:
     """A new construct's numbering: from the sequence's case, or copied from another construct (reads only)."""
     return draft_service.nt_rows(deps.experiment_root(e), sequence=body.sequence, copy_from=body.copy_from)
+
+
+class StageFilesBody(BaseModel):
+    revision: int
+    paths: List[str] = Field(description="Entry files (.construct, .buffer, .seqrun) or folders of them.")
+
+
+class StagedFile(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    file: str
+    type: str
+    value: Optional[str] = None
+    registry: Optional[str] = None
+
+
+class FileError(BaseModel):
+    file: str
+    error: str
+    hint: Optional[str] = None
+
+
+class StagedFiles(BaseModel):
+    staged: List[StagedFile]
+    errors: List[FileError]
+
+
+class StageFilesChanged(BaseModel):
+    result: StagedFiles
+    draft: Draft
+
+
+class KnownConstruct(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    key: str = Field(description="What /assign takes.")
+    id: Optional[str] = None
+    disp_name: Optional[str] = None
+    name: Optional[str] = None
+    family: Optional[str] = None
+    version: Optional[str] = None
+    sequence: str
+    length: int
+    sites: Optional[str] = None
+    regions: Optional[str] = None
+    sources: List[Dict[str, Any]] = Field(description="kind: staged, experiment, lab or other (with experiment, path).")
+    ref: str = Field(description="The value samples will name it by.")
+    copy_: bool = Field(alias="copy", description="Only another experiment has it: assigning stages a copy.")
+
+
+class KnownConstructs(BaseModel):
+    constructs: List[KnownConstruct]
+
+
+class AssignBody(BaseModel):
+    revision: int
+    entity_type: str = "construct"
+    value: str = Field(description="The value samples name now.")
+    key: str = Field(description="A key from GET .../draft/constructs.")
+
+
+class Assigned(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    value: str
+    ref: str
+    rows: int
+    staged: bool
+
+
+class AssignChanged(BaseModel):
+    result: Assigned
+    draft: Draft
+
+
+@router.post("/experiments/{e}/draft/stage-files", response_model=StageFilesChanged)
+def stage_files(e: str, body: StageFilesBody) -> Dict[str, Any]:
+    """Stage the entries of .construct, .buffer and .seqrun files; a file that fails is reported, not staged."""
+    return draft_service.stage_files(deps.experiment_root(e), paths=body.paths, revision=body.revision,
+                                     person=_person())
+
+
+@router.get("/experiments/{e}/draft/constructs", response_model=KnownConstructs, response_model_by_alias=True)
+def known_constructs(e: str) -> Dict[str, Any]:
+    """Every construct samples may be assigned: staged, this experiment's, the lab's, your other experiments'."""
+    return draft_service.known_constructs(deps.experiment_root(e))
+
+
+@router.post("/experiments/{e}/draft/assign", response_model=AssignChanged)
+def assign(e: str, body: AssignBody) -> Dict[str, Any]:
+    """Point the samples naming ``value`` at a known construct (staging a copy of another experiment's)."""
+    return draft_service.assign(deps.experiment_root(e), entity_type=body.entity_type, value=body.value,
+                                key=body.key, revision=body.revision, person=_person())
 
 
 @router.get("/entity-fields", response_model=EntityFields)

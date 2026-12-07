@@ -126,6 +126,7 @@ class SequencingRun(BaseModel):
     date: str
     sequencer: str
     run_manager: str
+    added_by: Optional[str] = None
 
 
 class ReactionGroup(BaseModel):
@@ -250,6 +251,10 @@ class Registry(BaseModel):
     additives: List[Additive]
     probes: List[Probe]
     people: List[Person]
+
+
+class LabRegistry(Registry):
+    sequencing_runs: List[SequencingRun] = Field(default_factory=list, description="The lab's sequencing runs.")
 
 
 class Inputs(BaseModel):
@@ -384,7 +389,7 @@ def get_inputs(e: str) -> Dict[str, Any]:
     return who.experiment_inputs(deps.experiment_root(e))
 
 
-@router.get("/lab/registry", response_model=Registry)
+@router.get("/lab/registry", response_model=LabRegistry)
 def get_lab_registry() -> Dict[str, Any]:
     """The joined lab's registry (with nerd's built-in probes), in the shapes of the inputs' `registry`."""
     from nerd.services import who

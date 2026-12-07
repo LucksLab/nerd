@@ -55,9 +55,9 @@ ENTITY_FIELDS: Dict[str, List[Dict[str, Any]]] = {
 
 # Which field of each entity the sheet column holds.
 LOOKUP_FIELDS: Dict[str, Tuple[str, ...]] = {
-    # The inputs import resolves a construct by its disp_name or its name.
-    "construct": ("disp_name", "name"),
-    "buffer": ("disp_name", "name"),
+    # The inputs import resolves a construct or buffer by its disp_name, its name or its ID.
+    "construct": ("disp_name", "name", "id"),
+    "buffer": ("disp_name", "name", "id"),
     "sequencing_run": ("run_name",),
 }
 

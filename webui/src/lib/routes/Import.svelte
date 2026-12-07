@@ -5,7 +5,7 @@
    * the browser only shows the draft and sends edits.
    */
   import { untrack } from "svelte";
-  import { SHEET_COLUMNS, type CheckItem, type Draft, type DraftGroup, type EntityFields, type EntityType, type RegistryStatus, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
+  import { SHEET_COLUMNS, type CheckItem, type Draft, type DraftGroup, type EntityFields, type EntityType, type KnownConstruct, type RegistryStatus, type StagedFiles, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
   import { fmtTime, parseTimes, timesText } from "../format";
   import { hrefOf, route } from "../router.svelte";
   import { ctx } from "../stores/ctx.svelte";
@@ -197,15 +197,16 @@
   function fillAll() {
     for (const f of empties) mutate(() => api().fill(p, { column: f.column, value: f.suggested }));
   }
+
   const badRows = $derived(draft ? draft.rows.flatMap((r, i) => (r.cells.construct.source === "bad" ? [i] : [])) : []);
-  /** the experiment's construct, offered for a name it doesn't know */
+  /** the experiment's construct, offered in one click for a name it doesn't know */
   const known = $derived(proj.inputs?.registry.constructs[0]?.disp_name ?? "");
 
   // new constructs, buffers and sequencing runs (0.2's "+ create"): staged in the draft, created with the samples
   const ENT_LABEL: Record<EntityType, string> = { construct: "construct", buffer: "buffer", sequencing_run: "sequencing run" };
   const ENT_TYPES: EntityType[] = ["construct", "buffer", "sequencing_run"];
   let entFields = $state<EntityFields | null>(null);
-  let dialog = $state<{ type: EntityType; value: string } | null>(null);
+  let dialog = $state<{ type: EntityType; value: string; mode: "new" | "existing" } | null>(null);
   /** Values the sheet names that are in neither the experiment, the lab registry nor this draft. */
   const unknown = $derived(draft ? ENT_TYPES.flatMap((t) => Object.entries(draft!.resolution[t] ?? {})
     .filter(([v, s]) => v && s === "missing")
@@ -216,9 +217,9 @@
     ...Object.entries(draft.resolution.construct ?? {}).filter(([, s]) => s !== "missing").map(([v]) => v),
     ...(draft.staged.construct ?? []).map((r) => String(r.disp_name ?? "")),
   ].filter(Boolean))] : []);
-  async function newEntry(type: EntityType, value = "") {
+  async function newEntry(type: EntityType, value = "", mode: "new" | "existing" = "new") {
     if (ro) return;
-    try { entFields ??= await api().entityFields(); dialog = { type, value }; }
+    try { entFields ??= await api().entityFields(); dialog = { type, value, mode }; }
     catch (e) { toast({ icon: "✕", title: "Couldn't open the form", body: (e as Error).message }); }
   }
   /** Saved: take the draft, then open the next unknown value, as 0.2 did. */
@@ -232,10 +233,49 @@
     const was = dialog!;
     dialog = null;
     draft = d;
-    toast({ icon: "＋", title: `Added ${ENT_LABEL[was.type]}`, body: registry ? WHERE[registry] : "It goes into this experiment when you import." });
+    toast({ icon: "＋", title: `Added ${ENT_LABEL[was.type]}`, body: registry ? WHERE[registry] : "It goes into this experiment and the lab registry when you import." });
     api().checkDraft(p).then((c) => (checks = c)).catch(() => {});
     const next = unknown.find((u) => !(u.type === was.type && u.value === was.value));
     if (next) setTimeout(() => newEntry(next.type, next.value), 200);
+  }
+  /** Assigned an existing construct: take the draft, then open the next unknown value. */
+  function assigned(d: Draft, ref: string, n: number, copied: KnownConstruct | null) {
+    const was = dialog!;
+    dialog = null;
+    draft = d;
+    const from = copied?.sources.find((s) => s.kind === "other")?.experiment;
+    toast({ icon: "✓", title: `${n} sample${n === 1 ? "" : "s"} now name ${ref}`,
+      body: copied ? `Copied from ${from ?? "another experiment"} with its numbering; it goes into this experiment and the lab registry when you import.` : `Was ${was.value}.` });
+    api().checkDraft(p).then((c) => (checks = c)).catch(() => {});
+    const next = unknown.find((u) => !(u.type === was.type && u.value === was.value));
+    if (next) setTimeout(() => newEntry(next.type, next.value, next.type === "construct" ? "existing" : "new"), 200);
+  }
+
+  // entry files (.construct, .buffer, .seqrun), as `nerd export entries` writes them
+  let filesOpen = $state(false);
+  let filesPath = $state("");
+  let filesBusy = $state(false);
+  let filesResult = $state<StagedFiles | null>(null);
+  async function pickEntries(folder: boolean) {
+    try {
+      const chosen = folder ? (await api().chooseFolder())?.path : await api().chooseFile();
+      if (chosen) filesPath = chosen;
+    } catch (e) { toast({ icon: "✕", title: "Nothing chosen", body: (e as Error).message }); }
+  }
+  async function stageFiles() {
+    const paths = filesPath.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (!paths.length || ro) return;
+    filesBusy = true;
+    try {
+      const r = await api().stageFiles(p, paths);
+      draft = r.draft;
+      filesResult = r.result;
+      const n = r.result.staged.length, bad = r.result.errors.length;
+      toast({ icon: bad ? "!" : "＋", title: `Added ${n} entr${n === 1 ? "y" : "ies"} from files`,
+        body: bad ? `${bad} file${bad === 1 ? "" : "s"} could not be added; see the list.` : "They go into this experiment and the lab registry when you import." });
+      api().checkDraft(p).then((c) => (checks = c)).catch(() => {});
+    } catch (e) { toast({ icon: "✕", title: "Not added", body: (e as Error).message }); }
+    finally { filesBusy = false; }
   }
   function unstage(type: EntityType, value: string) {
     mutate(() => api().unstageEntity(p, type, value));
@@ -500,8 +540,11 @@
               <div class="row wrap" style="gap:6px">
                 <span>{ENT_LABEL[u.type]} <b class="mono">{u.value}</b> <span class="faint">({u.rows} sample{u.rows === 1 ? "" : "s"})</span></span>
                 <button class="btn sm primary" disabled={ro} onclick={() => newEntry(u.type, u.value)}>＋ Create {ENT_LABEL[u.type]}…</button>
-                {#if u.type === "construct" && known && known !== u.value}
-                  <button class="btn sm" disabled={ro} onclick={() => fill("construct", known, badRows.filter((i) => draft!.rows[i].cells.construct.value === u.value))}>Use {known}</button>
+                {#if u.type === "construct"}
+                  {#if known && known !== u.value}
+                    <button class="btn sm" disabled={ro} onclick={() => fill("construct", known, badRows.filter((i) => draft!.rows[i].cells.construct.value === u.value))}>Use {known}</button>
+                  {/if}
+                  <button class="btn sm" disabled={ro} onclick={() => newEntry("construct", u.value, "existing")}>Use an existing construct…</button>
                 {/if}
               </div>
             {/each}
@@ -513,7 +556,25 @@
         <button class="btn ghost sm" disabled={ro} onclick={() => newEntry("construct")}>＋ Construct</button>
         <button class="btn ghost sm" disabled={ro} onclick={() => newEntry("buffer")}>＋ Buffer</button>
         <button class="btn ghost sm" disabled={ro} onclick={() => newEntry("sequencing_run")}>＋ Sequencing run</button>
+        <button class="btn ghost sm" disabled={ro} onclick={() => (filesOpen = !filesOpen)} aria-expanded={filesOpen}>⇪ From files…</button>
       </div>
+      {#if filesOpen}
+        <div class="entfiles">
+          <div class="muted">Add constructs, buffers and sequencing runs from <span class="mono">.construct</span>, <span class="mono">.buffer</span> and <span class="mono">.seqrun</span> files, or a folder of them (write them from an old <span class="mono">nerd.sqlite</span> with <span class="mono">nerd export entries --from-db FILE -o FOLDER</span>). A construct keeps its numbering.</div>
+          <div class="row wrap" style="gap:6px;margin-top:6px">
+            <textarea class="input mono grow" rows="1" bind:value={filesPath} placeholder="~/entries  (a folder, or files: one per line)" aria-label="Entry files or folder"></textarea>
+            <button class="btn sm" disabled={ro} onclick={() => pickEntries(true)}>Choose folder…</button>
+            <button class="btn sm" disabled={ro} onclick={() => pickEntries(false)}>Choose file…</button>
+            <button class="btn sm primary" disabled={ro || filesBusy || !filesPath.trim()} onclick={stageFiles}>{filesBusy ? "Adding…" : "Add"}</button>
+          </div>
+          {#if filesResult}
+            <div class="col" style="gap:2px;margin-top:6px;font-size:12px">
+              {#each filesResult.staged as s (s.file)}<div>✓ {ENT_LABEL[s.type]} <b class="mono">{s.value}</b> <span class="faint">{s.file}</span></div>{/each}
+              {#each filesResult.errors as x (x.file)}<div class="bad">✕ <span class="mono">{x.file}</span>: {x.error}{#if x.hint} <span class="faint">{x.hint}</span>{/if}</div>{/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
       {#if stagedList.length}
         <div class="row wrap" style="gap:6px;margin-top:8px">
           <span class="faint">New in this import:</span>
@@ -690,7 +751,7 @@
 {/if}
 
 {#if dialog && entFields && draft}
-  <EntityDialog experiment={p} type={dialog.type} value={dialog.value} fields={entFields} constructs={copyable}
-    onclose={() => (dialog = null)} onsaved={staged} />
+  <EntityDialog experiment={p} type={dialog.type} value={dialog.value} mode={dialog.mode} fields={entFields} constructs={copyable}
+    onclose={() => (dialog = null)} onsaved={staged} onassigned={assigned} />
 {/if}
 

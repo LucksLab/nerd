@@ -420,14 +420,15 @@ def test_new_constructs_and_buffers_go_to_the_lab_registry_on_import(root, tmp_p
     imported = svc.import_samples(root, revision=None)
     assert imported["ok"] is True
     assert sorted((item["kind"], item["name"]) for item in imported["added_to_lab"]) == [
-        ("buffer", "hepes"), ("construct", "WT")]
+        ("buffer", "hepes"), ("construct", "WT"), ("sequencing_run", "run1")]
     construct = yaml.safe_load(next((lab / "registry" / "constructs").glob("con_*.yaml")).read_text())
     assert (construct["name"], construct["disp_name"], construct["sequence"]) == ("WT", "wt", "aCGu")
     assert construct["added_by"] == h.OWNER
     buffer = yaml.safe_load((lab / "registry" / "buffers" / "buf_hepes.yaml").read_text())
     assert buffer["ph"] == 7.5 and buffer["components"] == [{"name": "HEPES", "concentration_m": 0.05}]
-    # Sequencing runs belong to the experiment: the lab registry has none.
-    assert not (lab / "registry" / "sequencing_runs").exists()
+    # Sequencing runs are lab entries too, under an ID from the run name.
+    run = yaml.safe_load((lab / "registry" / "sequencing_runs" / "seq_run1.yaml").read_text())
+    assert (run["run_name"], run["date"], run["sequencer"]) == ("run1", "260101", "MiSeq")
 
 
 def test_a_new_entry_that_clashes_with_the_lab_is_refused_when_staged(root, tmp_path):

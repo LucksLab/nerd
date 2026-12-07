@@ -9,11 +9,17 @@
    * from the sequence's case (lowercase primers, UPPERCASE target) or copies
    * another construct's sites and labels; cells can be typed or pasted
    * (tab-separated, as from a spreadsheet).
+   *
+   * For a construct the samples name (``value``), "Use an existing
+   * construct" assigns those samples one nerd already knows instead: the
+   * lab's, this experiment's, one staged in this import, or one from your
+   * other experiments (copied into this import with its numbering). A
+   * disp_name need not mean the same construct in every run.
    */
-  import type { Draft, EntityFields, EntityType, NtRow, RegistryStatus } from "../api/types";
+  import type { ConstructSource, Draft, EntityFields, EntityType, KnownConstruct, NtRow, RegistryStatus } from "../api/types";
   import { api } from "../stores/session.svelte";
 
-  let { experiment, type, value = "", fields, constructs = [], onclose, onsaved }: {
+  let { experiment, type, value = "", fields, constructs = [], mode = "new", onclose, onsaved, onassigned }: {
     experiment: string;
     type: EntityType;
     /** the name the samples use, filled in for a value the sheet names */
@@ -23,7 +29,45 @@
     constructs?: string[];
     onclose: () => void;
     onsaved: (d: Draft, registry: RegistryStatus) => void;
+    /** open on "Use an existing construct" */
+    mode?: "new" | "existing";
+    /** the samples naming `value` now name an existing construct (`ref`) */
+    onassigned?: (d: Draft, ref: string, rows: number, staged: KnownConstruct | null) => void;
   } = $props();
+
+  // ---- use an existing construct (only for a value the samples name)
+  const canAssign = $derived(type === "construct" && !!value && !!onassigned);
+  let tab = $state<"new" | "existing">("new");
+  let known = $state<KnownConstruct[] | null>(null);
+  let query = $state("");
+  let pickKey = $state("");
+  $effect(() => { tab = canAssign && mode === "existing" ? "existing" : "new"; });
+  $effect(() => {
+    if (tab !== "existing" || known) return;
+    api().knownConstructs(experiment).then((k) => { known = k; pickKey ||= k.find((c) => similar(c))?.key ?? ""; })
+      .catch((e) => (error = (e as Error).message));
+  });
+  const norm = (s: string | null | undefined) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  function similar(c: KnownConstruct) {
+    const v = norm(value);
+    return !!v && [c.disp_name, c.name].some((n) => { const x = norm(n); return !!x && (x.includes(v) || v.includes(x)); });
+  }
+  const shown = $derived((known ?? []).filter((c) => {
+    const q = query.trim().toLowerCase();
+    return !q || [c.disp_name, c.name, c.family, c.id, ...c.sources.map((s) => s.experiment)].some((x) => String(x ?? "").toLowerCase().includes(q));
+  }).sort((a, b) => Number(similar(b)) - Number(similar(a))));
+  const picked = $derived((known ?? []).find((c) => c.key === pickKey) ?? null);
+  const SOURCE: Record<ConstructSource["kind"], string> = { staged: "new in this import", experiment: "this experiment", lab: "lab", other: "" };
+  const sourceText = (s: ConstructSource) => (s.kind === "other" ? `from ${s.experiment ?? "another experiment"}` : SOURCE[s.kind]);
+  async function assign() {
+    if (!picked || !onassigned) return;
+    busy = "assign"; error = "";
+    try {
+      const r = await api().assignConstruct(experiment, value, picked.key);
+      onassigned(r.draft, r.ref, r.rows, r.staged ? picked : null);
+    } catch (e) { error = (e as Error).message; }
+    finally { busy = ""; }
+  }
 
   const TITLE: Record<EntityType, string> = { construct: "New construct", buffer: "New buffer", sequencing_run: "New sequencing run" };
   const NT_FIELDS = ["site", "base", "base_region"] as const;
@@ -94,10 +138,53 @@
 
 <div class="modal-bg" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}>
   <div class="modal ent" role="dialog" aria-label={TITLE[type]} style={type === "construct" ? "width:640px" : ""}>
-    <h2 style="margin:0 0 4px">{TITLE[type]}</h2>
+    <h2 style="margin:0 0 4px">{canAssign ? `Construct ${value}` : TITLE[type]}</h2>
+    {#if canAssign}
+      <div class="tabs7" role="tablist">
+        <button role="tab" aria-selected={tab === "existing"} class:on={tab === "existing"} onclick={() => (tab = "existing")}>Use an existing construct</button>
+        <button role="tab" aria-selected={tab === "new"} class:on={tab === "new"} onclick={() => (tab = "new")}>New construct</button>
+      </div>
+    {/if}
+    {#if tab === "existing"}
+      <div class="muted" style="margin-bottom:10px">
+        The samples name <b class="mono">{value}</b>, but a name need not mean the same construct in every run. Pick the construct these samples are: the lab's, this experiment's, or one from your other experiments (copied into this import with its numbering).
+      </div>
+      <input class="input" bind:value={query} placeholder="Search by name, family, ID or experiment…" aria-label="Search constructs" />
+      <div class="known">
+        {#if known === null}
+          <div class="faint" style="padding:8px">Loading constructs…</div>
+        {:else if !shown.length}
+          <div class="faint" style="padding:8px">{known.length ? "None match." : "nerd knows no construct yet: make a new one."}</div>
+        {:else}
+          {#each shown as c (c.key)}
+            <button class="kc" class:on={c.key === pickKey} onclick={() => (pickKey = c.key)} aria-label="Construct {c.disp_name}">
+              <span class="mono"><b>{c.disp_name}</b>{#if c.name && c.name !== c.disp_name} <span class="faint">· {c.name}</span>{/if}</span>
+              <span class="faint">{c.family ?? ""}{c.version ? ` v${c.version}` : ""} · {c.length} nt</span>
+              <span class="grow"></span>
+              {#each c.sources as s, i (i)}<span class="tag src-{s.kind}">{sourceText(s)}</span>{/each}
+            </button>
+          {/each}
+        {/if}
+      </div>
+      {#if picked}
+        <div class="preview">
+          <div class="mono seq">{picked.sequence}</div>
+          <div class="faint">
+            {picked.id ? `ID ${picked.id} · ` : ""}{picked.sites ? `sites ${picked.sites}` : "numbered 1… from the case"}
+            · samples will name it <b class="mono">{picked.ref}</b>{picked.ref === picked.id ? " (another construct has its disp_name)" : ""}
+            {#if picked.copy} · copied into this import, then into this experiment and the lab when you import{/if}
+          </div>
+        </div>
+      {/if}
+      {#if error}<div class="err" style="margin-top:8px">{error}</div>{/if}
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px">
+        <button class="btn ghost" onclick={onclose}>Cancel</button>
+        <button class="btn primary" disabled={!picked || !!busy} onclick={assign}>{busy === "assign" ? "Assigning…" : picked ? `Use ${picked.disp_name} for these samples` : "Pick a construct"}</button>
+      </div>
+    {:else}
     <div class="muted" style="margin-bottom:12px">
-      Created together with the samples when you import them{type === "sequencing_run" ? ", in this experiment" : ", in this experiment and in the lab registry"}. Samples name it by its <span class="mono">{lookup}</span>.
-      {#if type !== "sequencing_run"}nerd checks it against the lab registry first: {type === "construct" ? "a sequence already registered" : "a name already registered"} with other content is refused.{/if}
+      Created together with the samples when you import them, in this experiment and in the lab registry. Samples name it by its <span class="mono">{lookup}</span>.
+      nerd checks it against the lab registry first: {type === "construct" ? "a sequence" : type === "buffer" ? "a name" : "a run name"} already registered with other content is refused.
     </div>
     <div class="col" style="gap:10px">
       {#each list as f (f.name)}
@@ -157,6 +244,7 @@
       <button class="btn ghost" onclick={onclose}>Cancel</button>
       <button class="btn primary" disabled={!!busy} onclick={save}>{busy === "save" ? "Saving…" : `Add ${type.replace("_", " ")}`}</button>
     </div>
+    {/if}
   </div>
 </div>
 
@@ -168,4 +256,15 @@
   .nt tr.r0 td, .nt tr.r2 td { background: var(--surface-2); }
   .nt th { position: sticky; top: 0; background: var(--surface); }
   .err { color: var(--fail); }
+  .tabs7 { display: flex; gap: 4px; margin: 6px 0 12px; border-bottom: 1px solid var(--line); }
+  .tabs7 button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--muted, inherit); font: inherit; }
+  .tabs7 button.on { border-bottom-color: var(--accent, currentColor); color: inherit; font-weight: 600; }
+  .known { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 8px; }
+  .kc { display: flex; width: 100%; gap: 8px; align-items: center; flex-wrap: wrap; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 6px 10px; cursor: pointer; font: inherit; color: inherit; }
+  .kc:last-child { border-bottom: 0; }
+  .kc:hover { background: var(--surface-2); }
+  .kc.on { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent, currentColor); }
+  .grow { flex: 1; }
+  .preview { margin-top: 10px; }
+  .seq { word-break: break-all; font-size: 12px; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; margin-bottom: 4px; }
 </style>

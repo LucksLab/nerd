@@ -14,7 +14,8 @@ between them:
   ``status``, ``task_id``, ``run_dir``, ``store``, ``summary`` and, for a
   dry run, ``plan`` (``plan["inputs"]`` is the import's report).
 
-``create_samples``, ``create_nmr`` and ``create_group`` do both. The
+``create_samples``, ``create_entries`` (construct, buffer and sequencing
+run files), ``create_nmr`` and ``create_group`` do both. The
 ``list_*`` functions read every store file and write nothing.
 """
 
@@ -101,6 +102,36 @@ def prepare_samples(source: PathLike, *, label: Optional[str] = None,
     # import, so the CLI, the web UI and `nerd samples check` agree on every column.
     request.task_kwargs = {"inputs": load_sheet_inputs(path), "origin": path}
     return request
+
+
+def prepare_entries(paths: Sequence[PathLike], *, label: Optional[str] = None,
+                    project: ProjectLike = None) -> CreateRequest:
+    """Entry files (``.construct``, ``.buffer``, ``.seqrun``) and folders of them, as one import, checked.
+
+    The import adds the constructs and buffers to the lab registry (when a
+    lab is joined) and everything to the experiment, all or nothing, with
+    the checks every import makes (see :mod:`nerd.inputs.entries`).
+    """
+    from nerd.inputs.entries import read_entry_files
+    from nerd.services.common import find_project
+    from nerd.utils.config import LoadedConfig
+
+    sections = read_entry_files(paths)
+    root = Path(find_project(project).root)
+    data = {"run": {"label": label or "entries"}, "create": {key: [dict(row) for row in rows]
+                                                             for key, rows in sections.items()}}
+    # Built in memory, placed in the experiment for the path rule; each row names its own file.
+    config = LoadedConfig(data, root / ".nerd" / "entries.yaml")
+    request = _check("samples", config, root)
+    request.task_kwargs = {"inputs": sections, "origin": root / ".nerd" / "entries.yaml"}
+    return request
+
+
+def create_entries(paths: Sequence[PathLike], *, label: Optional[str] = None, project: ProjectLike = None,
+                   person: Optional[str] = None, dry_run: bool = False):
+    """Import entry files (:func:`prepare_entries`, then :func:`run_create`)."""
+    return run_create(prepare_entries(paths, label=label, project=project), project=project, person=person,
+                      dry_run=dry_run)
 
 
 def folder_message(path: Path) -> str:

@@ -1,4 +1,4 @@
-"""The lab registry: constructs, buffers, additives, probes and people.
+"""The lab registry: constructs, buffers, additives, probes, people and sequencing runs.
 
 Each entry is one YAML file, ``<lab>/registry/<type>s/<id>.yaml``, named by
 its global ID (:mod:`nerd.ids`). The ID comes from the content, so two
@@ -6,7 +6,8 @@ people who add the same thing get the same file:
 
 * a construct's ID hashes its sequence (case, whitespace and U/T ignored);
 * a buffer, additive, probe or person's ID is a slug of its name (a
-  person's of their NetID).
+  person's of their NetID);
+* a sequencing run's ID is a slug of its run_name.
 
 Adding an entry that is already there with the same content does nothing
 (a construct's sequence compares as its ID does, ignoring case, whitespace
@@ -85,6 +86,8 @@ class RegistryResult:
 def normalize_kind(text: str) -> str:
     """``construct`` or ``constructs`` -> ``construct`` (people -> person)."""
     value = str(text or "").strip().lower()
+    value = {"seqrun": "sequencing_run", "seqruns": "sequencing_runs", "run": "sequencing_run",
+             "runs": "sequencing_runs"}.get(value, value)
     for kind, folder in REGISTRY_TYPES.items():
         if value in (kind, folder):
             return kind
@@ -207,6 +210,16 @@ def person_entry(*, name: str, netid: str) -> Dict[str, Any]:
             "name": str(name).strip(), "netid": netid}
 
 
+def sequencing_run_entry(*, run_name: str, date: str, sequencer: str, run_manager: str) -> Dict[str, Any]:
+    """A sequencing run: its run_name (the ID is a slug of it), date (YYMMDD), sequencer and run manager."""
+    values = {"run_name": run_name, "date": date, "sequencer": sequencer, "run_manager": run_manager}
+    for key, value in values.items():
+        if not str(value or "").strip():
+            raise SettingsError("A sequencing run needs --%s." % key.replace("_", "-"))
+    values = {key: str(value).strip() for key, value in values.items()}
+    return dict({"id": _id_or_error(ids.run_id, values["run_name"]), "type": "sequencing_run"}, **values)
+
+
 def content(entry: Dict[str, Any]) -> Dict[str, Any]:
     return {key: value for key, value in entry.items() if key not in META_FIELDS}
 
@@ -263,6 +276,8 @@ def add_entry(lab_root: Path, entry: Dict[str, Any], *, added_by: str,
             return RegistryResult("unchanged", kind, entry["id"], path, existing)
         how = ("the ID comes from the sequence, so this sequence is already registered "
                "as %r" % existing.get("name")) if kind == "construct" else \
+            ("the ID comes from the run name, so correct the date, sequencer or run manager to match, "
+             "or use the existing entry") if kind == "sequencing_run" else \
             "the ID comes from the name, so pick another name or use the existing entry"
         raise SettingsError(
             "%s %s is already in the registry with different content: %s." % (
@@ -297,7 +312,7 @@ def list_entries(lab_root: Path, kind: Optional[str] = None) -> List[Dict[str, A
     order = list(REGISTRY_TYPES)
     entries.sort(key=lambda item: (order.index(item.get("type", "construct"))
                                    if item.get("type") in order else len(order),
-                                   str(item.get("name", "")).lower(), item["id"]))
+                                   str(item.get("name") or item.get("run_name") or "").lower(), item["id"]))
     return entries
 
 
@@ -319,4 +334,6 @@ def describe(entry: Dict[str, Any]) -> str:
         return str(entry.get("kind"))
     if kind == "person":
         return str(entry.get("netid"))
+    if kind == "sequencing_run":
+        return "%s, %s, %s" % (entry.get("date"), entry.get("sequencer"), entry.get("run_manager"))
     return ""

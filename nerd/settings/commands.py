@@ -31,7 +31,7 @@ _ERRORS = (NerdUserError, OSError)
 lab_app = typer.Typer(no_args_is_help=True,
                       help="The lab folder: shared settings and the registry.")
 lab_add_app = typer.Typer(no_args_is_help=True,
-                          help="Add a construct, buffer, additive or probe to the lab registry.")
+                          help="Add a construct, buffer, additive, probe or sequencing run to the lab registry.")
 lab_registry_app = typer.Typer(no_args_is_help=True, help="Read the lab registry.")
 project_app = typer.Typer(no_args_is_help=True, help="Create, open and list experiments.")
 executor_app = typer.Typer(no_args_is_help=True,
@@ -243,10 +243,52 @@ def lab_join(
     _emit(payload, json_output, human)
 
 
+@lab_app.command("import")
+def lab_import(
+    paths: List[Path] = typer.Argument(..., metavar="FILE_OR_FOLDER...",
+                                       help=".construct, .buffer and .seqrun files, or folders of them."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Check every file; write nothing."),
+    lab: Optional[Path] = _LAB,
+    json_output: bool = _JSON,
+):
+    """Add constructs, buffers and sequencing runs from entry files to the lab registry, all or nothing.
+
+    Write entry files with `nerd export entries`. An entry already in the lab
+    with the same content is unchanged; one with the same ID and other content
+    stops the import.
+    """
+    try:
+        payload = services.lab_import(paths, lab=lab, dry_run=dry_run)
+    except _ERRORS as exc:
+        _fail("Lab import failed", exc, json_output)
+
+    def human(data: Dict[str, Any]) -> None:
+        for item in data["entries"]:
+            label = "%s %s (%s)" % (item["type"], item.get("id", ""), item.get("name", "")) if item.get("id") \
+                else item["type"]
+            note = " - %s" % item["note"] if item.get("note") else ""
+            verb = item["status"]
+            if verb == "added" and not data["written"]:
+                verb = "would add"
+            typer.echo("%s: %s  [%s]%s" % (verb, label, item["file"], note))
+        for error in data["errors"]:
+            typer.echo("error: %s: %s" % (error["file"], error["error"]), err=True)
+            if error.get("hint"):
+                typer.echo("  hint: %s" % error["hint"], err=True)
+        if data["errors"]:
+            typer.echo("Nothing was added to the lab.", err=True)
+        elif data["dry_run"]:
+            typer.echo("dry run: nothing written")
+
+    _emit(payload, json_output, human)
+    if not payload["ok"]:
+        raise typer.Exit(code=1)
+
+
 def _report_entry(result, json_output: bool) -> None:
     def human(data: Dict[str, Any]) -> None:
         entry = data["entry"]
-        label = entry.get("name", data["id"])
+        label = entry.get("name") or entry.get("run_name") or data["id"]
         if data["status"] == "added":
             typer.echo("added %s %s (%s)" % (data["type"], data["id"], label))
         else:
@@ -288,6 +330,24 @@ def lab_add_buffer(
     """Add a buffer with its pH and components."""
     try:
         result = services.lab_add("buffer", lab=lab, name=name, ph=ph, components=component)
+    except _ERRORS as exc:
+        _fail("Lab add failed", exc, json_output)
+    _report_entry(result, json_output)
+
+
+@lab_add_app.command("seqrun")
+def lab_add_seqrun(
+    run_name: str = typer.Option(..., "--run-name", help="The run's name, e.g. 260904_VH01990; its ID is a slug of it."),
+    date: str = typer.Option(..., "--date", help="The run date, YYMMDD."),
+    sequencer: str = typer.Option(..., "--sequencer", help="The sequencer, e.g. NextSeq."),
+    run_manager: str = typer.Option(..., "--run-manager", help="Who ran it."),
+    lab: Optional[Path] = _LAB,
+    json_output: bool = _JSON,
+):
+    """Add a sequencing run, so every experiment's samples can name it."""
+    try:
+        result = services.lab_add("sequencing_run", lab=lab, run_name=run_name, date=date,
+                                  sequencer=sequencer, run_manager=run_manager)
     except _ERRORS as exc:
         _fail("Lab add failed", exc, json_output)
     _report_entry(result, json_output)
@@ -341,7 +401,7 @@ def lab_registry_list(
         typer.echo("lab: %s (%s)" % (data["lab"]["name"], data["lab"]["path"]))
         for entry in data["entries"]:
             typer.echo("%-9s %-24s %-24s %s  [%s]" % (
-                entry.get("type"), entry["id"], entry.get("name", "-"), describe(entry),
+                entry.get("type"), entry["id"], entry.get("name") or entry.get("run_name") or "-", describe(entry),
                 entry.get("added_by", "-")))
         typer.echo("%d entr%s" % (data["count"], "y" if data["count"] == 1 else "ies"))
 

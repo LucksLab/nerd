@@ -8,6 +8,7 @@ Full key reference: [reference/create.md](../reference/create.md) (generated fro
 nerd create samples PATH/TO/config.yaml             # a create config
 nerd create samples PATH/TO/config.yaml --dry-run   # show what would be imported; writes nothing
 nerd create samples PATH/TO/samples.csv             # a sample sheet, without a YAML config
+nerd create entries entries/                        # .construct, .buffer and .seqrun files (see entries.md)
 nerd create nmr PATH/TO/nmr_config.yaml             # a config with an nmr_create: block
 nerd create group LABEL --varies time --samples A,B # a new reaction group of imported samples
 ````
@@ -75,9 +76,9 @@ Inline mode is best for small test cases; CSV mode scales better for large studi
 
 ---
 
-## Registry entries: constructs, buffers, probes, additives
+## Registry entries: constructs, buffers, sequencing runs, probes, additives
 
-Constructs, buffers, probes and additives are registry entries. A sample names them (by `name`, `disp_name` or ID), and `create` resolves each reference, in order, against:
+Constructs, buffers, sequencing runs, probes and additives are registry entries (a sequencing run's ID is `seq_` + a slug of its run name; runs imported by 0.3.6 and older keep their older IDs and are matched by run name). A sample names them (by `name`, `disp_name` or ID), and `create` resolves each reference, in order, against:
 
 1. the definitions in this import;
 2. the copies already in the experiment's inputs store;
@@ -85,6 +86,8 @@ Constructs, buffers, probes and additives are registry entries. A sample names t
 4. nerd's built-in entries: the probes `dms` and `etoh` (the untreated control).
 
 So a new user can import without a lab: a sheet whose probes are `dms` and `etoh` needs no probe definitions. A lab's own entry always wins over a built-in one.
+
+To bring constructs, buffers and sequencing runs over from an old database or another experiment, write them as entry files with `nerd export entries` and import them with `nerd create entries`; see [Entry files](entries.md).
 
 Each used entry is copied into the experiment, so the experiment keeps working without the lab folder. With a lab joined, the import's own definitions are also added to the lab registry. Without one they stay in the experiment, with a warning; join a lab later and import again to add them. A definition that differs from the lab's entry with the same ID is an error: registry entries are never changed in place.
 

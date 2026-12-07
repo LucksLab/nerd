@@ -21,6 +21,7 @@ const ROUTES: [string, string, RegExp][] = [
   ["settings", "#/settings", /user\.netid/],
   ["lab accepted", "#/lab", /Accepted results/],
   ["lab registry", "#/lab?tab=registry&kind=buffers", /composition/],
+  ["lab sequencing runs", "#/lab?tab=registry&kind=seqruns", /260904_VH01990/],
   ["count list", `#/p/${P}/count`, /Mutation count|sequencing/i],
   ["count page", `#/p/${P}/count?rx=`, /./],
   ["group list", `#/p/${P}/group`, /10_1/],
@@ -175,6 +176,40 @@ test("create wizard: create a construct and a sequencing run the sheet names", a
   await run.getByRole("button", { name: "Add sequencing run" }).click();
   await expect(view).toContainText("MiSeq_261207");
   await page.screenshot({ path: "test-results/details-step.png", fullPage: true });
+});
+
+test("create wizard: assign an existing construct, and add entries from files", async ({ page }) => {
+  await open(page, `#/p/${P}/import?step=source`);
+  await page.getByRole("button", { name: "List folder and pair reads" }).click();
+  await page.getByRole("link", { name: /Extract from names/ }).first().click();
+  await page.getByRole("button", { name: "Apply to table" }).click();
+  const view = page.locator("#view");
+  await page.getByRole("link", { name: /Fill details/ }).first().click();
+  await page.getByRole("button", { name: /Use an existing construct/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New construct" });
+  await expect(dialog.getByRole("tab", { name: "Use an existing construct" })).toHaveAttribute("aria-selected", "true");
+  await dialog.getByLabel("Search constructs").fill("hiv");
+  await dialog.getByRole("button", { name: "Construct HIV_wt" }).click();
+  await expect(dialog).toContainText("from 01.075.probe_more_HIV");
+  await dialog.screenshot({ path: "test-results/use-existing-construct.png" });
+  await dialog.getByRole("button", { name: "Use HIV_wt for these samples" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(view).not.toContainText("Not in this experiment or the lab registry yet");
+  await expect(view).toContainText("New in this import:");
+
+  await page.getByRole("button", { name: /From files/ }).click();
+  await page.getByLabel("Entry files or folder").fill("~/entries");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(view).toContainText("DEL14");
+  await expect(view).toContainText("nt_info base 31 is G");
+});
+
+test("lab registry: add a sequencing run", async ({ page }) => {
+  await open(page, "#/lab?tab=registry&kind=seqruns");
+  await page.getByRole("button", { name: "Add sequencing run…" }).click();
+  for (const [f, v] of [["Run name", "261207_M05164"], ["Date (YYMMDD)", "261207"], ["Sequencer", "MiSeq"], ["Run manager", "EKC"]]) await page.getByLabel(f).fill(v);
+  await page.getByRole("button", { name: "Add to the lab registry" }).click();
+  await expect(page.locator("#view")).toContainText("261207_M05164");
 });
 
 test("interpret compare: tick two, compare", async ({ page }) => {

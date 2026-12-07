@@ -9,7 +9,7 @@
  */
 import type { Api } from "./api";
 import type {
-  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, Folder, NewExperiment, RegistryKind, SheetImported, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExperimentHeader, ExperimentKind, ExperimentSummary, HistoryEvent,
+  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownConstruct, StagedFiles, Folder, NewExperiment, RegistryKind, SheetImported, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExperimentHeader, ExperimentKind, ExperimentSummary, HistoryEvent,
   Id, ImportOutcome, Inputs, Kdeg, KdegContext, Ladder, Me, PatternPreview, Progress, ProgressState, Registry, Residuals, Result,
   ResultQuery, ResultSummary, RunRequest, ServerEvent, Settings, SheetColumn, StageRequest, Staged, Step, StepProgress, StepSpec, Task,
   TaskState, Token, Tree, TreeGroup, TreeNmrReaction, TreeReaction, TreeSample, TreeSeries,
@@ -568,6 +568,15 @@ export class HttpApi implements Api {
   }
   ntRows = (e: string, sequence: string, copyFrom?: string) =>
     post<{ nt_rows: NtRow[]; source: string }>(`${E(e)}/draft/nt-rows`, { sequence, copy_from: copyFrom || null });
+  async stageFiles(e: string, paths: string[]) {
+    const r = await this.change(e, "/stage-files", { paths });
+    return { draft: draftOf(this.drafts.get(e)!), result: r.result as StagedFiles };
+  }
+  knownConstructs = async (e: string): Promise<KnownConstruct[]> => (await get<{ constructs: KnownConstruct[] }>(`${E(e)}/draft/constructs`)).constructs;
+  async assignConstruct(e: string, value: string, key: string) {
+    const r = await this.change(e, "/assign", { entity_type: "construct", value, key });
+    return { draft: draftOf(this.drafts.get(e)!), ref: r.result.ref as string, rows: r.result.rows as number, staged: !!r.result.staged };
+  }
   async findGroups(e: string): Promise<Draft> {
     await this.change(e, "/groups/find", {});
     return draftOf(this.drafts.get(e)!);

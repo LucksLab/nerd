@@ -388,7 +388,7 @@ def experiment_inputs(root: Path) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def lab_registry(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """The joined lab's registry, ``{constructs, buffers, additives, probes, people}``.
+    """The joined lab's registry, ``{constructs, buffers, additives, probes, people, sequencing_runs}``.
 
     Items have the shapes of the ``registry`` block of
     :func:`experiment_inputs`: the lab's entries are copied into an in-memory
@@ -429,9 +429,15 @@ def lab_registry(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, An
             ids[entry.kind].add(entry.id)
         conn.executemany("INSERT OR IGNORE INTO people (id, netid, name) VALUES (?, ?, ?)",
                          [(p["id"], p["id"].split("_", 1)[1], p["name"]) for p in people])
-        return _registry(conn, ids["construct"], ids["buffer"], ids["additive"], ids["probe"])
+        found = _registry(conn, ids["construct"], ids["buffer"], ids["additive"], ids["probe"])
     finally:
         conn.close()
+    found["sequencing_runs"] = [
+        {"id": entry.id, "name": entry.content["run_name"], "date": entry.content["date"],
+         "sequencer": entry.content["sequencer"], "run_manager": entry.content["run_manager"],
+         "added_by": entry.added_by}
+        for entry in sorted(reg.lab_runs(lab_root, issues), key=lambda e: (e.content["date"], e.content["run_name"]))]
+    return found
 
 
 # ---------------------------------------------------------------------------

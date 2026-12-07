@@ -104,7 +104,7 @@ def test_settings(api_experiment):
 
 def test_lab_registry(api_experiment):
     body = api_experiment.client.get("/api/lab/registry").json()
-    assert set(body) == {"constructs", "buffers", "additives", "probes", "people"}
+    assert set(body) == {"constructs", "buffers", "additives", "probes", "people", "sequencing_runs"}
     inputs = api_experiment.client.get("%s/inputs" % api_experiment.base).json()["registry"]
     assert {c["id"] for c in inputs["constructs"]} <= {c["id"] for c in body["constructs"]}
     construct = body["constructs"][0]

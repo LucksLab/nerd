@@ -114,7 +114,7 @@ def test_lab_registry_lists_the_labs_entries_as_the_inputs_do(experiment):
 
     registry.add_entry(experiment.project.lab, registry.person_entry(name="S. M. F.", netid="smf"), added_by="smf")
     lab = who.lab_registry()
-    assert set(lab) == {"constructs", "buffers", "additives", "probes", "people"}
+    assert set(lab) == {"constructs", "buffers", "additives", "probes", "people", "sequencing_runs"}
     inputs = who.experiment_inputs(experiment.root)["registry"]
     for kind in ("constructs", "buffers", "probes"):
         for item in inputs[kind]:

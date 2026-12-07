@@ -9,7 +9,8 @@ from typing import Any, List, Optional
 
 import typer
 
-from nerd.commands.common import PROJECT_OPTION, fail, open_reader, task_id_arg
+from nerd.commands.common import PROJECT_OPTION, fail, open_reader, resolve_project, task_id_arg
+from nerd.errors import NerdUserError
 
 export_app = typer.Typer(no_args_is_help=True,
                          help="Export results as CSV (the most recent usable result of each subject).")
@@ -116,6 +117,66 @@ def export_nmr(
     """Export NMR kinetic fits (kdeg or kadd per reaction)."""
     _export(ctx, "nmr_kinetic_fit", output, project, owner, names="NMR reaction IDs",
             reactions=reactions or None, all_reactions=all_reactions, task_id=task_id)
+
+
+@export_app.command("entries")
+def export_entries(
+    ctx: typer.Context,
+    output: Path = typer.Option(..., "--output", "-o", help="Folder to write the entry files into."),
+    from_db: Optional[Path] = typer.Option(
+        None, "--from-db", help="A nerd 0.2 nerd.sqlite or a 0.3 inputs.sqlite (default: this experiment's)."),
+    from_lab: bool = typer.Option(False, "--lab", help="Export the lab registry's constructs, buffers and sequencing runs."),
+    kind: Optional[str] = typer.Option(
+        None, "--kind", help="construct, buffer, seqrun or a comma-separated list (default: all)."),
+    name: Optional[str] = typer.Option(None, "--name", help="Only these names or disp_names, comma-separated."),
+    force: bool = typer.Option(False, "--force", help="Replace entry files that already exist."),
+    json_output: bool = typer.Option(False, "--json", help="Write only JSON to stdout."),
+    project: Optional[Path] = PROJECT_OPTION,
+) -> None:
+    """Write constructs, buffers and sequencing runs as .construct, .buffer and .seqrun files.
+
+    One small YAML file per entry, named from its disp_name (or run name).
+    A construct keeps its numbering (sites and regions). Import them with
+    `nerd create entries` (an experiment) or `nerd lab import` (the lab).
+    """
+    import json
+
+    from nerd.inputs import entries
+
+    try:
+        kinds = [entries.normalize_kind(part) for part in (kind or "").split(",") if part.strip()] \
+            or list(entries.SECTION)
+        skipped: List[str] = []
+        if from_lab and from_db is not None:
+            typer.echo("Error: Choose one of --from-db and --lab.", err=True)
+            raise typer.Exit(code=2)
+        if from_lab:
+            from nerd.settings.services import current_lab
+
+            lab = current_lab(None)
+            records, source = entries.from_lab(lab.root, kinds, skipped), "lab %s" % lab.root
+        else:
+            path = from_db if from_db is not None else resolve_project(ctx, project).inputs_store
+            records, source = entries.from_database(path, kinds, skipped), str(Path(path).expanduser())
+        chosen = entries.select(records, (name or "").split(","))
+        if name and not chosen:
+            raise NerdUserError("No entry in %s is named %s." % (source, name),
+                                hint="Leave --name out to export every entry.")
+        report = entries.export_entries(chosen, output, source=source, force=force)
+        report.skipped[:0] = skipped
+    except typer.Exit:
+        raise
+    except Exception as exc:
+        fail(ctx, "Export failed", exc)
+    if json_output:
+        typer.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return
+    plural = {"construct": "constructs", "buffer": "buffers", "sequencing_run": "sequencing runs"}
+    counts = ", ".join("%d %s" % (count, plural[k] if count != 1 else k.replace("_", " "))
+                       for k, count in report.counts.items()) or "nothing"
+    typer.echo("Wrote %s to %s" % (counts, Path(output).expanduser()))
+    for line in report.skipped:
+        typer.echo("skipped: %s" % line, err=True)
 
 
 @export_app.command("probe_timecourse", hidden=True,
