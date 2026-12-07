@@ -479,7 +479,7 @@
   <span class="md-ellipsis">
     
   
-    Running NERD on Quest
+    Quest only: running on a login node
   
 
     
@@ -694,6 +694,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Use the web interface">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-older-workspaces-nerd-webui" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The older workspaces: nerd webui
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1760,6 +1777,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Use the web interface">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-older-workspaces-nerd-webui" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The older workspaces: nerd webui
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1870,20 +1904,18 @@ scripts.</p>
 <li>Everything else: the most specific layer that sets a key wins.</li>
 </ul>
 <h2 id="set-up-once-per-computer">Set up once per computer</h2>
-<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup<span class="w"> </span>--name<span class="w"> </span><span class="s2">"Ada Lovelace"</span><span class="w"> </span>--netid<span class="w"> </span>abc123
-nerd<span class="w"> </span>lab<span class="w"> </span>join<span class="w">          </span><span class="c1"># LucksLab/DataDrop/nerd_main in your Dropbox</span>
-</code></pre></div>
-
-<p><code>nerd setup</code> writes <code>[user]</code> to your user config (pass <code>--lab PATH</code> to join a
-lab at the same time). <code>nerd lab join</code> checks that the folder has a valid
-<code>lab.toml</code>, records it, and adds you to the lab's <code>registry/people/</code>. Neither
-command prompts. See <a href="../../cli/setup/">setup</a> and <a href="../../cli/lab/">lab</a>.</p>
+<p><a href="../quest-setup/">Setting up nerd on a Mac for Quest</a> walks through it:
+<code>nerd setup</code> writes <code>[user]</code> to your user config and can join a lab and add
+the Quest executor; <code>nerd lab join</code> joins a lab later. See
+<a href="../../cli/setup/">setup</a> and <a href="../../cli/lab/">lab</a> for every option.</p>
 <p>nerd works without either: a missing user config is empty, and with no lab
 joined the lab layer is empty. When the joined lab folder is missing or
 cannot be read (Dropbox has not synced it yet), loading an experiment prints one
 warning naming the path and goes on without the lab's executors, defaults
 and QC thresholds. A <code>lab.toml</code> that is there but invalid is an error.</p>
 <h2 id="create-an-experiment">Create an experiment</h2>
+<p><a href="../quest-new-experiment/">Starting a new experiment</a> walks through a first
+experiment end to end; this section gives the details.</p>
 <p>Experiment names may be any non-empty string. NERD uses the directory basename by
 default, so informal names such as <code>test</code> work without additional options.
 Lucks Lab members are encouraged to use uppercase three-letter researcher
@@ -1981,7 +2013,7 @@ Besides the user config, a computer can override it with an environment
 variable, which wins over every file: convert the executor name to uppercase
 and replace punctuation with underscores.</p>
 <div class="codehilite"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">NERD_SSH_HOST_QUEST</span><span class="o">=</span>quest-login
-nerd<span class="w"> </span>webui<span class="w"> </span>create
+nerd<span class="w"> </span>ui
 </code></pre></div>
 
 <p>That computer will use <code>ssh quest-login</code> everywhere the <code>quest</code> executor is
@@ -2175,12 +2207,16 @@ records are clearer in a sheet than as hundreds of YAML entries. Other starter
 configs keep scientific selections and model parameters in YAML. Templates do
 not invent credentials or cluster allocations.</p>
 <h2 id="use-the-web-interface">Use the web interface</h2>
-<p>The web UI is part of every install. Launch the helper anywhere inside an
-initialized experiment:</p>
-<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>webui<span class="w"> </span>create
+<p>The web app is part of every install. Start it anywhere inside an experiment:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>ui
 </code></pre></div>
 
-<p>The Web UI has four focused workspaces:</p>
+<p>It opens <code>http://127.0.0.1:8424/</code> and does every step from importing samples
+to accepting fits, on the same experiment files as the Terminal. See
+<a href="../quest-new-experiment/">Starting a new experiment</a>, which shows each step
+in the web app and the Terminal, and <a href="../../cli/ui/">ui</a> for its options.</p>
+<h3 id="the-older-workspaces-nerd-webui">The older workspaces: <code>nerd webui</code></h3>
+<p><code>nerd webui</code> still serves the four 0.2 workspaces:</p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>webui<span class="w"> </span>create<span class="w">  </span><span class="c1"># build sample sheets and import them into the experiment</span>
 nerd<span class="w"> </span>webui<span class="w"> </span>edit<span class="w">    </span><span class="c1"># browse the experiment's inputs (read-only for now)</span>
 nerd<span class="w"> </span>webui<span class="w"> </span>view<span class="w">    </span><span class="c1"># browse the experiment's inputs and results, read-only</span>

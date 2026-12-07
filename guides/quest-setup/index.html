@@ -692,7 +692,7 @@
   <span class="md-ellipsis">
     
   
-    Running NERD on Quest
+    Quest only: running on a login node
   
 
     
@@ -1895,7 +1895,9 @@ checks on it, and brings the results back. You do not need ShapeMapper,
 Docker or Singularity on your Mac.</p>
 <p>You set up <strong>once per computer</strong>. After that, follow
 <a href="../quest-new-experiment/">Starting a new experiment</a> for each experiment.
-There you can work in the web app, in the Terminal, or both.</p>
+There you can work in the web app, in the Terminal, or both.
+To run nerd on a Quest login node instead of a Mac, follow
+<a href="../quest-local-user/">Running nerd while logged into Quest</a>.</p>
 <p>The whole setup, in order:</p>
 <div class="codehilite"><pre><span></span><code>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
 ssh<span class="w"> </span>abc123@login.quest.northwestern.edu<span class="w">        </span><span class="c1"># log into Quest once, by hand</span>
@@ -1904,9 +1906,10 @@ nerd<span class="w"> </span>lab<span class="w"> </span>join<span class="w">     
 nerd<span class="w"> </span>ui<span class="w">                                        </span><span class="c1"># check that the web app opens</span>
 </code></pre></div>
 
-<p>Setup happens in the Terminal. The web app has first-run screens (user menu ›
-<strong>First-run setup</strong>) that show what nerd knows and test the Quest connection.
-They do not save anything yet.</p>
+<p><code>nerd setup</code> in the Terminal does all of it. The web app's first-run screens
+(user menu › <strong>First-run setup</strong>) save your name and NetID, join the lab and
+record your SSH alias, but do not add an SSH alias to <code>~/.ssh/config</code> or
+create the Quest folders: run <code>nerd setup</code> for those.</p>
 <h2 id="before-you-begin">Before you begin</h2>
 <p>You need:</p>
 <ul>
@@ -1962,15 +1965,15 @@ approve the Duo request. Then return to your Mac with <code>exit</code>.</p>
 <p><code>nerd setup</code> asks a few questions. Press Enter to keep the value shown in a
 question; Ctrl-C stops at any point. A session looks like this:</p>
 <div class="codehilite"><pre><span></span><code>nerd setup: who you are, your lab, and Quest. Press Enter to keep a shown value.
-? Your full name (as labmates know you) Ada Lovelace
+? Your full name (as labmates know you) Jay Bee Ell
 ? Your NetID abc123
-Found the lab folder in your Dropbox: /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
-? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
+Found the lab folder in your Dropbox: /Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
+? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) /Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
 Joining Lucks Lab: the quest executor (account b1044, partition buyin); a registry of ...
 ? Do you run jobs on Quest? Yes
 
 Quest: nerd sends long jobs to Quest over SSH, as you, with your own ssh. It never asks for or stores your password.
-No Host in /Users/ada/.ssh/config reaches login.quest.northwestern.edu. nerd can add this one:
+No Host in /Users/jbe/.ssh/config reaches login.quest.northwestern.edu. nerd can add this one:
 
 Host quest
     HostName login.quest.northwestern.edu
@@ -1982,7 +1985,7 @@ Host quest
     ControlPersist 15m
 
 It holds no password. You log in yourself, once; ControlMaster then reuses that login for 15 minutes, so nerd's own connections need no password.
-? Add this block to /Users/ada/.ssh/config? Yes
+? Add this block to /Users/jbe/.ssh/config? Yes
 nerd could not connect to quest without a prompt: abc123@login.quest.northwestern.edu: Permission denied (...)
 Open another Terminal window and run `ssh quest` once: log in with your password (and Duo). ...
 ? Try the connection again? Yes
@@ -1999,9 +2002,9 @@ nerd keeps each task's work in one folder on Quest, and the ShapeMapper image in
 ? Create these folders on Quest now (mkdir -p)? Yes
 Created (or found) /scratch/abc123/nerd-runs, /scratch/abc123/nerd-container-cache on quest.
 
-Saved to /Users/ada/.config/nerd/config.toml.
-  You: Ada Lovelace (abc123)
-  Lab: Lucks Lab (/Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main)
+Saved to /Users/jbe/.config/nerd/config.toml.
+  You: Jay Bee Ell (abc123)
+  Lab: Lucks Lab (/Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main)
   Jobs: connected to quest; sbatch, squeue, sacct and scancel are available
   Folders: /scratch/abc123/nerd-runs exists and is writable; ...
   Containers: the ShapeMapper image is not prepared yet (hint: Run `nerd image prepare shapemapper CONFIG --profile quest` once (a large download).)
@@ -2049,7 +2052,7 @@ name, NetID, lab, SSH alias and folders. Nothing in it is a password. Run
 to go through Quest again.</p>
 <p>Without a terminal (in a script), <code>nerd setup</code> asks nothing; give the answers
 as flags:</p>
-<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup<span class="w"> </span>--name<span class="w"> </span><span class="s2">"Ada Lovelace"</span><span class="w"> </span>--netid<span class="w"> </span>abc123<span class="w"> </span>--lab<span class="w"> </span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"</span>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup<span class="w"> </span>--name<span class="w"> </span><span class="s2">"Jay Bee Ell"</span><span class="w"> </span>--netid<span class="w"> </span>abc123<span class="w"> </span>--lab<span class="w"> </span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"</span>
 nerd<span class="w"> </span>executor<span class="w"> </span>add<span class="w"> </span>quest<span class="w"> </span>--preset<span class="w"> </span>quest<span class="w"> </span>--netid<span class="w"> </span>abc123<span class="w"> </span>--ssh-host<span class="w"> </span>quest<span class="w"> </span>--no-input
 </code></pre></div>
 

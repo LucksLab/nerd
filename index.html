@@ -596,7 +596,7 @@
   <span class="md-ellipsis">
     
   
-    Running NERD on Quest
+    Quest only: running on a login node
   
 
     
@@ -1701,33 +1701,22 @@
 <h1 id="nerd">NERD</h1>
 <p>NERD (<strong>N</strong>ucleic acid <strong>E</strong>nergetics from <strong>R</strong>eactivity <strong>D</strong>ata) is a unified toolkit for extracting nucleotide-level thermodynamic and kinetic information from chemical probing experiments. It streamlines sample registration, mutation-count processing, and kinetic/melt-fit analysis, providing an organized path from raw sequencing data to time-course and temperature-gradient energetics.</p>
 <h2 id="quick-start">Quick Start</h2>
-<div class="codehilite"><pre><span></span><code><span class="c1"># install NERD (no Python or virtual environment needed; `nerd upgrade` updates it)</span>
-curl<span class="w"> </span>-LsSf<span class="w"> </span>https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
-
-<span class="c1"># once per computer: who you are, and (optionally) your lab's shared folder</span>
-nerd<span class="w"> </span>setup<span class="w"> </span>--name<span class="w"> </span><span class="s2">"Ada Lovelace"</span><span class="w"> </span>--netid<span class="w"> </span>abc123
-nerd<span class="w"> </span>lab<span class="w"> </span>join<span class="w">          </span><span class="c1"># finds LucksLab/DataDrop/nerd_main in your Dropbox</span>
-
-<span class="c1"># create an experiment (the same command as `nerd init`)</span>
-nerd<span class="w"> </span>experiment<span class="w"> </span>new<span class="w"> </span>EKC.07.00.000
-<span class="nb">cd</span><span class="w"> </span>EKC.07.00.000
-
-<span class="c1"># generate and validate a starter analysis config</span>
-nerd<span class="w"> </span>config<span class="w"> </span>init<span class="w"> </span>create<span class="w"> </span>--output<span class="w"> </span>configs/create.yaml
-nerd<span class="w"> </span>config<span class="w"> </span>validate<span class="w"> </span>configs/create.yaml
-
-<span class="c1"># import the samples, then count, fit and look</span>
-nerd<span class="w"> </span>create<span class="w"> </span>samples<span class="w"> </span>configs/create.yaml
-nerd<span class="w"> </span>run<span class="w"> </span>mut_count<span class="w"> </span>--missing<span class="w"> </span>--dry-run
-nerd<span class="w"> </span>run<span class="w"> </span>mut_count<span class="w"> </span>--missing
-nerd<span class="w"> </span>run<span class="w"> </span>timecourse<span class="w"> </span>--missing
-nerd<span class="w"> </span>status
-nerd<span class="w"> </span>results<span class="w"> </span>list
+<p><strong>1. Install</strong> (on a Mac or Linux computer; no Python, git or virtual
+environment needed):</p>
+<div class="codehilite"><pre><span></span><code>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
+nerd<span class="w"> </span>--version
 </code></pre></div>
 
-<p>A lab is optional: the probes <code>dms</code> and <code>etoh</code> are built in, so you can import
-before joining one. To try everything on example data, run <code>nerd demo DIR</code> and
-follow the README quick start.</p>
+<p><strong>2. Set up, once per computer.</strong> <code>nerd setup</code> asks who you are, finds the
+lab's shared folder in your Dropbox and connects you to Quest:
+<a href="guides/quest-setup/">Setting up nerd on a Mac for Quest</a>.</p>
+<p><strong>3. Start an experiment.</strong> Import samples, count mutations on Quest and fit
+the timecourses, in the web app (<code>nerd ui</code>) or the Terminal:
+<a href="guides/quest-new-experiment/">Starting a new experiment</a>.</p>
+<p>Working on Quest itself, with no Mac in the loop? Follow
+<a href="guides/quest-local-user/">Running nerd while logged into Quest</a> instead.
+To try every step on example data first, see the
+<a href="https://github.com/LucksLab/nerd#try-the-demo">demo walkthrough</a> in the README.</p>
 <h2 id="key-features">Key Features</h2>
 <ul>
 <li>SQLite stores linking constructs, buffers, reactions, fits, and artifacts: one inputs store per experiment (the owner's imports) and one results file per person</li>
@@ -1741,7 +1730,8 @@ follow the README quick start.</p>
 </ul>
 <h2 id="documentation-map">Documentation Map</h2>
 <ul>
-<li><strong>Getting Started</strong>: <a href="guides/sample-organization/">Sample organization</a></li>
+<li><strong>Getting Started</strong>: <a href="guides/quest-setup/">Setup on a Mac</a>, then <a href="guides/quest-new-experiment/">a new experiment</a>; or <a href="guides/quest-local-user/">running on a Quest login node</a></li>
+<li><strong>Sample sheets and create configs</strong>: <a href="guides/sample-organization/">Sample organization</a></li>
 <li><strong>Experiments &amp; configuration</strong>: <a href="guides/experiments-and-config/">Settings levels, experiments, discovery, and config resolution</a></li>
 <li><strong>Setup and the lab</strong>: <a href="cli/setup/"><code>nerd setup</code>, experiments, <code>config where</code></a> and <a href="cli/lab/"><code>nerd lab</code></a></li>
 <li><strong>Guides</strong>:</li>

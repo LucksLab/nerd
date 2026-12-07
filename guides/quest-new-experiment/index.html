@@ -875,7 +875,7 @@
   <span class="md-ellipsis">
     
   
-    Running NERD on Quest
+    Quest only: running on a login node
   
 
     
@@ -2270,7 +2270,7 @@ the same experiment folder, so a sample imported in the web app is there for
 <tbody>
 <tr>
 <td>1. Create the experiment</td>
-<td>New experiment (copies the command)</td>
+<td>New experiment</td>
 <td><code>nerd experiment new PATH</code></td>
 </tr>
 <tr>
@@ -2326,9 +2326,9 @@ members name it after the experiment identifier:</p>
 <code>.nerd/inputs.sqlite</code> and an <code>outputs/</code> folder, and lists the experiment
 first in your recent experiments. For a folder that already has files, add
 <code>--existing</code>.</p>
-<p>In the web app, <strong>New experiment</strong> (on Home, or in the sidebar) fills in the
-same command and copies it; the browser cannot create folders on your Mac, so
-paste it into a Terminal and reload the page.</p>
+<p>In the web app, <strong>New experiment</strong> (on Home, or in the sidebar) creates it:
+choose or drop a folder, check the name, and create. It runs the same
+<code>nerd experiment new</code>.</p>
 <h2 id="2-get-quest-ready">2. Get Quest ready</h2>
 <p>These are Terminal steps. Run them from inside the experiment folder.</p>
 <h3 id="the-shapemapper-image">The ShapeMapper image</h3>
@@ -2484,8 +2484,8 @@ close the Terminal; the job keeps running on Quest.</p>
 <h3 id="shapemappers-settings">ShapeMapper's settings</h3>
 <p>The options come from the step defaults in the lab and the experiment.</p>
 <p><strong>Web app.</strong> Your name (lower left) › <strong>Settings</strong> lists each default with
-where it comes from. Changing a value there copies the <code>nerd defaults set</code>
-command that makes the change; paste it into a Terminal.</p>
+where it comes from. Changing a value there saves it, as
+<code>nerd defaults set</code> would.</p>
 <p><strong>Terminal.</strong></p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>defaults<span class="w"> </span>show<span class="w"> </span>mut_count
 nerd<span class="w"> </span>defaults<span class="w"> </span><span class="nb">set</span><span class="w"> </span>mut_count<span class="w"> </span>params.dms_mode<span class="o">=</span><span class="nb">true</span><span class="w"> </span>params.n_proc<span class="o">=</span><span class="m">8</span>
@@ -2604,7 +2604,7 @@ Terminal is an Accept in the web app, and the reverse.</p>
 </ul>
 <h2 id="reading-nerds-terminal-output">Reading nerd's Terminal output</h2>
 <h3 id="completion-summaries">Completion summaries</h3>
-<p>Commands that run a workflow on your Mac (importing samples, and any <code>nerd run</code>
+<p>Commands that run a workflow on the spot (importing samples, and any <code>nerd run</code>
 without <code>--detach</code>) end with a short completion summary instead of stopping
 after the last progress line:</p>
 <div class="codehilite"><pre><span></span><code>create: completed (task tsk_01a248c47d88774cb822badbe83d6316, my_experiment)
@@ -2743,7 +2743,8 @@ nerd<span class="w"> </span>task<span class="w"> </span>list<span class="w"> </s
 not wait for the result. <code>nerd plugin doctor</code> and <code>nerd image inspect</code> exit <code>1</code>
 when the environment is not ready. Passing <code>--profile</code> without <code>--detach</code> is
 rejected with exit code <code>2</code>.</p>
-<p>This makes nerd usable inside a shell script without parsing its text output.</p>
+<p>This makes nerd usable inside a shell script (or a Slurm batch script) without
+parsing its text output.</p>
 <h3 id="older-command-names">Older command names</h3>
 <p>Earlier notes may use the flat command names. They are gone (<code>nerd doctor CONFIG</code> now runs the experiment checks of <a href="../../cli/doctor/">doctor</a>); use these:</p>
 <table>

@@ -474,7 +474,7 @@
   <span class="md-ellipsis">
     
   
-    Running NERD on Quest
+    Quest only: running on a login node
   
 
     
@@ -1574,9 +1574,10 @@
 
 
 <h1 id="nerd-ui">nerd ui</h1>
-<p><code>nerd ui</code> serves nerd's local web app: the web API under <code>/api</code> and, once
-wave 4.6 builds it, the web UI at <code>/</code>. One server covers every experiment
-you have opened on this computer.</p>
+<p><code>nerd ui</code> serves nerd's local web app: the web UI at <code>/</code> and the web API
+under <code>/api</code>. One server covers every experiment you have opened on this
+computer. <a href="../../guides/quest-new-experiment/">Starting a new experiment</a>
+walks through each step in the web app.</p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>ui<span class="w">                          </span><span class="c1"># inside an experiment: opens it first</span>
 nerd<span class="w"> </span>ui<span class="w"> </span>--experiment<span class="w"> </span>~/Dropbox/EKC/EKC.07.00.001
 nerd<span class="w"> </span>ui<span class="w"> </span>--port<span class="w"> </span><span class="m">8500</span><span class="w"> </span>--no-browser
@@ -1613,9 +1614,8 @@ nerd<span class="w"> </span>ui<span class="w"> </span>--port<span class="w"> </s
 </tr>
 </tbody>
 </table>
-<p>Until the UI is built, <code>nerd ui</code> says so in one line, and the API and its
-interactive docs at <code>http://127.0.0.1:8424/api/docs</code> work. <code>nerd webui</code>
-(the sample-sheet builder and the 0.2 browsers) is unchanged.</p>
+<p>The API's interactive docs are at <code>http://127.0.0.1:8424/api/docs</code>.
+<code>nerd webui</code> (the sample-sheet builder and the 0.2 browsers) is unchanged.</p>
 <h2 id="the-api">The API</h2>
 <p>The routes and their response shapes are in the OpenAPI document the
 server publishes: browse them at <code>/api/docs</code>, or read <code>/api/openapi.json</code>.
