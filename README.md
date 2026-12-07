@@ -16,19 +16,26 @@ Check out <https://luckslab.github.io/nerd/> for detailed CLI documentation and 
 
 ## How to install
 
-NERD requires Python 3.12 or newer.
+One line, on a Mac or Linux computer. It needs no Python, git or virtual
+environment: it installs [uv](https://docs.astral.sh/uv/) if missing, then nerd
+with its own Python, and puts `nerd` in `~/.local/bin`.
 
 ```bash
-# clone the repository
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
+nerd --version
+```
+
+`nerd upgrade` installs the newest release (`nerd upgrade --check` only looks;
+`--to v0.3.0` installs another). The web app (`nerd ui`) is part of every
+install.
+
+To work on nerd itself, use a checkout instead:
+
+```bash
 git clone https://github.com/LucksLab/nerd.git
 cd nerd
-
-# optional: use a fresh virtual environment
-python -m venv .venv
-source .venv/bin/activate
-
-# install in editable mode with extras
-pip install -e .[dev]
+uv venv && source .venv/bin/activate   # or python -m venv .venv
+uv pip install -e ".[dev]"             # or pip install -e ".[dev]"
 ```
 
 NERD ships with a lightweight dependency set (Typer, SQLite, NumPy, Pandas, lmfit). For heavy fits you can point the CLI at SLURM or SSH targets, but the default runs locally.

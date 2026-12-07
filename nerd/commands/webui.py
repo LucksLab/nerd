@@ -47,7 +47,7 @@ def _launch_webui(ctx: typer.Context, mode: str, project: Optional[Path], host: 
     try:
         import uvicorn
     except ImportError:
-        typer.echo("The webui extra isn't installed. Run: pip install -e \".[webui]\"", err=True)
+        typer.echo("The web UI needs uvicorn, which this nerd is missing; reinstall nerd (nerd upgrade).", err=True)
         raise typer.Exit(code=1)
 
     try:

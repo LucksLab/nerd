@@ -474,8 +474,10 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
     },
     "core_container_provenance": {
         "task_id": _TASK,
-        "oci_reference": ("OCI image reference.", None, None),
-        "oci_digest": ("OCI image digest.", None, None),
+        "oci_reference": ("OCI image reference the SIF came from; empty for a configured SIF "
+                          "whose file name carries no digest.", None, None),
+        "oci_digest": ("OCI image digest; null for a configured SIF whose file name carries none.",
+                       None, None),
         "sif_path": ("Path to the SIF image.", None, None),
         "sif_checksum": ("SIF checksum.", None, None),
         "runtime": ("Container runtime.", None, None),

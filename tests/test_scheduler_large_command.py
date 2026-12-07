@@ -27,3 +27,19 @@ def test_command_can_contain_heredoc_delimiter(tmp_path):
     result = subprocess.run(['bash', str(script)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == 'NERD_COMMAND_EOF\n$(echo not-expanded)'
+
+
+@pytest.mark.parametrize('preamble', [['nerd_tool() { echo loaded; }'], 'nerd_tool() { echo loaded; }'])
+def test_preamble_runs_in_the_command_shell(tmp_path, preamble):
+    # `module load` defines shell functions and variables; they must exist
+    # where the command runs (the login-shell command script), not only in
+    # the batch script, whose shell may have no `module` at all.
+    spec = JobSpec('nerd_tool', tmp_path, preamble=preamble)
+    rendered = _render_script(spec, str(tmp_path))
+    script = tmp_path / 'job.sh'
+    script.write_text(rendered)
+    result = subprocess.run(['bash', str(script)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().splitlines()[-1] == 'loaded'
+    command_script = (tmp_path / 'nerd-command.sh').read_text()
+    assert command_script.splitlines()[0] == 'nerd_tool() { echo loaded; }'

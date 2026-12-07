@@ -5,12 +5,8 @@ NERD (**N**ucleic acid **E**nergetics from **R**eactivity **D**ata) is a unified
 ## Quick Start
 
 ```bash
-# create a virtual environment (recommended)
-python -m venv .venv
-source .venv/bin/activate
-
-# install NERD
-pip install nerd-pipeline
+# install NERD (no Python or virtual environment needed; `nerd upgrade` updates it)
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 
 # once per computer: who you are, and (optionally) your lab's shared folder
 nerd setup --name "Ada Lovelace" --netid abc123

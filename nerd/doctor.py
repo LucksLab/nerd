@@ -561,8 +561,8 @@ def _check_fastqs(report: DoctorReport, conn, project: Optional[ProjectConfig], 
 def _check_extras(report: DoctorReport) -> None:
     missing = [name for name in ("fastapi", "uvicorn") if importlib.util.find_spec(name) is None]
     if missing:
-        report.add("extras", "webui", WARN, "%s not installed; `nerd webui` is unavailable"
-                   % ", ".join(missing), "pip install 'nerd[webui]'")
+        report.add("extras", "webui", WARN, "%s not installed; `nerd ui` is unavailable"
+                   % ", ".join(missing), "Reinstall nerd: nerd upgrade, or pip install -e . in a checkout")
     else:
         report.add("extras", "webui", OK, "fastapi and uvicorn are installed")
 

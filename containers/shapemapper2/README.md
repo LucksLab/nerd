@@ -51,6 +51,35 @@ upstream source-tag archive and carries one small, auditable compatibility
 patch set rather than a ShapeMapper fork; the private reference recipe pins the
 official release asset and does not patch it.
 
+## The Lucks Lab's shared image on Quest
+
+The lab runs the official release, not the public candidate. On a ShapeMapper
+demo sample (2026-12-07), the public candidate's Debian BBMerge 39.01 and
+newer Bowtie2 joined and aligned slightly different reads than the release's
+BBMerge 37.78 and Bowtie2 2.3.4.3, so read depths and mutation counts in
+`*_profile.txt` differed, and its RenderFigures step failed with
+`KeyError: 'Norm_profile'` where the release completed. The three patches are
+not the cause; the newer aligner and merger are.
+
+`build-reference-sif.sh` builds the reference image's contents as a SIF on a
+cluster login node without root, Docker or fakeroot. It pulls the pinned Debian
+base as a sandbox, unpacks the checksum-pinned release archive into
+`/opt/shapemapper2`, adds the license records and the environment of
+`Dockerfile.reference`, and packs the result read-only:
+
+```bash
+module load singularityce/4.3.1-gcc-8.5.0
+containers/shapemapper2/build-reference-sif.sh /scratch/$USER/shapemapper2-v2.3-release.sif
+```
+
+The lab's copy is
+`/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif`
+(about 940 MiB; its `README.txt` records its SHA-256 and validation), set as
+`container_sif` in the lab's `lab.toml`. Its output files were byte-identical
+to the native install `/projects/b1044/Software/shapemapper2-2.3` on the demo
+sample. It stays inside the lab: the reference image's redistribution gaps in
+`COMPLIANCE.md` still apply to anyone else.
+
 ## Test levels
 
 - The smoke test runs `shapemapper --version` and the upstream example using a

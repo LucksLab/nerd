@@ -19,7 +19,7 @@ There you can work in the web app, in the Terminal, or both.
 The whole setup, in order:
 
 ```bash
-python -m pip install -e ".[webui]"            # install nerd with the web app
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 ssh abc123@login.quest.northwestern.edu        # log into Quest once, by hand
 nerd setup                                     # you, the lab, Quest
 nerd lab join ~/Dropbox/LucksLab/nerd-lab      # only if you skipped the lab in setup
@@ -35,36 +35,50 @@ They do not save anything yet.
 You need:
 
 - your Northwestern NetID and password (and Duo);
-- a Mac with the Terminal application (`Applications > Utilities > Terminal`);
-- Python 3.12 or newer.
+- a Mac with the Terminal application (`Applications > Utilities > Terminal`).
+
+You do not need Python, git or a virtual environment: the installer brings
+its own.
 
 ## 1. Install nerd on your Mac
 
-nerd is installed from its GitHub repository into an ordinary Python
-environment. The `[webui]` extra adds the web app (`nerd ui`). Leave it out
-if you will only use the Terminal.
+Paste this line into Terminal:
 
 ```bash
-python3 --version          # 3.12 or newer
-git clone https://github.com/LucksLab/nerd.git
-cd nerd
-git switch dev
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e ".[webui]"
-nerd --help
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 ```
 
-If `python3` or `git` is not found, ask a lab member for help installing it.
-Whenever you open a new Terminal window, reactivate the environment:
+It asks nothing and takes about a minute. It installs
+[uv](https://docs.astral.sh/uv/), a small program that installs Python
+apps, if your Mac does not have it yet. uv then installs nerd, with its own
+copy of Python and everything nerd uses, kept apart from any other Python on
+your Mac. The `nerd` command goes in `~/.local/bin`. Open a new Terminal
+window, then check it:
 
 ```bash
-source /path/to/nerd/.venv/bin/activate
+nerd --version
 ```
 
-To update nerd later, run `git pull` in the `nerd` folder. The web app is
-already built and ships in the repository, so you do not need Node.js.
+The web app (`nerd ui`) is part of the install. You do not need Node.js, and
+there is no environment to activate.
+
+**Upgrading.** `nerd upgrade --check` says whether a newer release is out;
+`nerd upgrade` installs it. To go back to an earlier release, run
+`nerd upgrade --to v0.3.0`; `nerd upgrade --to latest` follows the newest
+release again. The installer pins a release the same way:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | NERD_VERSION=v0.3.1 sh
+```
+
+Running the installer again repairs a broken install. To remove nerd,
+`uv tool uninstall nerd` (your experiments and settings stay).
+
+**Working on nerd itself.** If you change nerd's code, use a git checkout
+instead: `git clone https://github.com/LucksLab/nerd.git`, then
+`uv tool install --editable ./nerd` (or `pip install -e .` in a virtual
+environment). Update it with `git pull`; `nerd upgrade` leaves a checkout
+alone.
 
 ## 2. Log into Quest once
 
@@ -221,9 +235,7 @@ In the web app:
 - **Settings › Test Quest** runs the same connection check as
   `nerd executor test quest`.
 
-If `nerd ui` says the web app extra is not installed, run
-`python -m pip install -e ".[webui]"` in the `nerd` folder. If the port is
-busy, choose another with `nerd ui --port 8431`.
+If the port is busy, choose another with `nerd ui --port 8431`.
 
 Setup is done. Next: [Starting a new experiment](quest-new-experiment.md).
 
@@ -287,18 +299,28 @@ allocation:
 preset = "quest"
 account = "b1044"
 partition = "buyin"
-container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/sha256-192732b14071da3f0e23979b2018d071ca2731639178b5f31c032eedbfbdea7e.sif"
+container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif"
 ```
 
-`container_sif` is the lab's shared ShapeMapper image on Quest. Anyone in the
-`b1044` group can read it, so nobody needs access to the image's registry or
-downloads their own copy. Its file name carries the digest of the image it
-was pulled from, so each run records that digest next to the file's own
-checksum; nerd records no digest for a SIF whose name does not carry one. To
-update it, pull the new digest with
-`containers/shapemapper2/validate-sif-on-quest.sh`, copy the file into
-`/projects/b1044/Software/nerd-containers/shapemapper2/` as
-`sha256-<digest>.sif` (read-only), and change this line.
+`container_sif` is the lab's shared ShapeMapper image on Quest: the official
+ShapeMapper2 v2.3 release, unmodified, with its own Bowtie2 and BBMerge, so its
+results match the native install in `/projects/b1044/Software/shapemapper2-2.3`
+file for file. Anyone in the `b1044` group can read it, so nobody needs
+registry access or a copy of their own. Each run records the file and its
+SHA-256 (`.nerd-container-provenance.json` and `core_container_provenance`).
+The image is for use inside the lab only (see
+`containers/shapemapper2/COMPLIANCE.md`).
+
+To rebuild it (no root needed), on a Quest login node:
+
+```bash
+module load singularityce/4.3.1-gcc-8.5.0
+containers/shapemapper2/build-reference-sif.sh /scratch/$USER/shapemapper2-v2.3-release.sif
+```
+
+then copy the file into `/projects/b1044/Software/nerd-containers/shapemapper2/`
+under a new name (read-only), update the `README.txt` there, and change this
+line. Leave the old file for the runs that recorded it.
 
 `nerd executor show quest` lists every field with where it comes from, and
 `nerd config where executors.quest.account` explains one. To set fields

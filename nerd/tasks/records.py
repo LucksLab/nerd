@@ -397,7 +397,7 @@ class StoreTaskRecords:
                 "INSERT OR REPLACE INTO core_container_provenance (task_id, oci_reference, oci_digest, sif_path, "
                 "sif_checksum, runtime, runtime_version, tool_version, command, execution_host, executor_profile, "
                 "executor_type, recorded_at, provenance_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (task_id, payload.get("oci_reference"), payload.get("oci_digest"), payload.get("sif_path"),
+                (task_id, payload.get("oci_reference") or "", payload.get("oci_digest"), payload.get("sif_path"),
                  payload.get("sif_checksum"), runtime.get("command"), runtime.get("version"),
                  payload.get("shapemapper_version"), payload.get("command"), payload.get("execution_host"),
                  payload.get("executor_profile"), payload.get("executor_type"),

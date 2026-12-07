@@ -191,6 +191,7 @@ def test_preinstalled_sif_vouches_for_a_digest_only_by_naming_it(sif, digest_rec
     assert payload["sif_checksum"] == "b" * 64
     assert payload["oci_digest"] == (DIGEST if digest_recorded else None)
     assert payload["immutable_reference"] == (spec.immutable_reference if digest_recorded else None)
+    assert payload["oci_reference"] == (spec.oci_reference if digest_recorded else None)
 
 
 def test_pulled_sif_records_its_digest():
@@ -423,3 +424,19 @@ def test_image_inspect_still_rejects_native_config(cli_runner, tmp_path, monkeyp
     result = cli_runner.invoke(app, ["image", "inspect", "shapemapper", str(config)])
     assert result.exit_code == 1
     assert "no image is required" in result.output
+
+
+def test_provenance_of_a_sif_with_no_image_reference_is_persisted(tmp_path):
+    records = store_records(tmp_path)
+    task_id = records.begin_task(task_name="mut_count", scope_kind="sample", output_dir=tmp_path, label="run",
+                                 backend="quest", tool="shapemapper")
+    records.record_container_provenance(task_id, {
+        "image_source": "preinstalled_sif", "oci_reference": None, "oci_digest": None,
+        "sif_path": "/projects/lab/shapemapper2-v2.3-release.sif", "sif_checksum": "b" * 64,
+        "runtime": {"command": "singularity", "version": "singularity-ce version 4.3.1"},
+        "command": "singularity exec ...", "executor_profile": "quest", "executor_type": "ssh_slurm",
+    })
+    records.close()
+    row, = query(records.path, "SELECT * FROM core_container_provenance WHERE task_id = ?", (task_id,))
+    assert row["oci_reference"] == "" and row["oci_digest"] is None
+    assert row["sif_checksum"] == "b" * 64
