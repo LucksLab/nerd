@@ -15,8 +15,14 @@
     try { quest = { state: "done", check: await api().checkExecutor("quest") }; }
     catch (e) { quest = { state: "done", check: { ok: false, host: "quest", user: "", message: (e as Error).message, checked_at: "" } }; }
   }
-  function copySet(key: string, value: string) {
-    const cmd = `nerd config set ${key} ${JSON.stringify(value)}`;
+  /** The command that makes the change: step defaults go in the experiment; an executor's fields through executor add. */
+  function copySet(section: string, key: string, value: string) {
+    const named = section.endsWith(" defaults") ? section.slice(0, -" defaults".length) : "";
+    const step = ["mut_count", "timecourse", "tempgrad", "nmr_kinetic_fit"].includes(named) ? named : "";
+    const exe = section.startsWith("executor ") ? section.slice("executor ".length) : "";
+    if (!step && !exe) return;
+    const v = /^(true|false|-?[\d.eE+-]+|\[.*\])$/.test(value) ? value : JSON.stringify(value);
+    const cmd = step ? `nerd defaults set ${step} '${key}=${v}'` : `nerd executor add ${exe || "NAME"}`;
     navigator.clipboard?.writeText(cmd).catch(() => {});
     toast({ icon: "›_", title: "Copied", body: cmd });
   }
@@ -48,7 +54,7 @@
             {#each sec.rows as r (r.key)}
               <tr>
                 <td class="mono">{r.key}</td>
-                <td><input class="input mono" value={r.value} style="width:280px" onchange={(e) => copySet(r.key, e.currentTarget.value)} title="Changing a value copies the nerd config set command" /></td>
+                <td><input class="input mono" value={r.value} style="width:280px" onchange={(e) => copySet(sec.section, r.key, e.currentTarget.value)} title="Changing a value copies the command that sets it" /></td>
                 <td><span class="src {r.source}">{SRC[r.source] ?? r.source}</span></td>
                 <td class="faint">{r.overrides}</td>
               </tr>

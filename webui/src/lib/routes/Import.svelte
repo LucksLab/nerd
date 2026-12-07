@@ -98,7 +98,7 @@
   // the command line for this step
   $effect(() => {
     const dir = draft?.source.dirs[draft.source.kind] ?? "FASTQ_DIR";
-    ui.cli = step === "source" ? `nerd samples infer "${dir}" -o samples.csv` : step === "names" ? "nerd samples tokens" : step === "create" ? "nerd run create samples.csv --dry-run" : "nerd samples check samples.csv";
+    ui.cli = step === "source" ? `nerd samples infer "${dir}" -o samples.csv` : step === "names" ? "nerd samples tokens" : step === "create" ? "nerd create samples samples.csv --dry-run" : "nerd samples check samples.csv";
     return () => (ui.cli = "");
   });
 
@@ -308,7 +308,7 @@
         <textarea class="input mono" rows="3" bind:value={pasteNames} placeholder="one sample name per line"></textarea>
         <button class="btn sm" style="margin-top:6px" disabled={ro || !pasteNames.trim()} onclick={() => list({ names: pasteNames })}>Build rows from names</button>
       </details>
-      <div class="faint" style="margin-top:10px">Or start from a sample sheet: <span class="mono">nerd run create SHEET.csv</span>.</div>
+      <div class="faint" style="margin-top:10px">Or start from a sample sheet: <span class="mono">nerd create samples SHEET.csv</span>.</div>
 
     {:else if step === "names"}
       <h2>Read the details out of the names</h2>
@@ -466,7 +466,7 @@
           <label class="checkline" style="margin:0"><input type="checkbox" bind:checked={csv} /> write every table as CSV instead</label>
         </div>
         <div class="faint" style="margin-top:6px">
-          {ro ? `Only ${netid(draft.owner)} can create samples in this experiment.` : blocking.length ? "Fix the items above first." : "All or nothing. The same import runs from a terminal with nerd run create."}
+          {ro ? `Only ${netid(draft.owner)} can create samples in this experiment.` : blocking.length ? "Fix the items above first." : "All or nothing. The same import runs from a terminal with nerd create samples."}
         </div>
         {#if written.length}<div class="faint mono" style="margin-top:6px">{written.join(" · ")}</div>{/if}
       {/if}

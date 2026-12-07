@@ -17,8 +17,30 @@
   uses); group payloads give each site's `kappa` and `fmod0`; NMR reaction
   payloads give the trace (at most 500 points) and its fitted values.
 
+- Lucks Lab: a shared ShapeMapper SIF on Quest,
+  `/projects/b1044/Software/nerd-containers/shapemapper2/sha256-1927…sif`,
+  readable by the `b1044` group. Setting `container_sif` to it in
+  `lab.toml` lets lab members run `mut_count` without access to the private
+  image registry ([Quest setup](docs/guides/quest-setup.md#the-executor)).
+- Container provenance records `image_source` (`pulled` or
+  `preinstalled_sif`).
+
+### Changed
+
+- A configured SIF (`container_sif`, `tool.container.sif`) is recorded with
+  an `oci_digest` only when its file name carries that digest
+  (`sha256-<hex>.sif`); before, every run recorded the default image's
+  digest whatever file it ran.
+- The Quest guide is now two: [Setting up nerd on a Mac for
+  Quest](docs/guides/quest-setup.md), once per computer, and [Starting a new
+  experiment](docs/guides/quest-new-experiment.md), which shows each step in
+  the web app and in the Terminal side by side.
+
 ### Fixed
 
+- The web UI's Settings page copies `nerd defaults set STEP 'KEY=VALUE'`
+  (it copied `nerd config set`, which does not exist), and the import wizard
+  names `nerd create samples` instead of `nerd run create`.
 - The input-store lease is safe across threads in one process: each thread
   writes its own temp file, and acquire and release hold one lock.
 

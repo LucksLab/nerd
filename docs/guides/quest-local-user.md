@@ -43,7 +43,7 @@ while you type.
 All remaining commands in this guide run on Quest unless stated otherwise.
 
 If you instead want NERD to stay on your Mac and send work to Quest, follow
-[Quest from a Mac](quest-new-user.md). That guide explains how a local
+[Setting up nerd on a Mac for Quest](quest-setup.md). That guide explains how a local
 `~/.ssh/config` profile becomes the `host` used by a NERD `ssh_slurm` executor.
 
 ## 2. Check your FASTQ location

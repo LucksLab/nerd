@@ -69,8 +69,9 @@ nerd setup --name "Ada Lovelace" --netid abc123 --lab ~/Dropbox/LucksLab/nerd-la
 nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
 ```
 
-The [Quest guide](docs/guides/quest-new-user.md) walks through the whole first
-run on Quest.
+[Setting up for Quest](docs/guides/quest-setup.md) walks through setup on a
+Mac, and [Starting a new experiment](docs/guides/quest-new-experiment.md)
+through the first run on Quest, in the web app or the Terminal.
 
 A lab is optional. nerd ships built-in registry entries for the probes `dms`
 and `etoh` (the untreated control), so a new user can import samples before
