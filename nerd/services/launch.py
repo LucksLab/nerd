@@ -46,8 +46,8 @@ from nerd.services import runs
 
 #: How long :func:`start` waits for the task's row before answering anyway (seconds).
 START_WAIT = 30.0
-#: How often a remote task is followed (seconds), as ``nerd task wait`` polls.
-FOLLOW_POLL = 60.0
+#: How often a remote task is followed (seconds): each look asks Slurm and reads the samples' logs.
+FOLLOW_POLL = 20.0
 #: Which steps take which subjects (grp_ IDs or labels, smp_ IDs, nmr_ IDs).
 TAKES = {
     "mut_count": ("reaction_group", "sample"),

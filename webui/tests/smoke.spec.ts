@@ -279,3 +279,25 @@ test("interpret compare: tick two, compare", async ({ page }) => {
   await expect(page.locator("#view h1")).toHaveText("Compare");
   await expect(page.locator("#view")).toContainText("Settings");
 });
+
+test("mutation count on Quest: the Tasks panel shows where each sample is", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  const rows = page.locator("#view tbody tr.click input[type=checkbox]");
+  await expect(rows).toHaveCount(96);
+  await rows.nth(0).check();
+  await rows.nth(1).check();
+  await rows.nth(2).check();
+  await page.getByRole("button", { name: /^Run mut/i }).click();
+  const sheet = page.getByRole("dialog", { name: "Run" });
+  await sheet.getByRole("button", { name: "Quest", exact: true }).click();
+  await sheet.getByRole("button", { name: "Run on Quest" }).click();
+  const samples = page.getByRole("list", { name: "Samples" }).first();
+  await expect(samples.locator("li")).toHaveCount(3);
+  await expect(samples.locator("li[data-stage=aligning]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(samples).toContainText("ShapeMapper aligning");
+  await expect(samples).toContainText("waiting for the samples before it");
+  await expect(samples.locator("li[data-stage=counted]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(samples).toContainText("ShapeMapper counting");
+  await page.screenshot({ path: "test-results/quest-stages.png" });
+  await expect(samples.locator("li[data-stage=fetching]")).toHaveCount(3, { timeout: 10_000 });
+});

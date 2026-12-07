@@ -10,7 +10,7 @@ import re
 import shlex
 import signal
 import subprocess
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from .models import AttemptState, JobHandle, JobSpec, JobStatus
 from .profiles import ExecutorProfile
@@ -55,6 +55,33 @@ class Executor(ABC):
     def collect_diagnostics(self, handle: JobHandle, spec: JobSpec) -> None:
         """Best-effort synchronization of terminal-job diagnostics."""
         spec.workdir.mkdir(parents=True, exist_ok=True)
+
+    def last_lines(self, spec: JobSpec, files: Sequence[str], pattern: str) -> Dict[str, Optional[str]]:
+        """For each file of the job's run directory that exists, its last line matching ``pattern``.
+
+        ``pattern`` is an extended regular expression (``grep -E``). A file
+        that exists with no matching line maps to an empty string; a missing
+        file is left out. Used to follow a running job's progress.
+        """
+        regex = re.compile(pattern)
+        found: Dict[str, Optional[str]] = {}
+        for name in files:
+            path = Path(self._run_dir(spec)) / name
+            if not path.is_file():
+                continue
+            last = ""
+            try:
+                with path.open(encoding="utf-8", errors="replace") as handle:
+                    for line in handle:
+                        if regex.search(line):
+                            last = line.rstrip("\n")
+            except OSError:
+                continue
+            found[name] = last
+        return found
+
+    def _run_dir(self, spec: JobSpec) -> str:
+        return str(spec.workdir)
 
 
 def _result_status(path: Path) -> Optional[JobStatus]:
@@ -227,6 +254,9 @@ class SlurmExecutor(Executor):
     def _script_workdir(self, spec: JobSpec) -> str:
         return str(spec.workdir)
 
+    def _run_dir(self, spec: JobSpec) -> str:
+        return self._script_workdir(spec)
+
     def _write_script(self, spec: JobSpec) -> Path:
         spec.workdir.mkdir(parents=True, exist_ok=True)
         script = spec.workdir / SCRIPT_FILE
@@ -364,6 +394,26 @@ class SSHSlurmExecutor(SlurmExecutor):
         if cp.returncode != 0:
             raise ExecutorError((cp.stderr or "Could not read remote log.").strip())
         return cp.stdout
+
+    def last_lines(self, spec: JobSpec, files: Sequence[str], pattern: str) -> Dict[str, Optional[str]]:
+        """As :meth:`Executor.last_lines`, read on the cluster in one SSH call."""
+        if not files:
+            return {}
+        script = (
+            'cd %s 2>/dev/null || exit 0\n'
+            'for f in %s; do\n'
+            '  if [ -f "$f" ]; then printf \'%%s\\t%%s\\n\' "$f" "$(grep -E %s "$f" | tail -n 1)"; fi\n'
+            'done\n'
+        ) % (shlex.quote(self._script_workdir(spec)), " ".join(shlex.quote(f) for f in files), shlex.quote(pattern))
+        cp = self._remote(["bash", "-c", script])
+        if cp.returncode != 0:
+            raise ExecutorError((cp.stderr or "Could not read the job's progress.").strip())
+        found: Dict[str, Optional[str]] = {}
+        for line in (cp.stdout or "").splitlines():
+            name, _, last = line.partition("\t")
+            if name in files:
+                found[name] = last
+        return found
 
     def cancel(self, handle: JobHandle, spec: JobSpec) -> None:
         cp = self._remote(["scancel", handle.scheduler_id])

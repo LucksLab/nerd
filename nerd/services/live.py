@@ -114,7 +114,24 @@ def task_item(conn: sqlite3.Connection, row: Mapping[str, Any], experiment: Opti
         "progress": progress, "message": str(row["message"] or ""), "label": str(row["label"]),
         "created_at": _plain_time(row["started_at"]), "ended_at": _plain_time(row["ended_at"]),
         "units": len(children) or None,
+        "stages": _stages(row, state),
     }
+
+
+def _stages(row: Mapping[str, Any], state: str) -> Optional[List[Dict[str, Any]]]:
+    """Each sample's stage in a submitted job (``nerd.scheduler.progress``), or None."""
+    from nerd.scheduler import progress
+
+    if not row["output_dir"]:
+        return None
+    found = progress.read(Path(str(row["output_dir"])))
+    if found is None:
+        return None
+    units = [{"label": str(u.get("label")), "subject": str(u.get("subject") or ""),
+              "stage": str(u.get("stage")), "since": u.get("since")} for u in found["units"]]
+    if state in ("completed", "completed_with_warnings", "partial_success", "failed_qc"):
+        units = [{**u, "stage": "done" if u["stage"] != "failed" else "failed"} for u in units]
+    return units
 
 
 def _steps_clause() -> str:

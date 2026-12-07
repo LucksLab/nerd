@@ -114,6 +114,18 @@ class Task(BaseModel):
     created_at: Optional[str] = None
     ended_at: Optional[str] = None
     units: Optional[int] = Field(None, description="A batch's number of work units (one job per group).")
+    stages: Optional[List[TaskStage]] = Field(
+        None, description="Where each sample of a submitted mut_count job is, read from its logs while it runs.")
+
+
+class TaskStage(BaseModel):
+    label: str
+    subject: str = ""
+    stage: str = Field(description="queued, waiting, started, aligning, counting, counted, fetching, done or failed.")
+    since: Optional[str] = Field(None, description="When the sample reached this stage (UTC).")
+
+
+Task.model_rebuild()
 
 
 class TaskList(BaseModel):
