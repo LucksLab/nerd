@@ -108,49 +108,69 @@ question; Ctrl-C stops at any point. A session looks like this:
 
 ```text
 nerd setup: who you are, your lab, and Quest. Press Enter to keep a shown value.
+
+You
 ? Your full name (as labmates know you) Jay Bee Ell
 ? Your NetID abc123
-Found the lab folder in your Dropbox: /Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
-? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) /Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
-Joining Lucks Lab: the quest executor (account b1044, partition buyin); a registry of ...
+
+Lab
+  The lab's shared Dropbox folder, with lab.toml. Leave it empty to skip.
+  Found it in your Dropbox.
+? Lab folder ~/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
+  Joining Lucks Lab: the quest executor (account b1044, partition buyin); a registry of ...
+
+Quest
 ? Do you run jobs on Quest? Yes
 
-Quest: nerd sends long jobs to Quest over SSH, as you, with your own ssh. It never asks for or stores your password.
-No Host in /Users/jbe/.ssh/config reaches login.quest.northwestern.edu. nerd can add this one:
+Quest login
+  nerd sends long jobs to Quest over SSH, as you, with your own ssh. It never asks for or
+  stores your password.
+  No Host in ~/.ssh/config reaches login.quest.northwestern.edu. nerd can add this one:
 
-Host quest
-    HostName login.quest.northwestern.edu
-    User abc123
-    ServerAliveInterval 60
-    ServerAliveCountMax 3
-    ControlMaster auto
-    ControlPath ~/.ssh/nerd-%C
-    ControlPersist 15m
+    Host quest
+        HostName login.quest.northwestern.edu
+        User abc123
+        ServerAliveInterval 60
+        ServerAliveCountMax 3
+        ControlMaster auto
+        ControlPath ~/.ssh/nerd-%C
+        ControlPersist 15m
 
-It holds no password. You log in yourself, once; ControlMaster then reuses that login for 15 minutes, so nerd's own connections need no password.
-? Add this block to /Users/jbe/.ssh/config? Yes
-nerd could not connect to quest without a prompt: abc123@login.quest.northwestern.edu: Permission denied (...)
-Open another Terminal window and run `ssh quest` once: log in with your password (and Duo). ...
+  It holds no password. You log in yourself, once; ControlMaster then reuses that login for
+  15 minutes, so nerd's own connections need no password.
+? Add this block to ~/.ssh/config? Yes
+  Added Host quest to ~/.ssh/config.
+  nerd could not connect to quest without a prompt: abc123@login.quest.northwestern.edu: Permission denied (...)
+  Open another Terminal window and run `ssh quest` once: log in with your password (and Duo). ...
 ? Try the connection again? Yes
-nerd connected to quest.
+  nerd connected to quest.
+
+Quest jobs
 ? Use the allocation account b1044, partition buyin? Yes
 ? CPUs per job 8
 ? Memory per job (e.g. 32G) 32G
 ? Time limit per job (HH:MM:SS) 04:00:00
-quest offers singularityce/4.3.1-gcc-8.5.0, singularity/3.8.1, apptainer/1.1.9; the newest is singularityce/4.3.1-gcc-8.5.0.
+
+ShapeMapper on Quest
+  quest has 3 Singularity modules; the newest is shown.
 ? Singularity module to load before each job singularityce/4.3.1-gcc-8.5.0
-nerd keeps each task's work in one folder on Quest, and the ShapeMapper image in another. /scratch is not backed up; nerd copies results back.
+
+Folders on Quest
+  nerd keeps each task's work in one folder on Quest, and the ShapeMapper image in another.
+  /scratch is not backed up; nerd copies results back.
 ? Folder for task work on Quest /scratch/abc123/nerd-runs
 ? Folder for container images on Quest /scratch/abc123/nerd-container-cache
 ? Create these folders on Quest now (mkdir -p)? Yes
-Created (or found) /scratch/abc123/nerd-runs, /scratch/abc123/nerd-container-cache on quest.
+  Created (or found) /scratch/abc123/nerd-runs, /scratch/abc123/nerd-container-cache on quest.
 
-Saved to /Users/jbe/.config/nerd/config.toml.
+Done
+  Saved to ~/.config/nerd/config.toml.
   You: Jay Bee Ell (abc123)
   Lab: Lucks Lab (/Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main)
   Jobs: connected to quest; sbatch, squeue, sacct and scancel are available
   Folders: /scratch/abc123/nerd-runs exists and is writable; ...
-  Containers: the ShapeMapper image is not prepared yet (hint: Run `nerd image prepare shapemapper CONFIG --profile quest` once (a large download).)
+  Containers: the ShapeMapper image ... is readable
+
 next: nerd experiment new PATH
 ```
 

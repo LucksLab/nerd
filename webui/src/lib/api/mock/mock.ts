@@ -16,6 +16,7 @@ import type {
   TreeReaction, TreeSample, TreeSeries,
 } from "../types";
 import { SHEET_COLUMNS } from "../types";
+import { parseTimes } from "../../format";
 import { aggregate, sp } from "./progress";
 import { compile, parseName, treatedValue } from "./patterns";
 
@@ -546,7 +547,10 @@ export class MockApi implements Api {
         let val = "";
         if (g.varies !== "time") val = "600";
         else if (row.cells.treated.value === "0") val = "0";
-        else if (dg.ladder != null) val = String(ladders[dg.ladder].times_s[(+row.cells.tp.value || 1) - 1] ?? "");
+        else if (dg.ladder != null) {
+          const times = dg.ladder === -1 ? dg.ladder_points ?? [] : ladders[dg.ladder]?.times_s ?? [];
+          val = String(times[(+row.cells.tp.value || 1) - 1] ?? "");
+        }
         row.cells.reaction_time = val ? { value: val, source: "group" } : { value: "", source: "" };
       }
     }
@@ -622,12 +626,34 @@ export class MockApi implements Api {
     await this.wait();
     void p;
     const g = this.draft_.groups?.find((x) => x.label === label);
-    if (g) g.ladder = ladder;
-    if (label === "*") this.draft_.groups?.forEach((x) => { if (x.varies === "time") x.ladder = ladder ?? x.suggested_ladder; });
+    if (g) { g.ladder = ladder; g.ladder_points = null; }
+    if (label === "*") this.draft_.groups?.forEach((x) => { if (x.varies === "time" && x.ladder == null) x.ladder = ladder ?? x.suggested_ladder; });
+    this.applyGroups();
+    return this.touch();
+  }
+  async setLadderTimes(p: string, label: string, text: string, name?: string) {
+    await this.wait();
+    void p; void name;
+    const times = parseTimes(text);
+    if (!times.length) throw new Error("No times in that text. Write them like 30s, 5min, 1h, or seconds.");
+    const g = this.draft_.groups?.find((x) => x.label === label);
+    if (!g) throw new Error(`The draft has no reaction group ${label}.`);
+    const saved = (this.draftInit.ladders as Ladder[]).findIndex((l) => l.times_s.join() === times.join());
+    g.ladder = saved >= 0 ? saved : -1;
+    g.ladder_points = times;
     this.applyGroups();
     return this.touch();
   }
   async ladders(): Promise<Ladder[]> { await this.wait(); return clone(this.draftInit.ladders); }
+  async saveLadder(name: string, text: string): Promise<Ladder[]> {
+    await this.wait();
+    const times = parseTimes(text);
+    if (!name.trim()) throw new Error("Name the ladder.");
+    if (!times.length) throw new Error("No times in that text. Write them like 30s, 5min, 1h, or seconds.");
+    const ladders = (this.draftInit.ladders as Ladder[]).filter((l) => l.name !== name.trim());
+    this.draftInit = { ...this.draftInit, ladders: [...ladders, { name: name.trim(), times_s: times }] };
+    return clone(this.draftInit.ladders);
+  }
   async checkDraft(p: string): Promise<CheckItem[]> {
     await this.wait();
     void p;

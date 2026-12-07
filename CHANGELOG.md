@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.3.5 (2026-12-07)
+
+### Added
+
+- New samples › Reaction groups can enter times again, as 0.2's sample
+  builder could: **or type times** for one group (`30s, 1min, 2min` or bare
+  seconds), **New ladder** to save a named ladder (for the lab, or for you
+  without one), and **Paste times for many groups at once**, one line per
+  group. A group with fewer times than time points is flagged, and a saved
+  ladder too short for a group cannot be chosen for it. The web API already
+  took these (`POST .../groups/{label}/ladder` with `text`, `POST /ladders`).
+
+### Changed
+
+- `nerd setup` and `nerd executor add` print their questions in titled
+  groups (You, Lab, Quest login, Quest jobs, ShapeMapper, Folders, Save,
+  Done) with a blank line between, explanations indented and dimmed, and
+  paths under your home folder as `~`.
+
 ## 0.3.4 (2026-12-07)
 
 ### Fixed

@@ -131,7 +131,17 @@ test("create wizard: list, read names, fill, group, import", async ({ page }) =>
   await expect(page.locator("#view")).toContainText("nothing ✓");
   await page.getByRole("link", { name: /Reaction groups/ }).first().click();
   await page.getByRole("button", { name: "Find time courses" }).click();
-  await page.getByRole("button", { name: /Use by temperature for all/ }).click();
+  // type the times for one group, save a ladder, then fill the rest
+  await page.getByRole("link", { name: "or type times" }).first().click();
+  await page.getByPlaceholder("30s, 1min, 2min, 5min").fill("15s, 30s, 1min, 2min, 4min, 8min, 15min");
+  await page.getByRole("button", { name: "Set", exact: true }).click();
+  await expect(view.locator(".ladder").first()).toContainText("15 s");
+  await page.getByPlaceholder("name, e.g. 45C standard").fill("smoke ladder");
+  await page.getByPlaceholder(/30, 60, 120, 300/).fill("10, 20, 40, 80, 160, 320, 640");
+  await page.getByRole("button", { name: "Save ladder" }).click();
+  await expect(view.locator(".ladders")).toContainText("smoke ladder");
+  await page.screenshot({ path: "test-results/groups-step.png", fullPage: true });
+  await page.getByRole("button", { name: /Fill the rest with the first ladder that fits/ }).click();
   await page.getByRole("link", { name: /^\d?Create$|Create/ }).last().click();
   await expect(page.locator(".checks7 a.bad")).toHaveCount(0);
   await page.getByRole("button", { name: `Import into ${P}` }).click();
