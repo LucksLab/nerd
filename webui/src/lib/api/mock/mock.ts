@@ -673,6 +673,34 @@ export class MockApi implements Api {
     return [...fits, ...counts].map((r) => this.summary(r));
   }
   async externalAccepted(): Promise<ExternalAccepted[]> { await this.wait(); return clone((uiJ as any).external_accepted); }
+  // folders: the mock has no file system, so every folder it hands out is new and empty
+  async newExperiment(body: { path: string; name?: string }): Promise<ExperimentSummary> {
+    await this.wait();
+    const path = body.path.replace(/\/+$/, "");
+    const name = body.name || path.split("/").pop() || "experiment";
+    const x: ExperimentSummary = {
+      id: this.id("exp"), name, title: "", kind: "probing", owner: this.meId, path, last_activity: this.now(),
+      counts: { results: 0 }, running_tasks: 0, picked_not_saved: 0, loaded: false,
+    };
+    this.experiments_.unshift(x);
+    return clone(x);
+  }
+  async chooseFolder() { await this.wait(); return { path: "~/LucksLab Dropbox/EKC/new-experiment", exists: true, empty: true, experiment: false }; }
+  async findFolder(name: string) { await this.wait(); return [{ path: `~/LucksLab Dropbox/EKC/${name}`, exists: true, empty: true, experiment: false }]; }
+  async chooseFile() { await this.wait(); return "~/LucksLab Dropbox/EKC/samples.csv"; }
+  async openFolder(path: string): Promise<ExperimentSummary> {
+    await this.wait();
+    const x = this.experiments_.find((y) => y.path === path);
+    if (x) return clone(x);
+    return this.newExperiment({ path });
+  }
+  async importSheet(_p: string, _path: string) { await this.wait(); return { ok: true, status: "completed", task_id: null, counts: { samples: 0 }, errors: [], warnings: [] }; }
+  async saveSetting(_s: string, _k: string, _v: string, _c?: boolean) { await this.wait(); }
+  async saveIdentity(_n: string, _id: string) { await this.wait(); }
+  async joinLab(_p: string) { await this.wait(); }
+  async saveExecutorLogin(_n: string, _h: string, _id?: string) { await this.wait(); }
+  async sshAliases() { await this.wait(); return ["quest"]; }
+  async addRegistryEntry(kind: string, fields: Record<string, unknown>) { await this.wait(); return { status: "added", id: `${kind}_${String(fields.name ?? "new")}` }; }
   async settings(): Promise<Settings> { await this.wait(); return clone((uiJ as any).settings); }
   async registry(): Promise<Registry> { await this.wait(); return clone(this.registry_); }
 }

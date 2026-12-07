@@ -9,7 +9,7 @@
  */
 import type { Api } from "./api";
 import type {
-  CheckItem, Draft, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExperimentHeader, ExperimentKind, ExperimentSummary, HistoryEvent,
+  CheckItem, Draft, Folder, NewExperiment, RegistryKind, SheetImported, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExperimentHeader, ExperimentKind, ExperimentSummary, HistoryEvent,
   Id, ImportOutcome, Inputs, Kdeg, KdegContext, Ladder, Me, PatternPreview, Progress, ProgressState, Registry, Residuals, Result,
   ResultQuery, ResultSummary, RunRequest, ServerEvent, Settings, SheetColumn, StageRequest, Staged, Step, StepProgress, StepSpec, Task,
   TaskState, Token, Tree, TreeGroup, TreeNmrReaction, TreeReaction, TreeSample, TreeSeries,
@@ -20,7 +20,7 @@ import { SHEET_COLUMNS } from "./types";
 
 /** An error the server refused with: its status and the API's {error, hint}. */
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly hint: string | null = null) { super(message); }
+  constructor(readonly status: number, message: string, readonly hint: string | null = null, readonly type: string | null = null) { super(message); }
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -31,16 +31,17 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   });
   const type = res.headers.get("content-type") || "";
   if (!res.ok) {
-    let msg = `${method} ${path}: ${res.status}`, hint: string | null = null;
+    let msg = `${method} ${path}: ${res.status}`, hint: string | null = null, etype: string | null = null;
     if (type.includes("json")) {
       const j = await res.json().catch(() => null);
       const detail = j?.detail;
       msg = j?.error ?? (typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map((d: any) => d.msg).join("; ") : msg);
       hint = j?.hint ?? null;
+      etype = j?.type ?? null;
     } else {
       msg = (await res.text()) || msg;
     }
-    throw new ApiError(res.status, hint ? `${msg} (${hint})` : msg, hint);
+    throw new ApiError(res.status, hint ? `${msg} (${hint})` : msg, hint, etype);
   }
   return (type.includes("json") ? res.json() : res.text()) as Promise<T>;
 }
@@ -450,6 +451,28 @@ export class HttpApi implements Api {
     };
     return () => es.close();
   }
+  async newExperiment(body: NewExperiment): Promise<ExperimentSummary> {
+    const x = await post("/experiments", body);
+    if (x.id) this.kinds.set(x.id, x.kind);
+    return { ...x, title: x.title ?? "", loaded: x.loaded !== false };
+  }
+  chooseFolder = async (): Promise<Folder | null> => (await post("/folders/choose")).folder ?? null;
+  findFolder = async (name: string): Promise<Folder[]> => (await post("/folders/find", { name })).folders ?? [];
+  chooseFile = async (): Promise<string | null> => (await post("/files/choose")).path ?? null;
+  async openFolder(path: string): Promise<ExperimentSummary> {
+    const x = await post("/experiments/open", { path });
+    if (x.id) this.kinds.set(x.id, x.kind);
+    return { ...x, title: x.title ?? "", loaded: x.loaded !== false };
+  }
+  importSheet = (e: string, path: string) => post<SheetImported>(`${E(e)}/import-sheet`, { path });
+  saveSetting = async (section: string, key: string, value: string, confirmLab = false) => {
+    await post(`/settings/value${qs({ experiment: this.current })}`, { section, key, value, confirm_lab: confirmLab });
+  };
+  saveIdentity = async (name: string, netid: string) => { await post("/setup/identity", { name, netid }); };
+  joinLab = async (path: string) => { await post("/setup/lab", { path }); };
+  saveExecutorLogin = async (name: string, ssh_host: string, netid?: string) => { await post("/setup/executor", { name, ssh_host, netid }); };
+  sshAliases = async (): Promise<string[]> => (await get("/setup/ssh-aliases")).aliases ?? [];
+  addRegistryEntry = (kind: RegistryKind, fields: Record<string, string | number | string[]>) => post<{ status: string; id: string }>("/lab/registry", { kind, fields });
   checkExecutor = (name: string) => post<ExecutorCheck>(`/executors/${encodeURIComponent(name)}/check${qs({ experiment: this.current })}`);
 
   // history

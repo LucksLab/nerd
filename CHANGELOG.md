@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## 0.3.3 (2026-12-07)
+
+### Added
+
+- The web app does what it used to copy a command for. **New experiment**
+  creates the folder (choose it with the native picker, or drop it; nerd
+  finds a dropped folder by name with Spotlight), as `nerd experiment new`.
+  The import page imports an existing sample sheet or create config, as
+  `nerd create samples`. **Settings** saves a step default or executor value,
+  as `nerd defaults set` or `nerd executor add`. The first-run screens save
+  your name and NetID, join the lab and record your SSH alias. The lab page
+  adds registry entries, as `nerd lab add`. New API routes: `POST
+  /experiments`, `/folders/choose`, `/folders/find`, `/experiments/open`,
+  `/experiments/{e}/import-sheet`, `/files/choose`, `/settings/value`,
+  `/setup/identity`, `/setup/lab`, `/setup/executor`, `/lab/registry`, and
+  `GET /setup/ssh-aliases`.
+
+### Changed
+
+- Docs: the Quick Start is install, then
+  [setup](docs/guides/quest-setup.md), then
+  [a new experiment](docs/guides/quest-new-experiment.md), and the README
+  points to the same guides. Running on a Quest login node uses the lab's
+  shared ShapeMapper SIF (`container_sif`) and needs no image download or
+  lab folder. `docs/cli/ui.md` and the experiments guide describe `nerd ui`
+  as the web app; `nerd webui` is the older workspaces.
+
 ### Fixed
 
 - `scripts/install.sh` replaces a `nerd` command it did not install (an

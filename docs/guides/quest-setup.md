@@ -15,6 +15,8 @@ Docker or Singularity on your Mac.
 You set up **once per computer**. After that, follow
 [Starting a new experiment](quest-new-experiment.md) for each experiment.
 There you can work in the web app, in the Terminal, or both.
+To run nerd on a Quest login node instead of a Mac, follow
+[Running nerd while logged into Quest](quest-local-user.md).
 
 The whole setup, in order:
 
@@ -26,9 +28,10 @@ nerd lab join                                  # only if you skipped the lab in 
 nerd ui                                        # check that the web app opens
 ```
 
-Setup happens in the Terminal. The web app has first-run screens (user menu ›
-**First-run setup**) that show what nerd knows and test the Quest connection.
-They do not save anything yet.
+`nerd setup` in the Terminal does all of it. The web app's first-run screens
+(user menu › **First-run setup**) save your name and NetID, join the lab and
+record your SSH alias, but do not add an SSH alias to `~/.ssh/config` or
+create the Quest folders: run `nerd setup` for those.
 
 ## Before you begin
 
@@ -107,13 +110,13 @@ question; Ctrl-C stops at any point. A session looks like this:
 nerd setup: who you are, your lab, and Quest. Press Enter to keep a shown value.
 ? Your full name (as labmates know you) Jay Bee Ell
 ? Your NetID abc123
-Found the lab folder in your Dropbox: /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
-? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
+Found the lab folder in your Dropbox: /Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
+? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) /Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
 Joining Lucks Lab: the quest executor (account b1044, partition buyin); a registry of ...
 ? Do you run jobs on Quest? Yes
 
 Quest: nerd sends long jobs to Quest over SSH, as you, with your own ssh. It never asks for or stores your password.
-No Host in /Users/ada/.ssh/config reaches login.quest.northwestern.edu. nerd can add this one:
+No Host in /Users/jbe/.ssh/config reaches login.quest.northwestern.edu. nerd can add this one:
 
 Host quest
     HostName login.quest.northwestern.edu
@@ -125,7 +128,7 @@ Host quest
     ControlPersist 15m
 
 It holds no password. You log in yourself, once; ControlMaster then reuses that login for 15 minutes, so nerd's own connections need no password.
-? Add this block to /Users/ada/.ssh/config? Yes
+? Add this block to /Users/jbe/.ssh/config? Yes
 nerd could not connect to quest without a prompt: abc123@login.quest.northwestern.edu: Permission denied (...)
 Open another Terminal window and run `ssh quest` once: log in with your password (and Duo). ...
 ? Try the connection again? Yes
@@ -142,9 +145,9 @@ nerd keeps each task's work in one folder on Quest, and the ShapeMapper image in
 ? Create these folders on Quest now (mkdir -p)? Yes
 Created (or found) /scratch/abc123/nerd-runs, /scratch/abc123/nerd-container-cache on quest.
 
-Saved to /Users/ada/.config/nerd/config.toml.
+Saved to /Users/jbe/.config/nerd/config.toml.
   You: Jay Bee Ell (abc123)
-  Lab: Lucks Lab (/Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main)
+  Lab: Lucks Lab (/Users/jbe/LucksLab Dropbox/LucksLab/DataDrop/nerd_main)
   Jobs: connected to quest; sbatch, squeue, sacct and scancel are available
   Folders: /scratch/abc123/nerd-runs exists and is writable; ...
   Containers: the ShapeMapper image is not prepared yet (hint: Run `nerd image prepare shapemapper CONFIG --profile quest` once (a large download).)

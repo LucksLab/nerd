@@ -201,6 +201,25 @@ def experiments(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any
     return {"experiments": items}
 
 
+def new_experiment(path: str, *, name: Optional[str] = None, existing: bool = False,
+                   environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Create an experiment folder (``nerd experiment new PATH --name NAME``) and return Home's item for it.
+
+    The one function here that writes: it is the CLI's own
+    :func:`nerd.settings.services.project_new`, so the folder, the
+    experiment file and the empty inputs store are the same.
+    """
+    from nerd.settings.services import project_new
+
+    if not str(path).strip():
+        raise NerdUserError("Name a folder for the experiment.")
+    made = project_new(Path(str(path).strip()), name=(name or "").strip() or None,
+                       existing=existing, environ=environ)
+    root = Path(made["experiment_root"])
+    entry = {"experiment_id": made["experiment_id"], "name": made["name"], "opened_at": _utc_now()}
+    return _summary(root, entry=entry, me_id=_me_id(environ))
+
+
 def experiment_header(root: Path, *, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The header of one experiment: Home's item plus ``default_executor``, ``executors`` (the
     experiment's and the lab's) and ``output_dir``.

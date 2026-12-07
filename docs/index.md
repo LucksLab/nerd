@@ -4,43 +4,26 @@ NERD (**N**ucleic acid **E**nergetics from **R**eactivity **D**ata) is a unified
 
 ## Quick Start
 
+**1. Install** (on a Mac or Linux computer; no Python, git or virtual
+environment needed):
+
 ```bash
-# install NERD (no Python or virtual environment needed; `nerd upgrade` updates it)
 curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
-
-# once per computer: who you are, and (optionally) your lab's shared folder
-nerd setup --name "Jay Bee Ell" --netid abc123
-nerd lab join          # finds LucksLab/DataDrop/nerd_main in your Dropbox
-
-# create an experiment (the same command as `nerd init`)
-nerd experiment new EKC.07.00.000
-cd EKC.07.00.000
-
-# generate and validate a starter analysis config
-nerd config init create --output configs/create.yaml
-nerd config validate configs/create.yaml
-
-# import the samples, then count, fit and look
-nerd create samples configs/create.yaml
-nerd run mut_count --missing --dry-run
-nerd run mut_count --missing
-nerd run timecourse --missing
-nerd status
-nerd results list
+nerd --version
 ```
 
-Prefer not to use the Terminal? After `nerd setup` and `nerd experiment new`,
-run `nerd ui` to open the web app at <http://127.0.0.1:8424/>. From importing
-samples on, every step above (import, mutation counts, timecourse fits,
-review) can be done there instead, and the web app and the Terminal share the same
-experiment folder, so you can switch between them at any point. The full guide,
-[Setting up nerd on a Mac for Quest](guides/quest-setup.md) then
-[Starting a new experiment](guides/quest-new-experiment.md), shows each step
-both ways.
+**2. Set up, once per computer.** `nerd setup` asks who you are, finds the
+lab's shared folder in your Dropbox and connects you to Quest:
+[Setting up nerd on a Mac for Quest](guides/quest-setup.md).
 
-A lab is optional: the probes `dms` and `etoh` are built in, so you can import
-before joining one. To try everything on example data, run `nerd demo DIR` and
-follow the README quick start.
+**3. Start an experiment.** Import samples, count mutations on Quest and fit
+the timecourses, in the web app (`nerd ui`) or the Terminal:
+[Starting a new experiment](guides/quest-new-experiment.md).
+
+Working on Quest itself, with no Mac in the loop? Follow
+[Running nerd while logged into Quest](guides/quest-local-user.md) instead.
+To try every step on example data first, see the
+[demo walkthrough](https://github.com/LucksLab/nerd#try-the-demo) in the README.
 
 ## Key Features
 
@@ -55,7 +38,8 @@ follow the README quick start.
 
 ## Documentation Map
 
-- **Getting Started**: [Sample organization](guides/sample-organization.md)
+- **Getting Started**: [Setup on a Mac](guides/quest-setup.md), then [a new experiment](guides/quest-new-experiment.md); or [running on a Quest login node](guides/quest-local-user.md)
+- **Sample sheets and create configs**: [Sample organization](guides/sample-organization.md)
 - **Experiments & configuration**: [Settings levels, experiments, discovery, and config resolution](guides/experiments-and-config.md)
 - **Setup and the lab**: [`nerd setup`, experiments, `config where`](cli/setup.md) and [`nerd lab`](cli/lab.md)
 - **Guides**:

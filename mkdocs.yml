@@ -6,7 +6,7 @@ nav:
   - Guides:
       - "Quest from a Mac: setup": guides/quest-setup.md
       - "Quest from a Mac: a new experiment": guides/quest-new-experiment.md
-      - Running NERD on Quest: guides/quest-local-user.md
+      - "Quest only: running on a login node": guides/quest-local-user.md
       - Task Scheduling: guides/task-scheduling.md
       - Experiments and Configuration: guides/experiments-and-config.md
       - Containerized ShapeMapper: guides/shapemapper-containers.md

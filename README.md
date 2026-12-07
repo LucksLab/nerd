@@ -38,6 +38,20 @@ uv venv && source .venv/bin/activate   # or python -m venv .venv
 uv pip install -e ".[dev]"             # or pip install -e ".[dev]"
 ```
 
+## Getting started
+
+1. **Install** with the line above.
+2. **Set up, once per computer:** `nerd setup` asks who you are, finds the
+   lab's shared folder in your Dropbox and connects you to Quest. See
+   [Setting up nerd on a Mac for Quest](docs/guides/quest-setup.md).
+3. **Start an experiment:** import samples, count mutations on Quest and fit
+   the timecourses, in the web app (`nerd ui`) or the Terminal. See
+   [Starting a new experiment](docs/guides/quest-new-experiment.md).
+
+Working on Quest itself, with no Mac in the loop? See
+[Running nerd while logged into Quest](docs/guides/quest-local-user.md). To try
+every step on example data, see [Try the demo](#try-the-demo) below.
+
 NERD ships with a lightweight dependency set (Typer, SQLite, NumPy, Pandas, lmfit). For heavy fits you can point the CLI at SLURM or SSH targets, but the default runs locally.
 
 ---
@@ -55,51 +69,6 @@ Every command follows the same pattern:
 ```bash
 nerd run <step> path/to/config.yaml
 ```
-
-Once per computer, run the setup questions in a terminal:
-
-```bash
-nerd setup
-```
-
-It asks for your name and NetID, your lab's shared folder (a lab maintainer
-creates it once with `nerd lab init PATH --name NAME`) and whether you run jobs
-on Quest. For Quest it finds or adds your SSH alias, tests the connection, and
-sets up your allocation, Singularity module and `/scratch` folders. It never
-asks for or stores a password, and it changes `~/.ssh/config` or the shared
-`lab.toml` only after you say yes. It ends with a short check and the next
-command. Without a terminal (a script, or `--no-input`), give the answers as
-flags:
-
-```bash
-nerd setup --name "Jay Bee Ell" --netid abc123 --lab "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
-nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
-```
-
-[Setting up for Quest](docs/guides/quest-setup.md) walks through setup on a
-Mac, and [Starting a new experiment](docs/guides/quest-new-experiment.md)
-through the first run on Quest, in the web app or the Terminal.
-
-A lab is optional. nerd ships built-in registry entries for the probes `dms`
-and `etoh` (the untreated control), so a new user can import samples before
-joining a lab. The built-ins are used when no lab is joined and when the joined
-lab lacks them; `nerd lab init` writes them into a new lab's registry.
-
-Then create an experiment, named with its Lucks Lab experiment identifier:
-
-```bash
-nerd experiment new EKC.07.00.000   # the same command as `nerd init`
-cd EKC.07.00.000
-nerd config init create --output configs/create.yaml
-nerd config validate configs/create.yaml
-```
-
-The directory name supplies the experiment name by default; use `--name` to
-override it. Any non-empty name is accepted, while Lucks Lab members are
-encouraged to follow the `XXX.00.00.000` convention. The experiment records you
-as its owner and gets a global ID; `nerd experiment list` shows your recent
-experiments. NERD discovers `.nerd/experiment.toml` from nested directories, so
-`run` and `task` commands find the experiment without flags.
 
 An experiment keeps its records in two kinds of SQLite file under `.nerd/`:
 
@@ -181,7 +150,7 @@ work anywhere.
 
 ---
 
-## Quick Start Workflow
+## Try the demo
 
 The repository ships a small demo experiment in `demo_folder/`. Copy it and run
 every command from inside the copy; each path below is relative to it.

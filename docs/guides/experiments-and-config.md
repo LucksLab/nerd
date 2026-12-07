@@ -58,15 +58,10 @@ How each kind of setting combines:
 
 ## Set up once per computer
 
-```bash
-nerd setup --name "Jay Bee Ell" --netid abc123
-nerd lab join          # LucksLab/DataDrop/nerd_main in your Dropbox
-```
-
-`nerd setup` writes `[user]` to your user config (pass `--lab PATH` to join a
-lab at the same time). `nerd lab join` checks that the folder has a valid
-`lab.toml`, records it, and adds you to the lab's `registry/people/`. Neither
-command prompts. See [setup](../cli/setup.md) and [lab](../cli/lab.md).
+[Setting up nerd on a Mac for Quest](quest-setup.md) walks through it:
+`nerd setup` writes `[user]` to your user config and can join a lab and add
+the Quest executor; `nerd lab join` joins a lab later. See
+[setup](../cli/setup.md) and [lab](../cli/lab.md) for every option.
 
 nerd works without either: a missing user config is empty, and with no lab
 joined the lab layer is empty. When the joined lab folder is missing or
@@ -75,6 +70,9 @@ warning naming the path and goes on without the lab's executors, defaults
 and QC thresholds. A `lab.toml` that is there but invalid is an error.
 
 ## Create an experiment
+
+[Starting a new experiment](quest-new-experiment.md) walks through a first
+experiment end to end; this section gives the details.
 
 Experiment names may be any non-empty string. NERD uses the directory basename by
 default, so informal names such as `test` work without additional options.
@@ -191,7 +189,7 @@ and replace punctuation with underscores.
 
 ```bash
 export NERD_SSH_HOST_QUEST=quest-login
-nerd webui create
+nerd ui
 ```
 
 That computer will use `ssh quest-login` everywhere the `quest` executor is
@@ -376,14 +374,20 @@ not invent credentials or cluster allocations.
 
 ## Use the web interface
 
-The web UI is part of every install. Launch the helper anywhere inside an
-initialized experiment:
+The web app is part of every install. Start it anywhere inside an experiment:
 
 ```bash
-nerd webui create
+nerd ui
 ```
 
-The Web UI has four focused workspaces:
+It opens `http://127.0.0.1:8424/` and does every step from importing samples
+to accepting fits, on the same experiment files as the Terminal. See
+[Starting a new experiment](quest-new-experiment.md), which shows each step
+in the web app and the Terminal, and [ui](../cli/ui.md) for its options.
+
+### The older workspaces: `nerd webui`
+
+`nerd webui` still serves the four 0.2 workspaces:
 
 ```bash
 nerd webui create  # build sample sheets and import them into the experiment
