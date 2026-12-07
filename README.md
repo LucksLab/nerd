@@ -43,13 +43,14 @@ uv pip install -e ".[dev]"             # or pip install -e ".[dev]"
 1. **Install** with the line above.
 2. **Set up, once per computer:** `nerd setup` asks who you are, finds the
    lab's shared folder in your Dropbox and connects you to Quest. See
-   [Setting up nerd on a Mac for Quest](docs/guides/quest-setup.md).
-3. **Start an experiment:** import samples, count mutations on Quest and fit
-   the timecourses, in the web app (`nerd ui`) or the Terminal. See
-   [Starting a new experiment](docs/guides/quest-new-experiment.md).
+   [Set up](docs/howto/setup.md).
+3. **Run an experiment:** [import samples](docs/howto/import-samples.md),
+   [count mutations](docs/howto/mut-count.md) on Quest and
+   [fit the timecourses](docs/howto/timecourse.md), in the web app
+   (`nerd ui`) or the Terminal.
 
 Working on Quest itself, with no Mac in the loop? See
-[Running nerd while logged into Quest](docs/guides/quest-local-user.md). To try
+[On a Quest login node](docs/howto/setup.md#on-a-quest-login-node). To try
 every step on example data, see [Try the demo](#try-the-demo) below.
 
 NERD ships with a lightweight dependency set (Typer, SQLite, NumPy, Pandas, lmfit). For heavy fits you can point the CLI at SLURM or SSH targets, but the default runs locally.
@@ -119,7 +120,7 @@ nullable-field guarantees.
 
 `run --detach` returns after the local process or Slurm job has been accepted. Slurm
 jobs are not tied to the controller or SSH session. See the
-[task scheduling guide](docs/guides/task-scheduling.md) for executor profiles,
+[`nerd task` reference](docs/cli/task.md) for
 state semantics, cancellation, and retries. Without `--detach`, `nerd run`
 remains synchronous.
 
@@ -261,7 +262,7 @@ stub data there.
 
 - **Experiment vs analysis config**: `.nerd/experiment.toml` says where and how the
   NERD experiment operates. YAML and referenced CSV/TSV sheets say what scientific
-  analysis runs. See the [experiment and config guide](docs/guides/experiments-and-config.md).
+  analysis runs. See [Experiments, stores and settings](docs/concepts/experiments.md).
 
 - **CSV vs YAML**: The `create` task automatically treats strings like `samples: to_import/probing_samples.csv` as sheets (relative to the config). It resolves constructs, buffers, and sequencing runs by name, and validates every reference before inserting reactions. Paths inside the sheet are relative to the sheet.
 - **Trace metadata**: When registering NMR traces, you can tag species directly. Trace paths are relative to the config file (`search_roots` is no longer supported):

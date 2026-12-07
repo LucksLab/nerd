@@ -40,6 +40,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Tuple
 
 from nerd.utils.config import load_config
 
+from . import progress
 from .executors import executor_for
 from .models import (
     DONE_TASK_STATES, FINISHED_TASK_STATES, AttemptState, JobHandle, JobSpec, JobStatus, TaskState,
@@ -201,6 +202,15 @@ def _reconcile_controller(records: TaskRecords, row: Row, handler: Optional[Task
     return records.latest_attempt_for_task(row["task_id"])
 
 
+def _progress(row: Row, spec: JobSpec, state: AttemptState) -> Optional[str]:
+    """Each sample's stage, read from the job's logs (``progress``), as the task's message."""
+    try:
+        force = state == AttemptState.SCHEDULER_COMPLETED
+        return progress.update(executor_for(profile_for_row(row)), spec, row, state.value, force=force)
+    except Exception:
+        return None
+
+
 def _reconcile_one(records: TaskRecords, task_id: TaskId, handler: Optional[TaskHandler]) -> Row:
     row = records.latest_attempt_for_task(task_id)
     if row["executor_type"] == CONTROLLER:
@@ -214,12 +224,13 @@ def _reconcile_one(records: TaskRecords, task_id: TaskId, handler: Optional[Task
         # unless it wrote the file just after the first look; look once more.
         status = _status(row, spec)
     records.transition_attempt(_attempt_key(row), status.state, status=status)
+    where = _progress(row, spec, status.state)
     if status.state in {AttemptState.QUEUED, AttemptState.PENDING, AttemptState.SUBMITTING}:
-        records.transition_task(task_id, TaskState.SUBMITTED)
+        records.transition_task(task_id, TaskState.SUBMITTED, where)
     elif status.state == AttemptState.RUNNING:
-        records.transition_task(task_id, TaskState.RUNNING)
+        records.transition_task(task_id, TaskState.RUNNING, where)
     elif status.state == AttemptState.SCHEDULER_COMPLETED:
-        records.transition_task(task_id, TaskState.AWAITING_COLLECTION)
+        records.transition_task(task_id, TaskState.AWAITING_COLLECTION, where)
     elif status.state == AttemptState.CANCELLED:
         _fail(records, handler, task_id, TaskState.CANCELLED, status.message)
     elif status.state in {AttemptState.SCHEDULER_FAILED, AttemptState.SUBMISSION_FAILED}:
@@ -288,8 +299,9 @@ def collect(records: TaskRecords, task_id: TaskId, handler: TaskHandler) -> Row:
         raise ValueError("Task %s is not ready to collect (attempt state: %s)." % (task_id, state.value))
     key = _attempt_key(row)
     records.transition_attempt(key, AttemptState.COLLECTING)
-    records.transition_task(task_id, TaskState.COLLECTING)
     spec = job_spec(row)
+    progress.mark(spec.workdir, "fetching")
+    records.transition_task(task_id, TaskState.COLLECTING, "Fetching results from %s" % row["executor_profile"])
     status = executor_for(profile_for_row(row)).collect(JobHandle(str(row["scheduler_id"])), spec)
     if status.state != AttemptState.SCHEDULER_COMPLETED or status.exit_code not in (None, 0):
         records.transition_attempt(key, AttemptState.SCHEDULER_FAILED, status=status, collected=True)
@@ -298,11 +310,13 @@ def collect(records: TaskRecords, task_id: TaskId, handler: TaskHandler) -> Row:
     try:
         final_state, message = handler.collect(records, row, spec)
     except Exception as exc:
+        progress.mark(spec.workdir, "failed")
         failed = JobStatus(AttemptState.VALIDATION_FAILED, exit_code=status.exit_code, message=str(exc),
                            started_at=status.started_at, finished_at=status.finished_at)
         records.transition_attempt(key, AttemptState.VALIDATION_FAILED, status=failed, collected=True)
         _fail(records, handler, task_id, TaskState.FAILED, "Output validation failed: %s" % exc)
         raise
+    progress.mark(spec.workdir, "done")
     complete = JobStatus(AttemptState.COMPLETED, exit_code=status.exit_code,
                          started_at=status.started_at, finished_at=status.finished_at)
     records.transition_attempt(key, AttemptState.COMPLETED, status=complete, collected=True)

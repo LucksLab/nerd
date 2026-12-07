@@ -1,0 +1,133 @@
+
+################################################################################
+Started ShapeMapper v2.3.0 at 2026-12-07 16:34:45
+Running from directory: /scratch/ekc5108/nerd-runs/mut_count_20261207_163359_944622__cfg-245378a
+args:  --name HIV_A22G_rep2_tp1_p --target artifacts/HIV_A22G_rep2_tp1_p/target.fa --out artifacts/HIV_A22G_rep2_tp1_p --modified --R1 /projects/b1044/Sequencing/SHAPE-Seq/EKC/261203_VH01990_96_AAGYHN5M5/PRIME_HIV_hsp17/HIV_A22G_rep2_t... --R2 /projects/b1044/Sequencing/SHAPE-Seq/EKC/261203_VH01990_96_AAGYHN5M5/PRIME_HIV_hsp17/HIV_A22G_rep2_t... --amplicon
+Created pipeline at 2026-12-07 16:34:45
+Running PrimerLocator at 2026-12-07 16:34:45 . . .
+. . . done at 2026-12-07 16:34:45
+Running FastaFormatChecker at 2026-12-07 16:34:45 . . .
+. . . done at 2026-12-07 16:34:45
+Running BowtieIndexBuilder at 2026-12-07 16:34:45 . . .
+. . . done at 2026-12-07 16:34:46
+Running process group 4 at 2026-12-07 16:34:46 . . .
+  Including these components:
+    ProgressMonitor . . . started at 2026-12-07 16:34:46
+    QualityTrimmer1 . . . started at 2026-12-07 16:34:46
+    QualityTrimmer2 . . . started at 2026-12-07 16:34:46
+    Interleaver . . . started at 2026-12-07 16:34:46
+    Merger . . . started at 2026-12-07 16:34:46
+    Tab6Interleaver . . . started at 2026-12-07 16:34:46
+    BowtieAligner . . . started at 2026-12-07 16:34:46
+    MutationParser_Modified . . . started at 2026-12-07 16:34:46
+    MutationCounter_Modified . . . started at 2026-12-07 16:34:46
+  /`````````````````````````````````````````````````````````````````````````````
+  |Merger (sample: Modified) output message: 
+  |----------------------------------------- 
+  | 
+  | java -Djava.library.path=/opt/shapemapper2/internals/thirdparty/miniconda/envs/shapemapper_make/opt/bbmap-37.78/jni/ -ea -Xmx1000m -Xmx1000m -cp /opt/shapemapper2/internals/thirdparty/miniconda/envs/shapemapper_make/opt/bbmap-37.78/current/ jgi.BBMerge vstrict=t in=stdin out=stdout outu=stdout interleaved=t usejni=t t=4
+  | Executing jgi.BBMerge [vstrict=t, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+  | Version 37.78 [vstrict=t, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+  | 
+  | Revised arguments: [maxbad=4, margin=3, minqo=8, qualiters=2, ratiomode=t, flatmode=f, minentropy=52, minoverlap=12, minoverlap0=4, maxratio=0.05, ratiomargin=12, ratiooffset=0.5, ratiominoverlapreduction=4, efilter=2, pfilter=0.008, minsecondratio=0.16, minapproxoverlap=22, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+  | 
+  | Set INTERLEAVED to true
+  | Set threads to 4
+  | Writing mergable reads merged.
+  | Unspecified format for output stdout; defaulting to fastq.
+  | Unspecified format for output stdout; defaulting to fastq.
+  | Started output threads.
+  | Unspecified format for input stdin; defaulting to fastq.
+  | Total time: 21.714 seconds.
+  | 
+  | Pairs:               	594579
+  | Joined:              	573904   	96.523%
+  | Ambiguous:           	20151   	3.389%
+  | No Solution:         	524       	0.088%
+  | Too Short:           	0       	0.000%
+  | 
+  | Avg Insert:          	100.0
+  | Standard Deviation:  	0.4
+  | Mode:                	100
+  | 
+  | Insert range:        	57 - 172
+  | 90th percentile:     	100
+  | 75th percentile:     	100
+  | 50th percentile:     	100
+  | 25th percentile:     	100
+  | 10th percentile:     	100
+  \_____________________________________________________________________________
+  /`````````````````````````````````````````````````````````````````````````````
+  |BowtieAligner (sample: Modified) output message: 
+  |------------------------------------------------ 
+  | 
+  | 594579 reads; of these:
+  |   20675 (3.48%) were paired; of these:
+  |     8663 (41.90%) aligned concordantly 0 times
+  |     12010 (58.09%) aligned concordantly exactly 1 time
+  |     2 (0.01%) aligned concordantly >1 times
+  |     ----
+  |     8663 pairs aligned concordantly 0 times; of these:
+  |       73 (0.84%) aligned discordantly 1 time
+  |     ----
+  |     8590 pairs aligned 0 times concordantly or discordantly; of these:
+  |       17180 mates make up the pairs; of these:
+  |         9743 (56.71%) aligned 0 times
+  |         7437 (43.29%) aligned exactly 1 time
+  |         0 (0.00%) aligned >1 times
+  |   573904 (96.52%) were unpaired; of these:
+  |     103 (0.02%) aligned 0 times
+  |     573797 (99.98%) aligned exactly 1 time
+  |     4 (0.00%) aligned >1 times
+  | 98.40% overall alignment rate
+  \_____________________________________________________________________________
+. . . done at 2026-12-07 16:35:09
+Running CalcProfile at 2026-12-07 16:35:09 . . .
+. . . done at 2026-12-07 16:35:10
+Running NormProfile at 2026-12-07 16:35:10 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|NormProfile (RNA: HIV_A22G_rep2_tp1_p) output message: 
+|------------------------------------------------------ 
+| 
+| calculated normalization factor: {'A': 0.008967666666666667, 'C': 0.008967666666666667, 'U': 0.008967666666666667, 'G': 0.008967666666666667}
+\_______________________________________________________________________________
+. . . done at 2026-12-07 16:35:10
+Running TabToShape at 2026-12-07 16:35:10 . . .
+. . . done at 2026-12-07 16:35:11
+Running RenderFigures at 2026-12-07 16:35:11 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|RenderFigures (RNA: HIV_A22G_rep2_tp1_p) output message: 
+|-------------------------------------------------------- 
+| 
+| SHAPE mode quality control checks:
+| 
+| (See README.md for explanation)
+| 
+| Read depth check:
+| 100.0% (36/36) nucleotides meet the minimum read depth of 5000
+| PASS
+| 
+| Number highly reactive check:
+| 38.9% (14/36) nucleotides show high apparent reactivity.
+| PASS: The expected number of nucleotides or more are highly
+|       reactive.
+\_______________________________________________________________________________
+. . . done at 2026-12-07 16:35:14
+Running RenderMappedDepths at 2026-12-07 16:35:14 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|RenderMappedDepths (RNA: HIV_A22G_rep2_tp1_p) output message: 
+|------------------------------------------------------------- 
+| 
+| Approximate maximum read depth for reads mapping near each amplicon primer pair
+| (See *_mapped_depths.pdf for plots)
+| (See *_per-amplicon_abundance.txt for exact numbers)
+| 
+| Modified:
+|   pair forward                       left    right   reverse                       left    right   depth  
+|   ---- ----------------------------- ------- ------- ----------------------------- ------- ------- ------ 
+|   1    GGCACCTCATAACATAAC            0       17      GATTGTGAGTGAGGTTAGT           55      73      593k   
+| 
+\_______________________________________________________________________________
+. . . done at 2026-12-07 16:35:16
+ShapeMapper run successfully completed at 2026-12-07 16:35:16.
+Deleting temp files. Use --output-temp to retain temp files.

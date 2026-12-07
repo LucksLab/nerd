@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+## 0.3.9 (2026-12-07)
+
+### Added
+
+- The run tables (Mutation count, Group fit, Series fit, Reaction fit) have
+  a select-all checkbox in the header: it selects every row shown that can
+  be run (only those the filter shows, such as Not run), and clears them
+  when all are selected. A reaction group's checkbox in Mutation count also
+  selects only its rows shown.
+- A mut_count job on Quest says where each sample is. While nerd follows the
+  job (`nerd task wait`, or the web UI after a run), it reads the last stage
+  line of each sample's ShapeMapper log on Quest in one SSH call, at most
+  every 15 seconds, and writes `.nerd-progress.json` into the run directory.
+  The task's message counts the samples at each stage ("On quest: 2 counted,
+  1 aligning, 4 waiting"). The web app's Tasks panel lists each sample:
+  started, ShapeMapper aligning, ShapeMapper counting, fetching results,
+  done (or waiting for the samples before it, or failed). The API's task
+  gains `stages`. The web UI follows a Quest task every 20 seconds (it was
+  60).
+
+### Fixed
+
+- The sidebar: the experiment you are in, and the group of the row you are
+  on, could not be collapsed (they opened again at once). They now open when
+  you go to them and stay closed when you close them.
+- Read pairs, Merged and Aligned of a mutation count were empty ("-") for
+  results counted with ShapeMapper 2.3 (the Lucks Lab's Quest image): 2.3
+  indents the BBMerge and bowtie2 boxes in its log, which nerd did not read.
+  Median depth and median mutation rate (from the profile) were right.
+  Results counted before this fix keep no read metrics; count them again
+  with `--force` to record them.
+
+### Changed
+
+- The docs are reorganized into How-to (Set up, Import samples, Count
+  mutations, Fit timecourses, Fit NMR kinetics, Fit temperature series, Query
+  and export results), Concepts and Reference. `docs/guides/` is gone: the
+  Quest walkthroughs are split across the how-to pages, the science moved to
+  `docs/concepts/`, and the reference material to `docs/cli/` (new: `run.md`,
+  `task.md`, `settings-files.md`, `migrating.md`) and `docs/troubleshooting.md`.
+  The command pages no longer repeat the key tables of `docs/reference/`.
+  mkdocs renders equations and no longer publishes `docs/design/`.
+
 ## 0.3.8 (2026-12-07)
 
 ### Added

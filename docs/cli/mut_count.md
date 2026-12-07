@@ -12,7 +12,7 @@ nerd run mut_count --groups 70_3,75_3 --set params.n_proc=8
 ```
 
 Flags set keys of the `mut_count:` block on top of the config (see
-[Run a step with flags](../guides/experiments-and-config.md#run-a-step-with-flags)).
+[`nerd run`](run.md)). Step by step: [Count mutations](../howto/mut-count.md).
 `nerd run mut_count` with neither a config nor a selection stops and lists
 the counted and uncounted reaction groups.
 
@@ -21,8 +21,7 @@ The experiment is the one that contains the config (or `--experiment DIR`).
 `--dry-run` validates the config, resolves the selection and prints the
 reaction groups, the samples and the exact ShapeMapper command for each
 sample (relative paths are inside the run directory). It writes no task
-record and no run directory. It replaces the old `dry_run` config key, which
-is now an error.
+record and no run directory.
 
 ---
 
@@ -78,27 +77,12 @@ selects every sample of those groups (several groups fan out into one job
 each with `--detach`). Quote labels such as `"37_1"`: YAML reads `37_1` as
 the number 371.
 
-### Key Fields
-
-| Field | Description |
-|-------|-------------|
-| `plugin` | Registered mutation-count plugin (`shapemapper`). |
-| `tool` | Which ShapeMapper to run: `bin`/`version`/`execution`, or the pinned `container`. |
-| `params` | ShapeMapper options: `amplicon`, `dms_mode`, `output_N7`, `output_parsed_mutations`, `per_read_histograms`, `unpaired_mode`, `n_proc`. |
-| `samples` | Samples (names or `smp_` IDs) to count. |
-| `derived_samples` | Derived samples (child names or IDs) to make and count. |
-| `reaction_groups` | Reaction groups (labels or `grp_` IDs) whose samples to count. |
-| `exclude` | Samples to leave out of the reaction groups named. |
-| `missing_only` | Only samples without a mut_count result yet. |
-| `owner` | With `missing_only`: count only this person's results as existing. |
-| `force` | Make new result versions even when an identical result exists (skip the cache). |
-| `qc` | QC thresholds: check name → `{warn, fail}` (see [QC checks](qc.md)). |
-
-ShapeMapper options go only under `params`: the same keys at the top level
-(and `threads`, now `params.n_proc`) are errors that name the replacement.
-`overwrite` and `force_run` are errors that name `force`.
-
-Derived samples can be specified through `derived_samples` when you need to subsample or filter hits before counting mutations.
+Every key is in the generated [mut_count reference](../reference/mut_count.md).
+`samples` and `derived_samples` name samples to count; `tool` says which
+ShapeMapper runs (see [ShapeMapper in a container](settings-files.md#shapemapper-in-a-container));
+`params` holds ShapeMapper's own options (`amplicon`, `dms_mode`,
+`output_N7`, `per_read_histograms`, `unpaired_mode`, `n_proc`, ...), and only
+there.
 
 ---
 
@@ -115,6 +99,51 @@ Derived samples can be specified through `derived_samples` when you need to subs
 - One mut_count result per sample in your results file: run details (software version, arguments) and the mutation rates per site and valtype (`modrate`, and `GAmodrate` when ShapeMapper wrote one), with read depths.
 - `v_mut_count` shows each sample's most recent usable result; `nerd export mut_count` writes the same values as CSV.
 - Optional per-read histograms and staging artifacts, `qc.json` and `report.html` in the run directory, `outputs/<label>/mut_count/mut_count_<time>__cfg-<hash>/`.
+
+### `mut_count_details`
+
+| Column | Meaning |
+|--------|---------|
+| `result_id` | The result (`res_...`) the row belongs to. |
+| `software_name`, `software_version` | Engine metadata (ShapeMapper version). |
+| `run_args`, `run_datetime` | Arguments passed to the tool, and when it ran. |
+| `output_dir` | Directory where raw tool outputs were staged. |
+
+### `mut_count_values`
+
+| Column | Meaning |
+|--------|---------|
+| `result_id` | The result the value belongs to. |
+| `valtype` | Type of value stored (`modrate`, `GAmodrate`). |
+| `site` | Nucleotide position in the construct. |
+| `fmod` | Fraction modified at the nucleotide. |
+| `read_depth` | Effective depth for that nucleotide. |
+| `outlier` | 1 when the value is flagged as an outlier. |
+
+### `mut_count_metrics`
+
+One row per metric of a result: `result_id`, `name`, `value` and `units`.
+The names are the same whatever tool counted the sample, and a metric the
+tool did not report has no row (it is never recorded as 0).
+
+| Name | Units | Meaning | ShapeMapper 2 |
+|------|-------|---------|---------------|
+| `read_pairs` | pairs | Read pairs given to read merging. | log (BBMerge `Pairs`) |
+| `merged_pct` | % | Pairs merged into one read. | log (BBMerge `Joined`) |
+| `merged_mean_len` | nt | Mean length of the merged reads. | log (BBMerge `Avg Insert`) |
+| `too_short` | pairs | Pairs too short to merge. | log (BBMerge `Too Short`) |
+| `not_merged` | pairs | Pairs without an unambiguous overlap. | log (BBMerge `Ambiguous` + `No Solution`) |
+| `aligned_pct` | % | Reads aligned: merged reads and the mates of unmerged pairs. | log (bowtie2 overall alignment rate) |
+| `aligned_once_pct` | % | Reads aligned exactly once. | log (bowtie2) |
+| `aligned_multi_pct` | % | Reads aligned more than once. | log (bowtie2) |
+| `not_aligned_pct` | % | Reads not aligned. | log (bowtie2) |
+| `counted_reads` | reads | Reads the mutation counter counted. | not reported |
+| `median_depth` | reads | Median read depth over the construct (modrate profile). | profile |
+| `median_mutation_rate` | dimensionless | Median mutation rate over the sites with a rate (modrate profile). | profile |
+
+The log is the one ShapeMapper writes beside the run
+(`<sample>_shapemapper_log.txt`); when it appends several runs, the last one
+is read. The web API serves it as text (`GET /api/results/RES_ID/log`).
 
 ---
 

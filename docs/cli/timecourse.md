@@ -15,8 +15,8 @@ nerd run timecourse PATH/TO/config.yaml --dry-run   # groups, samples and sites 
 ```
 
 The experiment is the one that contains the config (or `--experiment DIR`).
-`probe_timecourse` is the 0.2 name; `nerd run probe_timecourse` is an error
-that names `timecourse`.
+Step by step: [Fit timecourses](../howto/timecourse.md); the model:
+[Timecourse model](../concepts/timecourse-model.md).
 
 ---
 
@@ -47,32 +47,9 @@ timecourse:
 
 Quote labels such as `"70_3"`: YAML reads `70_3` as the number 703.
 
-### Key Fields
-
-| Field | Description |
-|-------|-------------|
-| `engine` | Timecourse engine (`python_baseline` is the default; `r_integration` runs the R/NLME backend). |
-| `rounds` | Rounds to run, in order: `round1_free`, `round2_global` (or `round2_global_profiled`), `round3_constrained`. Default: all three, with `round2_global`. |
-| `reaction_groups` | Reaction groups (labels or `grp_` IDs) to fit; or set `missing_only: true`. |
-| `missing_only` | Only groups without a timecourse result yet: a usable one, or one a running task is making. Without `reaction_groups`, every time-axis group is considered. |
-| `valtype` | Which value type(s) to fit (default `modrate`). A string for one, or a list such as `[modrate, GAmodrate]`. |
-| `sites` | Only these sites, as the construct's `nt_info` numbers them. |
-| `min_points` | Skip sites with fewer time points (default 3). |
-| `exclude` | Samples (names or `smp_` IDs) to leave out of their groups. |
-| `uses` | Sample → the mut_count result (`res_...`) it uses, instead of its most recent one. |
-| `owner` | Use only this person's mut_count results. |
-| `outliers` | Points to leave out, as `[GROUP:]SAMPLE:SITE_BASE:VALTYPE`, for example `sample_t3:42_A:modrate`. |
-| `rt_protocol`, `done_by` | Keep only samples with these RT protocols or done by these people; the other samples of a group are excluded. |
-| `force` | Make new result versions even when an identical result exists (skip the cache). |
-| `engine_options` | Engine options, checked against the engine's spec: `initial_kdeg`/`initial_log_kdeg`, `constrained_kdeg`/`constrained_log_kdeg`, `global_selection`, `global_filters`, `initialize_kdeg_arrhenius`, and (python_baseline) the `global_profiled_bounds*` keys. |
-| `global_metadata` | Free-form notes stored with each fit (analyst, notes). Engine settings placed here are errors that name `engine_options`. |
-| `qc` | QC thresholds: check name → `{warn, fail}` (see [QC checks](qc.md)). |
-
-The 0.2 keys are errors that name their replacement: `rg_ids`,
-`reaction_group` and the like name `reaction_groups`; `RT_protocol` names
-`rt_protocol`; `nt_ids` names `sites`; `overwrite` and `force_run` name
-`force`. `include_dropped_samples` and `fmod_run_id` are gone; use `exclude`
-and `uses`. See the demo configs under `demo_folder/05_probe_tc_kinetics/`.
+Every key is in the generated [timecourse reference](../reference/timecourse.md),
+and engine options in [Engines](../reference/engines.md). See the demo
+configs under `demo_folder/05_probe_tc_kinetics/`.
 
 ---
 
@@ -93,8 +70,7 @@ timecourse:
 
 Each result records what it used: one use per sample with the mut_count
 result it took, and a use with role `excluded` for each sample left out
-(`v_result_uses` lists them). 0.2's `drop` workflow is gone; `exclude` replaces
-it, and a sample not named there is fitted. `--dry-run` shows, per group, how
+(`v_result_uses` lists them). A sample not named in `exclude` is fitted. `--dry-run` shows, per group, how
 many samples it would fit and how many are excluded.
 
 Running the same config again with unchanged inputs is a cache hit. When a

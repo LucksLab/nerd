@@ -386,7 +386,11 @@ export interface Task {
   /** 0–1 while running */
   progress?: number;
   results?: Id[];
+  /** a submitted mut_count job: where each sample is, read from its ShapeMapper log while it runs */
+  stages?: TaskStage[] | null;
 }
+export type SampleStage = "queued" | "waiting" | "started" | "aligning" | "counting" | "counted" | "fetching" | "done" | "failed";
+export interface TaskStage { label: string; subject: string; stage: SampleStage; since?: string | null }
 export interface ExecutorCheck { ok: boolean; host: string; user: string; message: string; checked_at: string }
 /** GET /setup/executor/NAME: defined is false until a lab (or experiment) defines the executor; lab is null with no lab joined */
 export interface ExecutorSetupStatus { name: string; defined: boolean; lab: string | null; account: string | null; partition: string | null;

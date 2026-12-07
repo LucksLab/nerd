@@ -1,5 +1,6 @@
 <script lang="ts">
   /** Mode switch, New and Search, the experiment tree (Process) or saved results (Interpret), and you. */
+  import { untrack } from "svelte";
   import type { Tree } from "../api/types";
   import { buildIndex, nodeUrl, tabUrl, type Index, type Node } from "../nodes";
   import { hrefOf } from "../router.svelte";
@@ -26,12 +27,16 @@
       if (p?.loaded && k !== proj.id && !others[k]) api().tree(k).then((t: Tree) => (others = { ...others, [k]: buildIndex(t) }));
     }
   });
-  $effect(() => { if (ctx.experiment && !ui.popen.includes(ctx.experiment)) ui.popen = [...ui.popen, ctx.experiment]; });
-  // open the scope's group so the current row is visible
+  // Open the experiment you go to, and the scope's group, so the current row is visible. Only when
+  // they change: reading ui.popen and ui.lopen untracked lets you collapse them again.
   $effect(() => {
-    const sc = ctx.scope;
+    const exp = ctx.experiment;
+    if (exp) untrack(() => { if (!ui.popen.includes(exp)) ui.popen = [...ui.popen, exp]; });
+  });
+  $effect(() => {
+    const sc = ctx.scope, exp = ctx.experiment;
     const g = sc?.level === "reaction" ? sc.parent : sc?.level === "group" ? sc : sc?.level === "nmr" ? sc.parent : null;
-    if (g) { const k = `${ctx.experiment}:${gsOf(ctx.experiment).group}:${g.key}`; if (!ui.lopen.includes(k)) ui.lopen = [...ui.lopen, k]; }
+    if (g) untrack(() => { const k = `${exp}:${gsOf(exp).group}:${g.key}`; if (!ui.lopen.includes(k)) ui.lopen = [...ui.lopen, k]; });
   });
 
   const gsOf = (id: string) => ui.gs[id] ?? { group: "rg" as const, sort: "name" as const };

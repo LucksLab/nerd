@@ -12,7 +12,7 @@ import type {
   CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownEntry, AssignableType, StagedFiles, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
   KdegContext, Ladder, Me, MutCountPayload, NmrReaction, PatternPreview, Person, Progress, ExperimentHeader, ExperimentSummary,
   Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest, Sample, SequencingRun, ServerEvent, Settings, SheetColumn,
-  StageRequest, Staged, Step, StepProgress, StepSpec, Task, TimecoursePayload, Token, Tree, TreeGroup, TreeNmrReaction,
+  SampleStage, StageRequest, Staged, Step, StepProgress, StepSpec, Task, TimecoursePayload, Token, Tree, TreeGroup, TreeNmrReaction,
   TreeReaction, TreeSample, TreeSeries,
 } from "../types";
 import { SHEET_COLUMNS } from "../types";
@@ -475,8 +475,13 @@ export class MockApi implements Api {
     this.log(p, "run", "task", t.id, null, { step: t.step, state: "queued", scope: t.scope });
     this.emit(p, { type: "task", task: clone(t) });
     this.emit(p, { type: "tree" });
-    setTimeout(() => { t.state = "running"; t.progress = 0.2; this.emit(p, { type: "task", task: clone(t) }); this.emit(p, { type: "tree" }); }, 1500 * this.speed);
-    setTimeout(() => { t.progress = 0.7; this.emit(p, { type: "task", task: clone(t) }); }, 3800 * this.speed);
+    // A mut_count job on Quest says where each sample is (nerd reads each ShapeMapper log as it runs).
+    const staged = body.step === "mut_count" && body.executor === "quest";
+    const stages = (...at: SampleStage[]) => { if (staged) t.stages = body.subjects.map((id, i) => ({ label: this.samples.find((x) => x.id === id)?.name ?? id, subject: id, stage: at[Math.min(i, at.length - 1)] })); };
+    stages("queued");
+    setTimeout(() => { t.state = "running"; t.progress = 0.2; stages("aligning", "waiting"); this.emit(p, { type: "task", task: clone(t) }); this.emit(p, { type: "tree" }); }, 1500 * this.speed);
+    setTimeout(() => { t.progress = 0.7; stages("counted", "counting", "aligning", "waiting"); this.emit(p, { type: "task", task: clone(t) }); }, 3800 * this.speed);
+    setTimeout(() => { if (!staged) return; t.state = "awaiting"; stages("fetching"); this.emit(p, { type: "task", task: clone(t) }); }, 5000 * this.speed);
     setTimeout(() => this.finishTask(t, body.subjects, this.meId), 6000 * this.speed);
     return { task_id: t.id };
   }
@@ -493,6 +498,7 @@ export class MockApi implements Api {
       made.push(nr.id);
     }
     t.state = "completed"; t.result_count = made.length; t.results = made; t.progress = 1;
+    if (t.stages) t.stages = t.stages.map((x) => ({ ...x, stage: "done" }));
     this.emit(t.experiment, { type: "task", task: clone(t) });
     this.emit(t.experiment, { type: "tree" });
   }

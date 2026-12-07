@@ -9,6 +9,7 @@
   import Mark from "../components/Mark.svelte";
   import RunTable from "../components/RunTable.svelte";
   import ScopeNote from "../components/ScopeNote.svelte";
+  import SelectAll from "../components/SelectAll.svelte";
 
   const sc = $derived(ctx.scope);
   const groups = $derived(!sc ? proj.ix!.groups : sc.level === "group" ? [sc] : sc.level === "reaction" ? [sc.parent!] : sc.level === "series" ? sc.children : proj.ix!.groups);
@@ -22,6 +23,7 @@
   });
   const shown = $derived(groups.filter((g) => { const s = statusOf(g); return f === "notrun" ? s === "notrun" && !isEp(g) : f === "attention" ? s === "failed" || s === "completed_with_warnings" : true; }));
   const counted = (g: Node) => g.children.filter((c) => c.rx!.samples[0].latest_result).length;
+  const selectable = $derived(shown.filter((g) => counted(g) === g.children.length && !isEp(g)).map((g) => "group/" + g.key));
   function rowClick(e: MouseEvent, href: string) { if (!(e.target as HTMLElement).closest("input,a,button,select")) go(href); }
 </script>
 
@@ -30,7 +32,7 @@
 <RunTable {counts} hint="A group can be fitted once all its reactions are counted." />
 <div class="tablewrap">
   <table class="t ptab">
-    <thead><tr><th class="ck"></th><th>Group</th><th>Varies</th><th>Fit</th><th>Inputs</th><th>Result</th><th>QC</th><th>Outliers</th></tr></thead>
+    <thead><tr><th class="ck"><SelectAll keys={selectable} label="Select every group shown that can be fitted" /></th><th>Group</th><th>Varies</th><th>Fit</th><th>Inputs</th><th>Result</th><th>QC</th><th>Outliers</th></tr></thead>
     <tbody>
       {#each shown as g (g.id)}
         {@const n = g.children.length}

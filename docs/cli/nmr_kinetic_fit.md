@@ -6,7 +6,7 @@ and adduction kinetics after reactions and traces have been imported (the
 nmr_kinetic_fit result per reaction in your results file
 (`.nerd/results/<netid>.sqlite`).
 
-Full key reference: [reference/nmr_kinetic_fit.md](../reference/nmr_kinetic_fit.md) (generated from the spec).
+Full key reference: [reference/nmr_kinetic_fit.md](../reference/nmr_kinetic_fit.md) (generated from the spec). Step by step: [Fit NMR kinetics](../howto/nmr-kinetics.md); the models: [NMR kinetics models](../concepts/nmr-models.md).
 
 ```bash
 nerd run nmr_kinetic_fit PATH/TO/config.yaml
@@ -36,10 +36,7 @@ registered `decay_trace`. For adduction, the default plugin is
 `dms_trace` inputs. Both fit families accept `plugin`, `plugin_options`,
 `trace_roles`, `species` and (adduction) `substrates` inside the unified
 block. `lmfit_deg` takes no `plugin_options`; `ode_lsq_ntp_add` takes
-`k_add_init`, `k_deg_init` and `S_factor`. The old keys `reaction_ids`,
-`reactions` and `select` are errors that name `nmr_reactions`, and
-`fit_params` (which no plugin read) is an error that points at
-`plugin_options`.
+`k_add_init`, `k_deg_init` and `S_factor`.
 
 `missing_only: true` fits only reactions without an nmr_kinetic_fit result
 yet (from anyone, or from `owner`). Fitting a reaction again with other

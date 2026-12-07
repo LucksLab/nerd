@@ -116,6 +116,42 @@ def parse_shapemapper_log(log_path: Optional[Path]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Progress: where a running ShapeMapper is, from its log
+# ---------------------------------------------------------------------------
+
+#: ``grep -E`` pattern for the log lines that say where ShapeMapper is.
+STAGE_PATTERN = r"^(Started ShapeMapper|Running |ShapeMapper run )"
+#: ShapeMapper components that run before reads are merged and aligned.
+_PREPARING = ("PrimerLocator", "FastaFormatChecker", "BowtieIndexBuilder")
+
+
+def shapemapper_log_name(sample_name: str) -> str:
+    """The log ShapeMapper writes in its working directory for ``--name sample_name``."""
+    return "%s_shapemapper_log.txt" % sample_name
+
+
+def shapemapper_stage(last_line: Optional[str]) -> str:
+    """The stage of a ShapeMapper run from the last line of its log matching :data:`STAGE_PATTERN`.
+
+    ``started`` (checking the target and building the index), ``aligning``
+    (the process group that trims, merges and aligns reads and parses their
+    mutations), ``counting`` (turning mutation counts into rate profiles and
+    figures), ``counted`` (finished), or ``failed``.
+    """
+    line = (last_line or "").strip()
+    if line.startswith("ShapeMapper run"):
+        return "counted" if "success" in line.lower() else "failed"
+    if not line.startswith("Running "):
+        return "started"
+    component = line[len("Running "):].split(" at ", 1)[0].strip()
+    if component.startswith(_PREPARING):
+        return "started"
+    if component.startswith("process group"):
+        return "aligning"
+    return "counting"
+
+
+# ---------------------------------------------------------------------------
 # Alignment metrics (S6): what the log says about merging and aligning reads
 # ---------------------------------------------------------------------------
 
@@ -149,11 +185,14 @@ def shapemapper_messages(lines: Sequence[str]) -> List[Tuple[str, str, List[str]
 
     A message is a ``/````...`` box whose first line names the component and
     its sample (``|Merger (sample: Modified) output message:``); the body is
-    the box's ``|`` lines with that prefix removed.
+    the box's ``|`` lines with that prefix removed. Boxes printed inside a
+    process group are indented (ShapeMapper 2.3 indents them by two spaces),
+    so leading spaces are ignored.
     """
     messages: List[Tuple[str, str, List[str]]] = []
     current: Optional[Tuple[str, str, List[str]]] = None
     for raw in lines:
+        raw = raw.lstrip()
         head = _MESSAGE_HEAD.match(raw)
         if head:
             current = (head.group(1), head.group(3).strip(), [])
@@ -173,7 +212,7 @@ def parse_bbmerge(lines: Sequence[str]) -> Dict[str, Metric]:
     """read_pairs, merged_pct, merged_mean_len, too_short and not_merged from a BBMerge summary."""
     found: Dict[str, Tuple[float, Optional[float]]] = {}
     for raw in lines:
-        line = raw.strip()
+        line = raw.strip().lstrip("|").strip()
         for key, pattern in _BBMERGE.items():
             match = pattern.match(line)
             if match and key not in found:
@@ -210,7 +249,7 @@ def parse_bowtie2(lines: Sequence[str]) -> Dict[str, Metric]:
     overall: Optional[float] = None
     seen = False
     for raw in lines:
-        line = raw.strip()
+        line = raw.strip().lstrip("|").strip()
         if _BOWTIE_READS.match(line):
             if seen:
                 break  # a second summary: another sample's
@@ -503,7 +542,7 @@ def read_depth_observations(
 
 
 __all__ = [
-    "find_profile", "find_shapemapper_log", "parse_shapemapper_log", "extract_mutation_histograms",
+    "find_profile", "find_shapemapper_log", "STAGE_PATTERN", "shapemapper_log_name", "shapemapper_stage", "parse_shapemapper_log", "extract_mutation_histograms",
     "Metric", "last_run_lines", "shapemapper_messages", "parse_bbmerge", "parse_bowtie2", "alignment_metrics",
     "profile_metrics",
     "parse_histogram_records", "write_histogram_file", "safe_float", "rate_columns", "ProfileMatch",

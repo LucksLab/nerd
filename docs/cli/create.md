@@ -19,7 +19,7 @@ The inputs store is `.nerd/inputs.sqlite` in the experiment that contains the co
 
 An import runs on this computer, in the foreground; it has no `--detach`.
 
-The old `nerd run create` and `nerd run nmr_create` exit 2 and name `nerd create samples` and `nerd create nmr`. A step config given to `nerd create samples` stops with a hint to run it with `nerd run STEP`.
+Step by step: [Import samples](../howto/import-samples.md). A step config given to `nerd create samples` stops with a hint to run it with `nerd run STEP`.
 
 ---
 
@@ -163,4 +163,4 @@ nerd create samples 01_create_samples/configs/create_probing_samples.yaml
 nerd create nmr 01_create_samples/configs/create_nmr_deg_samples.yaml
 ````
 
-Once the inputs are imported, you're ready to run `mut_count`, `nmr_kinetic_fit`, `timecourse` and `tempgrad` on the same experiment (see [Run a step with flags](../guides/experiments-and-config.md#run-a-step-with-flags)).
+Once the inputs are imported, you're ready to run `mut_count`, `nmr_kinetic_fit`, `timecourse` and `tempgrad` on the same experiment (see [`nerd run`](run.md)).

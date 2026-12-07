@@ -8,12 +8,14 @@
   import { toast, toggleIn, ui } from "../stores/ui.svelte";
   import Mark from "../components/Mark.svelte";
   import ScopeNote from "../components/ScopeNote.svelte";
+  import SelectAll from "../components/SelectAll.svelte";
 
   const sc = $derived(ctx.scope);
   const nmr = $derived(proj.ix!.kind === "nmr");
   const list = $derived(sc?.level === "series" ? [sc] : sc && (sc.level === "nmr" || sc.level === "group") && sc.parent ? [sc.parent] : proj.ix!.series);
   function rowClick(e: MouseEvent, href: string) { if (!(e.target as HTMLElement).closest("input,a,button,select")) go(href); }
   const fitted = (s: Node) => s.children.filter((c) => c.latest).length;
+  const selectable = $derived(list.filter((s) => fitted(s) >= 2 && s.s!.kind !== "endpoint").map((s) => "series/" + s.key));
 </script>
 
 <div class="row between">
@@ -22,7 +24,7 @@
 </div>
 <div class="tablewrap">
   <table class="t ptab">
-    <thead><tr><th class="ck"></th><th>Series</th><th>Varies</th><th>Inputs</th><th>Result</th><th>Mode</th></tr></thead>
+    <thead><tr><th class="ck"><SelectAll keys={selectable} label="Select every series that can be fitted" /></th><th>Series</th><th>Varies</th><th>Inputs</th><th>Result</th><th>Mode</th></tr></thead>
     <tbody>
       {#each list as s (s.id)}
         {@const vs = versionsOf(s.id, "tempgrad")}

@@ -2,7 +2,7 @@
 
 These commands manage **your** settings (the user config) and your experiments.
 For the shared lab folder see [lab](lab.md); for how the three levels combine
-see [Experiments and configuration](../guides/experiments-and-config.md#three-levels-of-settings).
+see [Settings files and executors](settings-files.md#three-levels).
 
 Each command takes flags and `--json` (only JSON on standard output; on
 failure, `{"status": "failed", "error": ..., "hint": ...}` and exit code 1).
@@ -163,7 +163,7 @@ container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapp
 ```
 
 How it was built and how to rebuild it:
-[Quest setup: the executor](../guides/quest-setup.md#the-executor).
+[The lab ShapeMapper image](settings-files.md#the-lab-shapemapper-image).
 `nerd executor test quest` checks that the file is readable.
 
 A lab is optional. nerd ships the probes `dms` and `etoh` as built-in

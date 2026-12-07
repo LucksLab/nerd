@@ -20,7 +20,7 @@ from nerd.specs.base import suggest
 
 PRESETS: Dict[str, Dict[str, Any]] = {
     # Northwestern Quest, reached from a laptop over SSH. Values follow
-    # docs/guides/quest-setup.md; {user} becomes each person's NetID.
+    # docs/howto/setup.md; {user} becomes each person's NetID.
     "quest": {
         "type": "ssh_slurm",
         "host": "quest",

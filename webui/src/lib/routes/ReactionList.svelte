@@ -9,6 +9,7 @@
   import Mark from "../components/Mark.svelte";
   import RunTable from "../components/RunTable.svelte";
   import ScopeNote from "../components/ScopeNote.svelte";
+  import SelectAll from "../components/SelectAll.svelte";
 
   const sc = $derived(ctx.scope);
   const list = $derived(!sc ? proj.ix!.nmrs : sc.level === "series" ? sc.children : [sc]);
@@ -17,6 +18,7 @@
   const counts = $derived({ notrun: list.filter((n) => st(n.id, n.latest) === "notrun").length, attention: list.filter((n) => ["failed", "completed_with_warnings"].includes(st(n.id, n.latest))).length });
   const keep = (s: string) => (f === "notrun" ? s === "notrun" : f === "attention" ? s === "failed" || s === "completed_with_warnings" : true);
   function rowClick(e: MouseEvent, href: string) { if (!(e.target as HTMLElement).closest("input,a,button,select")) go(href); }
+  const shownKeys = $derived(list.filter((n) => keep(st(n.id, n.latest))).map((n) => "nmr/" + n.key));
   const allIn = (keys: string[]) => keys.every((k) => ui.selection.includes(k));
   function selMany(keys: string[]) { ui.selection = allIn(keys) ? ui.selection.filter((k) => !keys.includes(k)) : [...new Set([...ui.selection, ...keys])]; }
 </script>
@@ -26,7 +28,7 @@
 <RunTable {counts} hint="Select reactions to fit them." />
 <div class="tablewrap">
   <table class="t ptab">
-    <thead><tr><th class="ck"></th><th>Reaction</th><th>Substrate</th><th>Result</th><th>QC</th></tr></thead>
+    <thead><tr><th class="ck"><SelectAll keys={shownKeys} label="Select every reaction shown" /></th><th>Reaction</th><th>Substrate</th><th>Result</th><th>QC</th></tr></thead>
     <tbody>
       {#each proj.ix!.series as s (s.id)}
         {@const mine = list.filter((n) => n.parent?.id === s.id && keep(st(n.id, n.latest)))}

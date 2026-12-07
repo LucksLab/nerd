@@ -5,8 +5,7 @@ files in the experiment's inputs store, enabling the downstream `nmr_kinetic_fit
 workflow. `nerd create nmr` imports a config that holds one (it stops when
 the config has none); `nerd create samples` also imports it beside a
 `create:` block in the same config. You can inline reactions in YAML or point
-to a CSV sheet. The old `nerd run nmr_create` exits 2 and names `nerd
-create nmr`.
+to a CSV sheet. Step by step: [Fit NMR kinetics](../howto/nmr-kinetics.md).
 
 Full key reference: [reference/create.md](../reference/create.md#the-nmr_create-block) (generated from the spec).
 
@@ -48,17 +47,18 @@ nmr_create:
         decay_trace: ../demo_data/nmr_degradation_data/dms_schwalbe_25C_rep1.csv
 ```
 
-### Key Fields
-
-| Field | Description |
-|-------|-------------|
-| `reactions` | The NMR reactions to import: a list of mappings, or a CSV sheet. Each needs `reaction_type` (`deg` or `add`), `temperature`, `replicate`, `num_scans`, `time_per_read` (min), `total_kinetic_reads`, `total_kinetic_time` (s), `probe`, `probe_conc` (M), `probe_solvent`, `substrate`, `substrate_conc` (M), `buffer`, `nmr_machine` and `kinetic_data_dir`. |
-| `trace_files` | Mapping of trace roles (e.g., `decay_trace`, `peak_trace`, `dms_trace`) to file paths, relative to the config file. Can be `{path, species}` for adduction traces. |
+Each reaction needs `reaction_type` (`deg` or `add`), `temperature`,
+`replicate`, `num_scans`, `time_per_read` (min), `total_kinetic_reads`,
+`total_kinetic_time` (s), `probe`, `probe_conc` (M), `probe_solvent`,
+`substrate`, `substrate_conc` (M), `buffer`, `nmr_machine` and
+`kinetic_data_dir`. `trace_files` maps each trace role (`decay_trace`,
+`peak_trace`, `dms_trace`) to a path relative to the config file, or to
+`{path, species}`. `reactions:` may instead name a CSV sheet.
 
 Optional: `mnova_analysis_dir`, `raw_fid_dir` for bookkeeping, and
 `additives`. Unknown reaction keys are errors with a did-you-mean suggestion.
 `probe` and `buffer` resolve like a sample's (see
-[Registry entries](create.md#registry-entries-constructs-buffers-probes-additives)),
+[Registry entries](create.md#registry-entries-constructs-buffers-sequencing-runs-probes-additives)),
 so the built-in `dms` probe needs no definition. A degradation reaction's
 substrate is `none`.
 
@@ -66,10 +66,6 @@ Local paths (`kinetic_data_dir`, `mnova_analysis_dir`, `raw_fid_dir` and each
 trace file) are stored relative to the experiment root, so the experiment works
 from any labmate's copy of the synced folder. A path on another drive is
 stored absolute, with a `path_not_portable` warning.
-
-`search_roots` was removed: a config that still sets it is rejected. Write each
-trace path relative to the config file instead (search root `../data` plus
-trace `nmr/a.csv` becomes `../data/nmr/a.csv`).
 
 ---
 

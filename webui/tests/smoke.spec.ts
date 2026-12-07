@@ -226,6 +226,42 @@ test("create wizard: use an existing buffer for a name the lab doesn't know", as
   await expect(view.locator(".tag", { hasText: "HIV_pH6.4" })).toHaveCount(1);
 });
 
+test("sidebar: the open experiment and its group collapse, and open again when you go to another group", async ({ page }) => {
+  await open(page, `#/p/${P}/group?g=10_1&d=1`);
+  const pj = page.locator("#ltree .pj.cur");
+  await expect(pj).toContainText("049 · 3.3 h");
+  await pj.getByRole("button", { name: "Collapse" }).nth(1).click();
+  await expect(pj).not.toContainText("049 · 3.3 h");
+  await pj.locator(".pjh .tc").click();
+  await expect(pj.locator(".ti")).toHaveCount(1);
+  await pj.locator(".pjh .tc").click();
+  await expect(pj.locator(".pjh .tc")).toHaveText("▾");
+  await open(page, `#/p/${P}/group?g=15_1&d=1`);
+  await expect(pj.getByRole("button", { name: "Collapse" })).toHaveCount(2);
+});
+
+test("mutation count: select every sequencing sample shown, then clear", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  const all = page.getByRole("checkbox", { name: "Select every sequencing sample shown" });
+  const rows = page.locator("#view tbody tr.click input[type=checkbox]");
+  // The table fills in as the experiment loads: wait for every row.
+  await expect(rows).toHaveCount(96);
+  const n = 96;
+  await all.check();
+  await expect(page.locator("#view tbody tr.click input[type=checkbox]:checked")).toHaveCount(n);
+  await rows.first().uncheck();
+  await expect(all).toHaveJSProperty("indeterminate", true);
+  await all.check();
+  await all.uncheck();
+  await expect(page.locator("#view tbody tr.click input[type=checkbox]:checked")).toHaveCount(0);
+  // Under a filter it selects only the rows shown.
+  await page.getByRole("button", { name: /Not run/ }).click();
+  await expect.poll(() => rows.count()).toBeLessThan(n);
+  const shown = await rows.count();
+  await all.check();
+  await expect(page.locator("#view tbody tr.click input[type=checkbox]:checked")).toHaveCount(shown);
+});
+
 test("lab registry: add a sequencing run", async ({ page }) => {
   await open(page, "#/lab?tab=registry&kind=seqruns");
   await page.getByRole("button", { name: "Add sequencing run…" }).click();
@@ -242,4 +278,26 @@ test("interpret compare: tick two, compare", async ({ page }) => {
   await page.locator("#actionbar, .actionbar, body").getByRole("link", { name: "Compare", exact: true }).click();
   await expect(page.locator("#view h1")).toHaveText("Compare");
   await expect(page.locator("#view")).toContainText("Settings");
+});
+
+test("mutation count on Quest: the Tasks panel shows where each sample is", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  const rows = page.locator("#view tbody tr.click input[type=checkbox]");
+  await expect(rows).toHaveCount(96);
+  await rows.nth(0).check();
+  await rows.nth(1).check();
+  await rows.nth(2).check();
+  await page.getByRole("button", { name: /^Run mut/i }).click();
+  const sheet = page.getByRole("dialog", { name: "Run" });
+  await sheet.getByRole("button", { name: "Quest", exact: true }).click();
+  await sheet.getByRole("button", { name: "Run on Quest" }).click();
+  const samples = page.getByRole("list", { name: "Samples" }).first();
+  await expect(samples.locator("li")).toHaveCount(3);
+  await expect(samples.locator("li[data-stage=aligning]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(samples).toContainText("ShapeMapper aligning");
+  await expect(samples).toContainText("waiting for the samples before it");
+  await expect(samples.locator("li[data-stage=counted]")).toHaveCount(1, { timeout: 10_000 });
+  await expect(samples).toContainText("ShapeMapper counting");
+  await page.screenshot({ path: "test-results/quest-stages.png" });
+  await expect(samples.locator("li[data-stage=fetching]")).toHaveCount(3, { timeout: 10_000 });
 });
