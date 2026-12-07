@@ -2430,9 +2430,26 @@ on the Mac; nerd copies them to Quest when it submits a job.</p>
    <code>{id}-{construct_family}-{construct_name}-{temp}-{replicate}-{tp_num}-{treated}</code>,
    or let it suggest one, and check the preview.</li>
 <li><strong>Fill details.</strong> Fill the columns the names do not carry (construct,
-   buffer, probe, times). Values not in the lab registry are flagged.</li>
-<li><strong>Reaction groups.</strong> It groups the samples into reaction groups; give each
-   group its time ladder when the names carry only time-point numbers.</li>
+   buffer, probe, sequencing run, who did it). A construct, buffer or
+   sequencing run the sheet names that is in neither the experiment nor the
+   lab registry is listed with <strong>＋ Create …</strong>, which opens its form with
+   the name filled in; <strong>＋ Construct</strong>, <strong>＋ Buffer</strong> and <strong>＋ Sequencing
+   run</strong> open a blank one. A construct takes its sequence (lowercase primers,
+   UPPERCASE target) and its numbering: <strong>Number from the sequence</strong> labels
+   each base 0 (5' primer), 1 (target) or 2 (3' primer/RT) from the case, or
+   <strong>Copy</strong> takes the sites and labels of another construct of the same
+   length. Edit or paste the table, or label a run of sites at once. New
+   entries are listed under <strong>New in this import</strong> (✕ removes one) and are
+   created with the samples when you import.</li>
+<li><strong>Reaction groups.</strong> <strong>Find time courses</strong> groups the samples into
+   reaction groups. When the names carry only time-point numbers (tp1, tp2,
+   …), give each group its reaction times, in order: choose a saved time
+   ladder, click <strong>or type times</strong> (<code>30s, 1min, 2min</code>, or bare seconds), or
+   paste one line of times per group under <strong>Paste times for many groups at
+   once</strong>. <strong>New ladder</strong> saves a named set of times for the whole lab (for
+   you alone without a lab), and <strong>Fill the rest with the first ladder that
+   fits</strong> gives every group still without times the first saved ladder long
+   enough for it.</li>
 <li><strong>Create.</strong> It checks everything; fix what it lists, then <strong>Import</strong>. The
    import is all or nothing. <strong>Write config files</strong> saves the same import as
    files in <code>configs/</code>, for <code>nerd create samples</code> or your records.</li>
