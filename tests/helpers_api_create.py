@@ -104,6 +104,13 @@ def fill_details(root: Path, *, construct: Optional[Dict[str, Any]] = None) -> N
         draft_service.fill(root, column=column, value=value, revision=None)
 
 
+def spoil_construct(root: Path, **changes: Any) -> None:
+    """Change the staged construct in the draft file without the checks staging makes
+    (as a draft saved before them, or a lab that changed since, would hold)."""
+    with draft_service.editing(root) as draft:
+        draft.catalog.staged["construct"][0].update(changes)
+
+
 def ready_draft(root: Path, *, construct: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """List, read the names, fill the details, find the groups and give each its times."""
     draft_service.list_fastqs(root, revision=None, source="local", dir="fastq")

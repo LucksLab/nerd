@@ -460,10 +460,28 @@ export interface Draft {
   fills: { column: SheetColumn; suggested: string }[];
   groups: DraftGroup[] | null;
   created: boolean;
+  /** new constructs, buffers and sequencing runs, created with the samples */
+  staged: Record<EntityType, Record<string, any>[]>;
+  /** per type, each value the sheet names: in the experiment or lab (db), new in this import (staged), or unknown */
+  resolution: Record<EntityType, Record<string, EntityStatus>>;
 }
+export type EntityType = "construct" | "buffer" | "sequencing_run";
+export type EntityStatus = "db" | "staged" | "missing";
+/** One field of the New construct / buffer / sequencing run form (GET /entity-fields). */
+export interface EntityField { name: string; label: string; required?: boolean; type?: "textarea" | "number"; help?: string }
+export interface EntityFields { fields: Record<EntityType, EntityField[]>; lookup: Record<EntityType, string> }
+/** A construct's numbering: site, base, and 0 (5' primer), 1 (target) or 2 (3' primer/RT). */
+export interface NtRow { site: number | string; base: string; base_region: string }
 export interface PatternPreview { pattern_counts: number[]; unmatched: string[]; rows: { name: string; pattern: number | null; values: Record<string, string> }[] }
 export interface CheckItem { step: "source" | "names" | "details" | "groups"; ok: boolean; message: string }
-export interface ImportOutcome { ok: boolean; counts?: { samples: number; reaction_groups: number }; errors?: string[] }
+export interface ImportOutcome {
+  ok: boolean; counts?: { samples: number; reaction_groups: number }; errors?: string[];
+  /** new constructs and buffers this import added to the lab registry */
+  added_to_lab?: { kind: string; id: string; name: string }[];
+}
+/** Where a new construct or buffer will go: added_to_lab (new to the lab), copied (the lab has it, identical),
+ *  unchanged (the experiment has it), experiment_only (no lab joined); null for a sequencing run (experiment only). */
+export type RegistryStatus = "added_to_lab" | "copied" | "unchanged" | "experiment_only" | null;
 
 // ---------------------------------------------------------------- interpret, settings, lab
 

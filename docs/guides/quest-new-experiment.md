@@ -174,7 +174,24 @@ on the Mac; nerd copies them to Quest when it submits a job.
    `{id}-{construct_family}-{construct_name}-{temp}-{replicate}-{tp_num}-{treated}`,
    or let it suggest one, and check the preview.
 3. **Fill details.** Fill the columns the names do not carry (construct,
-   buffer, probe, times). Values not in the lab registry are flagged.
+   buffer, probe, sequencing run, who did it). A construct, buffer or
+   sequencing run the sheet names that is in neither the experiment nor the
+   lab registry is listed with **＋ Create …**, which opens its form with
+   the name filled in; **＋ Construct**, **＋ Buffer** and **＋ Sequencing
+   run** open a blank one. A construct takes its sequence (lowercase primers,
+   UPPERCASE target) and its numbering: **Number from the sequence** labels
+   each base 0 (5' primer), 1 (target) or 2 (3' primer/RT) from the case, or
+   **Copy** takes the sites and labels of another construct of the same
+   length. Edit or paste the table, or label a run of sites at once. New
+   entries are listed under **New in this import** (✕ removes one) and are
+   created with the samples when you import. New constructs and buffers also
+   go into the lab registry then, so other experiments can use them;
+   sequencing runs stay in the experiment. Each one is checked against the
+   lab registry when you add it: a construct's ID comes from its sequence and
+   a buffer's from its name, so a sequence or buffer name already registered
+   with other content (another name, pH, composition or site numbering) is
+   refused, and one registered identically is simply used. The Create step
+   checks again, in case the lab changed meanwhile.
 4. **Reaction groups.** **Find time courses** groups the samples into
    reaction groups. When the names carry only time-point numbers (tp1, tp2,
    …), give each group its reaction times, in order: choose a saved time

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.3.6 (2026-12-07)
+
+### Added
+
+- New samples › Fill details creates constructs, buffers and sequencing runs
+  again, as 0.2's create page did. A value the sheet names that is in neither
+  the experiment nor the lab registry is listed with **＋ Create …**, which
+  opens its form with the name filled in, and after saving the next unknown
+  value opens. A construct's form takes its numbering: from the sequence's
+  case, or copied from a construct in the draft, the experiment or the lab,
+  then edited or pasted. New entries are created with the samples, all or
+  nothing; **New in this import** lists them, and ✕ removes one. The 0.3 web
+  app only showed a note for these buttons. New constructs and buffers go
+  into the lab registry on import (as an import always did), and the done
+  screen lists them. Each is checked against the lab registry and the
+  experiment as soon as it is added, with the import's own check: a sequence
+  or buffer name already registered with other content is refused there,
+  not at import, and the Create checklist flags one the lab registered
+  differently since. New API routes: `POST
+  .../draft/stage`, `.../draft/unstage`, `.../draft/nt-rows` and `GET
+  /entity-fields`.
+
 ## 0.3.5 (2026-12-07)
 
 ### Added

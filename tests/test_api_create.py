@@ -260,7 +260,8 @@ def test_import(ready):
 
 
 def test_an_import_that_fails_writes_nothing(api):
-    h.ready_draft(api.root, construct=dict(h.CONSTRUCT, sequence="aCGg"))
+    h.ready_draft(api.root)
+    h.spoil_construct(api.root, sequence="aCGg")
     before = api.revision()
     refused = api.post("/import")
     assert (refused["ok"], refused["status"], refused["counts"]) == (False, "invalid", {})
@@ -281,3 +282,71 @@ def test_write_config(ready):
     refused = _error(ready.client.post(ready.url("/write-config"), json={"revision": ready.revision()}), 400)
     assert "still need fixing" in refused["error"]
     assert ready.post("/write-config", {"ignore_errors": True, "csv": True})["mode"] == "csv"
+
+
+# ---------------------------------------------------------------- new constructs, buffers, sequencing runs
+
+def test_stage_a_construct_buffer_and_run_then_unstage(listed):
+    listed.post("/patterns/apply", {"patterns": [h.DASH, h.UNDERSCORE]})
+    listed.post("/fill", {"column": "buffer", "value": "HEPES_7.5"})
+    listed.post("/fill", {"column": "sequencing_run_name", "value": "run1"})
+    draft = listed.draft()
+    assert draft["resolution"]["construct"] == {"wt": "missing"}
+    assert draft["resolution"]["buffer"] == {"HEPES_7.5": "missing"}
+    assert draft["resolution"]["sequencing_run_name"] == {"run1": "missing"}
+
+    construct = {key: value for key, value in h.CONSTRUCT.items() if key != "nt_rows"}
+    out = listed.post("/stage", {"entity_type": "construct", "record": construct, "nt_rows": h.CONSTRUCT["nt_rows"]})
+    assert out["draft"]["resolution"]["construct"] == {"wt": "staged"}
+    assert out["draft"]["staged"]["construct"][0]["nt_rows"][1]["base_region"] == "1"
+    listed.post("/stage", {"entity_type": "buffer", "record": h.BUFFER})
+    out = listed.post("/stage", {"entity_type": "sequencing_run", "record": h.RUN})
+    assert out["draft"]["resolution"]["buffer"] == {"HEPES_7.5": "staged"}
+    assert out["draft"]["resolution"]["sequencing_run_name"] == {"run1": "staged"}
+
+    missing = listed.post("/stage", {"entity_type": "buffer", "record": {"name": "x"}}, status=400)
+    assert "needs" in missing["error"]
+    all_ones = dict(construct, disp_name="wt2", name="WT2")
+    bad = listed.post("/stage", {"entity_type": "construct", "record": all_ones,
+                                 "nt_rows": [dict(row, base_region="1") for row in h.CONSTRUCT["nt_rows"]]}, status=400)
+    assert "primer sites" in bad["error"]
+
+    out = listed.post("/unstage", {"entity_type": "sequencing_run", "value": "run1"})
+    assert out["draft"]["resolution"]["sequencing_run_name"] == {"run1": "missing"}
+    listed.post("/unstage", {"entity_type": "sequencing_run", "value": "run1"}, status=404)
+
+
+def test_nt_rows_from_the_case_or_copied_from_a_construct(listed):
+    client, url = listed.client, listed.url("/nt-rows")
+    case = client.post(url, json={"sequence": "aCGu"}).json()
+    assert case["source"] == "case" and [row["base_region"] for row in case["nt_rows"]] == ["0", "1", "1", "2"]
+    template = [{"site": site, "base": base, "base_region": region}
+                for site, base, region in zip((-1, 1, 2, 3), "ACGU", "0112")]
+    construct = {key: value for key, value in h.CONSTRUCT.items() if key != "nt_rows"}
+    listed.post("/stage", {"entity_type": "construct", "record": construct, "nt_rows": template})
+    copied = client.post(url, json={"sequence": "GGGG", "copy_from": "wt"}).json()
+    assert copied["source"] == "staged"
+    assert [(row["site"], row["base"], row["base_region"]) for row in copied["nt_rows"]] == [
+        (-1, "G", "0"), (1, "G", "1"), (2, "G", "1"), (3, "G", "2")]
+    assert client.post(url, json={"sequence": "GG", "copy_from": "wt"}).status_code == 400
+    assert client.post(url, json={"sequence": "GGGG", "copy_from": "nope"}).status_code == 404
+    assert client.post(url, json={"sequence": ""}).status_code == 400
+
+
+def test_entity_fields(api):
+    body = api.client.get("/api/entity-fields").json()
+    assert [field["name"] for field in body["fields"]["sequencing_run"]] == ["run_name", "date", "sequencer", "run_manager"]
+    assert body["lookup"] == {"construct": "disp_name", "buffer": "disp_name", "sequencing_run": "run_name"}
+    assert body["columns"]["sequencing_run"] == "sequencing_run_name"
+
+
+def test_nt_rows_copied_from_a_lab_construct(listed, tmp_path):
+    from nerd.settings.services import lab_add
+
+    h.join_lab(tmp_path)
+    lab_add("construct", name="hp1", disp_name="hp1", sequence="ggACGUcc")
+    copied = listed.client.post(listed.url("/nt-rows"), json={"sequence": "AAAAAAAA", "copy_from": "hp1"})
+    assert copied.status_code == 200, copied.text
+    rows = copied.json()["nt_rows"]
+    assert "".join(row["base"] for row in rows) == "AAAAAAAA"
+    assert "".join(row["base_region"] for row in rows) == "00111122"

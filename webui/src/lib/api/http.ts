@@ -9,7 +9,7 @@
  */
 import type { Api } from "./api";
 import type {
-  CheckItem, Draft, Folder, NewExperiment, RegistryKind, SheetImported, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExperimentHeader, ExperimentKind, ExperimentSummary, HistoryEvent,
+  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, Folder, NewExperiment, RegistryKind, SheetImported, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExperimentHeader, ExperimentKind, ExperimentSummary, HistoryEvent,
   Id, ImportOutcome, Inputs, Kdeg, KdegContext, Ladder, Me, PatternPreview, Progress, ProgressState, Registry, Residuals, Result,
   ResultQuery, ResultSummary, RunRequest, ServerEvent, Settings, SheetColumn, StageRequest, Staged, Step, StepProgress, StepSpec, Task,
   TaskState, Token, Tree, TreeGroup, TreeNmrReaction, TreeReaction, TreeSample, TreeSeries,
@@ -206,7 +206,7 @@ function draftOf(st: DraftState): Draft {
       if (k === "tp") { const v = r.context?.tp_num ?? r.context?.tp ?? ""; cells[k] = { value: v === "" ? "" : String(v), source: v === "" ? "" : "name" }; continue; }
       const v = r.values?.[col];
       const origin = r.origins?.[col] ?? "";
-      const bad = (k === "construct" || k === "buffer") && v && d.resolution?.[col]?.[v] === "missing";
+      const bad = (k === "construct" || k === "buffer" || k === "sequencing_run") && v && d.resolution?.[col]?.[v] === "missing";
       cells[k] = { value: v === null || v === undefined ? "" : String(v), source: (bad ? "bad" : ORIGIN[origin] ?? "") as any };
     }
     return { cells, pattern: r.pattern_index ?? null, uid: r.uid } as DraftRow;
@@ -237,6 +237,8 @@ function draftOf(st: DraftState): Draft {
     fills: FILL_COLUMNS.map((c) => ({ column: c, suggested: mostCommon(rows.map((r) => r.cells[c].value)) })),
     groups,
     created: !!d.last_import,
+    staged: { construct: d.staged?.construct ?? [], buffer: d.staged?.buffer ?? [], sequencing_run: d.staged?.sequencing_run ?? [] },
+    resolution: { construct: d.resolution?.construct ?? {}, buffer: d.resolution?.buffer ?? {}, sequencing_run: d.resolution?.sequencing_run_name ?? {} },
   };
 }
 
@@ -555,6 +557,17 @@ export class HttpApi implements Api {
     await this.change(e, "/fill", { column: COLUMN[body.column], value: body.value, rows: uids });
     return draftOf(st);
   }
+  entityFields = () => get<EntityFields>("/entity-fields");
+  async stageEntity(e: string, type: EntityType, record: Record<string, string>, ntRows?: NtRow[]) {
+    const r = await this.change(e, "/stage", { entity_type: type, record, nt_rows: ntRows ?? null });
+    return { draft: draftOf(this.drafts.get(e)!), registry: (r?.result?.registry ?? null) as RegistryStatus };
+  }
+  async unstageEntity(e: string, type: EntityType, value: string): Promise<Draft> {
+    await this.change(e, "/unstage", { entity_type: type, value });
+    return draftOf(this.drafts.get(e)!);
+  }
+  ntRows = (e: string, sequence: string, copyFrom?: string) =>
+    post<{ nt_rows: NtRow[]; source: string }>(`${E(e)}/draft/nt-rows`, { sequence, copy_from: copyFrom || null });
   async findGroups(e: string): Promise<Draft> {
     await this.change(e, "/groups/find", {});
     return draftOf(this.drafts.get(e)!);
@@ -596,8 +609,11 @@ export class HttpApi implements Api {
   async importDraft(e: string): Promise<ImportOutcome> {
     const r = await this.change(e, "/import", {});
     this.inputsCache.delete(e);
-    const issue = (x: any) => [x.code, x.hint ?? x.message].filter(Boolean).join(": ");
-    return { ok: !!r.ok, counts: r.counts ? { samples: r.counts.samples ?? 0, reaction_groups: r.counts.reaction_groups ?? 0 } : undefined, errors: (r.errors ?? []).map(issue) };
+    const issue = (x: any) => x.line ?? [x.code, x.hint ?? x.message].filter(Boolean).join(": ");
+    return {
+      ok: !!r.ok, counts: r.counts ? { samples: r.counts.samples ?? 0, reaction_groups: r.counts.reaction_groups ?? 0 } : undefined,
+      errors: (r.errors ?? []).map(issue), added_to_lab: r.added_to_lab ?? [],
+    };
   }
   async writeConfig(e: string, csv: boolean) {
     const r = await this.change(e, "/write-config", { csv });
