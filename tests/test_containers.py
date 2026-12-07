@@ -173,6 +173,35 @@ def test_local_linux_like_preinstalled_sif_is_ready_and_smoke_tested():
     assert not any(" pull " in command for command, _ in fake.calls)
 
 
+@pytest.mark.parametrize("sif, digest_recorded", [
+    ("/projects/lab/nerd-containers/shapemapper2/sha256-%s.sif" % ("a" * 64), True),
+    ("/projects/lab/shapemapper.sif", False),
+    ("/projects/lab/sha256-%s.sif" % ("f" * 64), False),
+])
+def test_preinstalled_sif_vouches_for_a_digest_only_by_naming_it(sif, digest_recorded):
+    from nerd.containers import provenance_payload
+    fake = FakeHost(sif=True)
+    spec = _spec()
+    tool = {"container": {"sif": sif}}
+    profile = ExecutorProfile("linux", "local")
+    ready = prepare_container(spec, profile, tool, fake)
+    assert ready.preinstalled
+    payload = provenance_payload(spec, ready, "", profile)
+    assert payload["image_source"] == "preinstalled_sif"
+    assert payload["sif_checksum"] == "b" * 64
+    assert payload["oci_digest"] == (DIGEST if digest_recorded else None)
+    assert payload["immutable_reference"] == (spec.immutable_reference if digest_recorded else None)
+
+
+def test_pulled_sif_records_its_digest():
+    from nerd.containers import provenance_payload
+    profile = ExecutorProfile("linux", "local")
+    ready = prepare_container(_spec(), profile, {}, FakeHost())
+    assert not ready.preinstalled
+    payload = provenance_payload(_spec(), ready, "", profile)
+    assert payload["image_source"] == "pulled" and payload["oci_digest"] == DIGEST
+
+
 def test_profile_level_preinstalled_sif_allows_placeholder_configuration(tmp_path):
     root = new_project(tmp_path)
     task = service.load_task("mut_count", _placeholder_config(root), project=root, person="ekc")

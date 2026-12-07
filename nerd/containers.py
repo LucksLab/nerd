@@ -92,6 +92,9 @@ class ContainerReadiness:
     cache_dir: Optional[str] = None
     sif_path: Optional[str] = None
     sif_checksum: Optional[str] = None
+    #: True when a configured SIF (tool.container.sif or the executor's
+    #: container_sif) is used instead of one nerd pulled by digest.
+    preinstalled: bool = False
     smoke_test_output: Optional[str] = None
     checks: List[Dict[str, Any]] = field(default_factory=list)
 
@@ -282,6 +285,7 @@ def inspect_container(
         if check.returncode == 0 and checksum:
             result.sif_path = sif
             result.sif_checksum = checksum
+            result.preinstalled = True
             result.add("sif", True, "%s (sha256:%s)" % (sif, result.sif_checksum))
         else:
             result.add("sif", False, "Configured SIF is not readable on the execution host: %s" % sif)
@@ -408,13 +412,27 @@ def render_container_exec(runtime: RuntimeInfo, sif_path: str, command: Sequence
     return shlex.join(args)
 
 
+def sif_names_digest(sif_path: Optional[str], digest: Optional[str]) -> bool:
+    """Whether a SIF's file name carries ``digest`` the way nerd's cache names it (``sha256-<hex>``)."""
+    if not sif_path or not digest or not _DIGEST_RE.fullmatch(digest):
+        return False
+    return ("sha256-%s" % digest.split(":", 1)[1].lower()) in Path(sif_path).name.lower()
+
+
 def provenance_payload(spec: ContainerSpec, readiness: ContainerReadiness,
                        command: str, profile: ExecutorProfile) -> Dict[str, Any]:
+    # nerd pulled its own SIF by digest, so the digest is known. A configured
+    # SIF was made by someone else: it vouches for a digest only by naming it
+    # (sha256-<hex>.sif); otherwise only its own checksum is recorded.
+    digest = spec.digest
+    if readiness.preinstalled and not sif_names_digest(readiness.sif_path, digest):
+        digest = None
     return {
         "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "image_source": "preinstalled_sif" if readiness.preinstalled else "pulled",
         "oci_reference": spec.oci_reference,
-        "oci_digest": spec.digest,
-        "immutable_reference": spec.immutable_reference,
+        "oci_digest": digest,
+        "immutable_reference": spec.immutable_reference if digest else None,
         "sif_path": readiness.sif_path,
         "sif_checksum": readiness.sif_checksum,
         "runtime": asdict(readiness.runtime) if readiness.runtime else None,
