@@ -207,9 +207,13 @@ def get_tasks(e: str, owner: Optional[str] = Query(None, description="A NetID or
               state: Optional[str] = None, step: Optional[Step] = None,
               limit: int = Query(100, ge=1, le=1000)) -> Dict[str, Any]:
     """Everyone's step tasks in the experiment, newest first."""
-    from nerd.services import live
+    from nerd.services import launch, live
 
     root = deps.experiment_root(e)
+    try:
+        launch.resume(root, deps.current_person())  # keep following your submitted jobs
+    except Exception:
+        pass
     return {"experiment": e, "tasks": live.list_tasks(root, e, owner=owner, state=state, step=step, limit=limit)}
 
 

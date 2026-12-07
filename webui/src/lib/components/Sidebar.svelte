@@ -104,7 +104,7 @@
     {#if me}<button class="ricon" onclick={() => (ui.umenu = !ui.umenu)} title={me.name}><Avatar id={me.id} /></button>{/if}
   </div>
 {:else}
-  <div class="lb-top"><a class="logo" href="#/">nerd</a><button class="btn ghost sm" onclick={() => setCollapsed("left", true)} title="Close sidebar  [">⇤</button></div>
+  <div class="lb-top"><a class="logo" href="#/">nerd{#if session.me?.version}<span class="ver" title="nerd {session.me.version}">v{session.me.version}</span>{/if}</a><button class="btn ghost sm" onclick={() => setCollapsed("left", true)} title="Close sidebar  [">⇤</button></div>
   <div class="mswitch {mode === 'interpret' ? 'i' : 'p'}" role="tablist" aria-label="Mode">
     <span class="thumb"></span>
     <a href={modeHref("process")} role="tab" aria-selected={mode === "process"} title="Check, fix and accept results  M"><Icon name="wrench" /> Process</a>

@@ -156,7 +156,7 @@ export class MockApi implements Api {
   async me(): Promise<Me> {
     await this.wait();
     const lab = (labJ as any).lab;
-    return { person: this.people.find((p) => p.id === this.meId)!, lab, people: this.people, now: this.now() } as Me;
+    return { person: this.people.find((p) => p.id === this.meId)!, lab, people: this.people, now: this.now(), version: "0.3.9" } as Me;
   }
   async experiments() { await this.wait(); return clone(this.experiments_.map((p) => ({ ...p, running_tasks: this.tasks_.filter((t) => t.experiment === p.id && ACTIVE.has(t.state)).length }))); }
   async experiment(p: string): Promise<ExperimentHeader> {
@@ -507,7 +507,7 @@ export class MockApi implements Api {
   async taskLogs(id: string) {
     await this.wait();
     const t = this.tasks_.find((x) => x.id === id)!;
-    return `${t.step} on ${t.scope} (${t.executor})\n${t.state === "failed" ? "ERROR " + t.message : t.state === "completed" ? `done: ${t.result_count} results` : "…"}`;
+    return `${t.step} on ${t.scope} (${t.executor})\n${t.state === "failed" ? "ERROR " + t.message : t.state === "completed" ? `done: ${t.result_count} results` : (t.stages ?? []).map((s) => `${s.label}: ${s.stage}`).join("\n") || "…"}`;
   }
   subscribe(p: string, cb: (e: ServerEvent) => void) {
     if (!this.listeners.has(p)) this.listeners.set(p, new Set());

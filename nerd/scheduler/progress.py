@@ -31,6 +31,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 PROGRESS_FILE = ".nerd-progress.json"
+#: A remote job's command log so far, copied at each read (the web app's task log shows it).
+LOG_FILE = ".nerd-command-tail.log"
+#: Lines of it copied.
+LOG_TAIL = 300
 UNITS_FILE = ".nerd-units.json"
 #: The steps whose jobs report progress per sample.
 STEPS = ("mut_count",)
@@ -140,6 +144,7 @@ def update(executor: Any, spec: Any, row: Mapping[str, Any], attempt_state: str,
             stages = {names[name]: outputs.shapemapper_stage(line) for name, line in lines.items()}
             merged = _merge(old, units, stages)
             _write(workdir, merged, read_logs=True)
+            _copy_log(executor, spec, row)
             return summary(merged, where)
         else:
             return None
@@ -148,6 +153,25 @@ def update(executor: Any, spec: Any, row: Mapping[str, Any], attempt_state: str,
         _log.info("Could not read the progress of task %s: %s", row.get("task_id"), exc)
         return summary(old["units"], where) if old else None
     return summary(merged, where)
+
+
+def _copy_log(executor: Any, spec: Any, row: Mapping[str, Any]) -> None:
+    """Copy the tail of a remote job's command log next to the progress file (a local job's is already here)."""
+    if row.get("executor_type") in ("local", "controller", "synchronous") or not row.get("scheduler_id"):
+        return
+    from .models import JobHandle
+
+    if (Path(spec.workdir) / "command.log").is_file():
+        return  # collected already
+    try:
+        text = executor.logs(JobHandle(str(row["scheduler_id"])), spec, LOG_TAIL)
+    except Exception as exc:
+        _log.info("Could not read the log of task %s: %s", row.get("task_id"), exc)
+        return
+    path = Path(spec.workdir) / LOG_FILE
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
 
 
 def mark(workdir: Path, stage: str, *, keep_failed: bool = True) -> None:

@@ -51,6 +51,7 @@ class Me(BaseModel):
     people: List[Person] = Field(default_factory=list, description="The lab registry's people.")
     setup_needed: bool = Field(description="True until `nerd setup` has set a NetID.")
     now: str = Field(description="The server's clock (ISO 8601, UTC).")
+    version: Optional[str] = Field(None, description="The nerd version serving the web app.")
 
 
 class Counts(BaseModel):

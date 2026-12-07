@@ -1,6 +1,7 @@
 <script lang="ts">
   /** This reaction (its inputs), this result (from the page), and tasks. */
-  import type { SampleStage, Task, TaskStage } from "../api/types";
+  import type { Task } from "../api/types";
+  import { STEPS, STEPWORD, stageWord, stagedProgress, stepClass } from "../stages";
   import { ago, fmtConc, fmtTime, STEPNAME } from "../format";
   import { nodeUrl } from "../nodes";
   import { ctx } from "../stores/ctx.svelte";
@@ -34,33 +35,16 @@
   }
   const isActive = (t: Task) => ["running", "queued", "awaiting"].includes(t.state);
 
-  /** A sample's way through a submitted mut_count job, as the steps the panel draws. */
-  const STEPS = ["started", "aligning", "counting", "fetching", "done"] as const;
-  const STEPWORD = ["job started", "ShapeMapper aligning", "ShapeMapper counting", "fetching results", "done"];
-  /** [the step a stage is at (−1 before the first), whether that step is finished] */
-  const AT: Record<SampleStage, [number, boolean]> = { queued: [-1, false], waiting: [-1, false], started: [0, false], aligning: [1, false], counting: [2, false], counted: [2, true], fetching: [3, false], done: [4, true], failed: [-1, false] };
-  function stageWord(s: TaskStage, t: Task): string {
-    const where = t.executor === "quest" ? "Quest" : t.executor;
-    switch (s.stage) {
-      case "queued": return `queued on ${where}`;
-      case "waiting": return "waiting for the samples before it";
-      case "started": return `ShapeMapper starting on ${where}`;
-      case "counted": return "counted; waiting for the job to end";
-      case "failed": return "failed";
-      default: return STEPWORD[AT[s.stage][0]];
-    }
-  }
-  function stepClass(s: TaskStage, i: number): string {
-    if (s.stage === "failed") return "bad";
-    const [at, finished] = AT[s.stage];
-    return i < at || (i === at && finished) ? "done" : i === at ? "now" : "";
-  }
-  /** Overall progress from each sample's stage, when the job reports them. */
-  function stagedProgress(t: Task): number | undefined {
-    if (!t.stages?.length) return t.progress;
-    const of = (s: TaskStage) => { const [at, finished] = AT[s.stage]; return s.stage === "failed" ? 1 : (at + (finished ? 1 : 0.5)) / STEPS.length; };
-    return Math.max(0.03, t.stages.reduce((a, s) => a + Math.max(0, of(s)), 0) / t.stages.length);
-  }
+  // While a task's log is open and the task runs, fetch it again as the task changes, and every 15 s.
+  $effect(() => {
+    const id = ui.trayTask, t = proj.tasks.find((x) => x.id === id);
+    if (!t || !isActive(t)) return;
+    void t.message; void t.state; void t.stages;
+    const load = () => api().taskLogs(id).then((l) => (logs = { ...logs, [id]: l })).catch(() => {});
+    load();
+    const timer = setInterval(load, 15_000);
+    return () => clearInterval(timer);
+  });
 </script>
 
 {#if ui.rightCollapsed}
@@ -142,7 +126,7 @@
       <li data-stage={s.stage}>
         <span class="ellip" title={s.label}>{s.label}</span>
         <span class="steps" aria-hidden="true">{#each STEPS as step, i (step)}<i class={stepClass(s, i)} title={STEPWORD[i]}></i>{/each}</span>
-        <span class="faint sw" title={s.since ? `since ${s.since}` : ""}>{stageWord(s, t)}</span>
+        <span class="faint sw" title={s.since ? `since ${s.since}` : ""}>{stageWord(s, t)}{s.since && s.stage !== "done" ? ` · ${ago(s.since, nowMs())}` : ""}</span>
       </li>
     {/each}
   </ul>

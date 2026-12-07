@@ -25,6 +25,8 @@ export interface Me {
   /** true until `nerd setup` has set a NetID */
   setup_needed?: boolean;
   lab_warning?: string | null;
+  /** the nerd version serving the web app */
+  version?: string | null;
 }
 
 export interface ExperimentSummary {
@@ -358,7 +360,8 @@ export interface StepSpec { step: Step; title: string; type: "object"; propertie
 export interface RunRequest {
   step: Step;
   subjects: Id[];
-  set: Record<string, string>;
+  /** dotted keys (engine_options.global_filters.bases) to values, as --set KEY=VALUE */
+  set: Record<string, unknown>;
   uses: Record<string, Id>;
   exclude: Id[];
   outliers: string[];
