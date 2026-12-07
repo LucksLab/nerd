@@ -175,8 +175,15 @@ on the Mac; nerd copies them to Quest when it submits a job.
    or let it suggest one, and check the preview.
 3. **Fill details.** Fill the columns the names do not carry (construct,
    buffer, probe, times). Values not in the lab registry are flagged.
-4. **Reaction groups.** It groups the samples into reaction groups; give each
-   group its time ladder when the names carry only time-point numbers.
+4. **Reaction groups.** **Find time courses** groups the samples into
+   reaction groups. When the names carry only time-point numbers (tp1, tp2,
+   …), give each group its reaction times, in order: choose a saved time
+   ladder, click **or type times** (`30s, 1min, 2min`, or bare seconds), or
+   paste one line of times per group under **Paste times for many groups at
+   once**. **New ladder** saves a named set of times for the whole lab (for
+   you alone without a lab), and **Fill the rest with the first ladder that
+   fits** gives every group still without times the first saved ladder long
+   enough for it.
 5. **Create.** It checks everything; fix what it lists, then **Import**. The
    import is all or nothing. **Write config files** saves the same import as
    files in `configs/`, for `nerd create samples` or your records.

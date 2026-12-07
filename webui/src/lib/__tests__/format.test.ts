@@ -36,3 +36,12 @@ describe("format", () => {
     expect(median([3, 1, NaN, 2])).toBe(2);
   });
 });
+
+import { parseTimes, timesText } from "../format";
+describe("parseTimes", () => {
+  it("reads units and separators as the server does", () => {
+    expect(parseTimes("30, 60\t2min;1h\n90s")).toEqual([30, 60, 120, 3600, 90]);
+    expect(parseTimes("abc, , 5")).toEqual([5]);
+    expect(parseTimes(timesText([15, 90, 120, 600, 7200, 5400]))).toEqual([15, 90, 120, 600, 7200, 5400]);
+  });
+});

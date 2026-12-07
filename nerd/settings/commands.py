@@ -157,12 +157,15 @@ def setup(
 
     def human(data: Dict[str, Any]) -> None:
         if "summary" in data:
-            typer.echo("")
-            typer.echo("Saved to %s." % data["user_config"])
+            from nerd import prompts
+
+            prompts.section("Done")
+            prompts.info("Saved to %s." % prompts.tilde(data["user_config"]))
             for line in data["summary"]:
-                typer.echo("  %s" % line)
+                prompts.info(line)
             for note in ((data.get("quest") or {}).get("notes") or []):
-                typer.echo("note: %s" % note)
+                prompts.info("note: %s" % note)
+            typer.echo("")
             typer.echo("next: %s" % data["next_command"])
             return
         typer.echo("user_config: %s" % data["user_config"])

@@ -661,6 +661,12 @@ body.m-interp #top { box-shadow: inset 0 3px 0 var(--lab); padding-top: 11px; }
 .ladders { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); }
 .ladders h4 { margin: 0 0 6px; } .lad { display: flex; flex-direction: column; font-size: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .ladder { font-size: 12px; font-variant-numeric: tabular-nums; }
+.ladname { font-size: 12px; margin-right: 6px; } .ladwarn { display: block; font-size: 11px; color: var(--warn); }
+.ladnew { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ladlinks { display: inline-flex; gap: 10px; margin-left: 8px; font-size: 12px; white-space: nowrap; }
+.ladtype { font-size: 12px; white-space: nowrap; }
+.ladfill { margin-top: 8px; width: 100%; white-space: normal; height: auto; padding-top: 5px; padding-bottom: 5px; }
+.ladnew h4 { margin: 0; } .ladnew textarea, .ladnew input { width: 100%; }
 .checks7 { display: flex; flex-direction: column; gap: 6px; max-width: 640px; }
 .checks7 a { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .checks7 a.bad { border-color: var(--warn); } .checks7 a b { margin-left: auto; color: var(--accent); } .checks7 a:hover { text-decoration: none; }

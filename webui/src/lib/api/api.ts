@@ -72,7 +72,11 @@ export interface Api {
   fill(p: string, body: { column: SheetColumn; value: string; rows?: number[] }): Promise<Draft>;
   findGroups(p: string): Promise<Draft>;
   setLadder(p: string, label: string, ladder: number | null): Promise<Draft>;
+  /** Give one group typed or pasted times (30s, 5min, 1h or bare seconds); `name` labels them (default: the group's label). */
+  setLadderTimes(p: string, label: string, text: string, name?: string): Promise<Draft>;
   ladders(): Promise<Ladder[]>;
+  /** Save a named time ladder (for the lab when you have one, else for you); answers the saved ladders. */
+  saveLadder(name: string, text: string): Promise<Ladder[]>;
   checkDraft(p: string): Promise<CheckItem[]>;
   importDraft(p: string): Promise<ImportOutcome>;
   writeConfig(p: string, csv: boolean): Promise<{ paths: string[] }>;

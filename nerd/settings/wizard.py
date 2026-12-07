@@ -71,36 +71,37 @@ def _choose_alias(name: str, netid: str, current: Mapping[str, Any], label: str,
         reaching = aliases_reaching(QUEST_LOGIN, entries)
         if reaching:
             default = configured if configured in reaching else reaching[0]
-            choices = [p.Choice(alias, alias, description="Host %s in %s" % (alias, path))
+            choices = [p.Choice(alias, alias, description="Host %s in %s" % (alias, p.tilde(path)))
                        for alias in reaching]
             choices.append(p.Choice("Another alias...", other))
-            picked = p.select("SSH alias for Quest (from %s)" % path, choices, default=default)
+            picked = p.select("SSH alias for Quest", choices, default=default)
             if picked is not other:
                 return picked
-            return p.text("SSH alias (a Host in %s)" % path, default=configured,
+            return p.text("SSH alias (a Host in %s)" % p.tilde(path), default=configured,
                           validate=validate_alias)
         alias = free_alias(entries, "quest")
         block = quest_host_block(netid, alias)
-        p.say("No Host in %s reaches %s. nerd can add this one:" % (path, QUEST_LOGIN))
+        p.note("No Host in %s reaches %s. nerd can add this one:" % (p.tilde(path), QUEST_LOGIN))
         p.say("")
-        p.say(block)
-        p.say("It holds no password. You log in yourself, once; ControlMaster then reuses "
-              "that login for 15 minutes, so nerd's own connections need no password.")
-        if p.confirm("Add this block to %s?" % path, default=True):
+        p.say("\n".join("    " + line for line in block.rstrip("\n").split("\n")))
+        p.say("")
+        p.note("It holds no password. You log in yourself, once; ControlMaster then reuses "
+               "that login for 15 minutes, so nerd's own connections need no password.")
+        if p.confirm("Add this block to %s?" % p.tilde(path), default=True):
             append_host_block(block, path)
-            p.say("Added Host %s to %s." % (alias, path))
+            p.info("Added Host %s to %s." % (alias, p.tilde(path)))
             return alias
-        p.say("Not added. Add a Host for %s to %s yourself (the block above works), then run "
-              "`nerd executor test %s`." % (QUEST_LOGIN, path, name))
+        p.info("Not added. Add a Host for %s to %s yourself (the block above works), then run "
+               "`nerd executor test %s`." % (QUEST_LOGIN, p.tilde(path), name))
         return p.text("SSH alias to use", default=configured or alias, validate=validate_alias)
     names = all_aliases(entries)
     if names:
         choices = [p.Choice(alias, alias) for alias in names] + [p.Choice("Another alias...", other)]
-        picked = p.select("SSH alias for %s (from %s)" % (label, path), choices,
+        picked = p.select("SSH alias for %s (from %s)" % (label, p.tilde(path)), choices,
                           default=configured if configured in names else None)
         if picked is not other:
             return picked
-    return p.text("SSH alias for %s (a Host in %s)" % (label, path), default=configured,
+    return p.text("SSH alias for %s (a Host in %s)" % (label, p.tilde(path)), default=configured,
                   validate=validate_alias)
 
 
@@ -109,12 +110,12 @@ def _test_connection(alias: str, runner_factory: Any) -> bool:
 
     while True:
         result = try_ssh(alias, runner_factory=runner_factory)
-        p.say(result["message"])
+        p.info(result["message"])
         if result["ok"]:
             return True
-        p.say(result["hint"])
+        p.note(result["hint"])
         if not p.confirm("Try the connection again?", default=True):
-            p.say("Skipped. Run `ssh %s` once, then `nerd executor test` to check." % alias)
+            p.info("Skipped. Run `ssh %s` once, then `nerd executor test` to check." % alias)
             return False
 
 
@@ -146,9 +147,9 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
     current = current_fields(settings, name, preset=preset_name, netid=netid)
     label = label_for(name, current)
 
-    p.say("")
-    p.say("%s: nerd sends long jobs to %s over SSH, as you, with your own ssh. It never asks "
-          "for or stores your password." % (label, label))
+    p.section("%s login" % label)
+    p.note("nerd sends long jobs to %s over SSH, as you, with your own ssh. It never asks "
+           "for or stores your password." % label)
     if not netid:
         netid = p.text("Your NetID (your %s login)" % label, validate=validate_netid)
     answers.netid = netid
@@ -159,6 +160,7 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
     alias = answers.ssh_host
     connected = _test_connection(alias, runner_factory)
 
+    p.section("%s jobs" % label)
     shared_account = _first(current, "account", "resources.account")
     shared_partition = _first(current, "partition", "resources.partition")
     if answers.account is None and answers.partition is None:
@@ -191,34 +193,41 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
     if defined:
         resolved = settings.executor(name)
         preamble_owner = resolved.fields.get("preamble").source if "preamble" in resolved.fields else None
-    if answers.module is None and not personal_only and preamble_owner in (None, "preset"):
+    asks_module = answers.module is None and not personal_only and preamble_owner in (None, "preset")
+    sif_owner = None
+    if defined:
+        resolved = settings.executor(name)
+        sif_owner = (resolved.fields["container_sif"].source
+                     if "container_sif" in resolved.fields else None)
+    asks_sif = answers.container_sif is None and not personal_only and sif_owner in (None, "preset")
+    if asks_module or asks_sif:
+        p.section("ShapeMapper on %s" % label)
+    if asks_module:
         fallback = preamble_module(current.get("preamble"))
         if connected:
             found = singularity_modules(alias, fallback=fallback, runner_factory=runner_factory)
         else:
             found = {"modules": [fallback] if fallback else [], "default": fallback,
                      "message": "Not connected, so nerd uses the preset's module %s." % fallback}
-        p.say(found["message"])
         modules = found["modules"]
+        if len(modules) > 1 and found.get("ok", True):
+            p.note("%s has %d Singularity modules; the newest is shown." % (alias, len(modules)))
+        else:
+            p.note(found["message"])
         if len(modules) > 1:
             answers.module = p.select("Singularity module to load before each job", modules,
                                       default=found["default"])
         else:
             answers.module = found["default"]
 
-    sif_owner = None
-    if defined:
-        resolved = settings.executor(name)
-        sif_owner = (resolved.fields["container_sif"].source
-                     if "container_sif" in resolved.fields else None)
-    if answers.container_sif is None and not personal_only and sif_owner in (None, "preset"):
+    if asks_sif:
         from nerd.settings.lab import LUCKSLAB_SHAPEMAPPER_SIF
 
-        p.say("ShapeMapper runs from a container image. A prepared .sif on %s that everyone in "
-              "the allocation can read keeps results the same for the whole lab; with none, "
-              "nerd pulls an image into your container folder." % label)
+        p.note("ShapeMapper runs from a container image. A prepared .sif on %s that everyone in "
+               "the allocation can read keeps results the same for the whole lab. Leave it "
+               "empty and nerd pulls an image into your container folder." % label)
         answers.container_sif = p.text(
-            "ShapeMapper image on %s (a .sif path; empty to pull one)" % label,
+            "ShapeMapper image (.sif)",
             default=current.get("container_sif") or LUCKSLAB_SHAPEMAPPER_SIF, allow_empty=True)
 
     def _filled(value: Any) -> Any:
@@ -228,8 +237,9 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
     cache_default = (_filled(current.get("container_cache_dir"))
                      or "/scratch/%s/nerd-container-cache" % netid)
     if answers.remote_base_dir is None or answers.container_cache_dir is None:
-        p.say("nerd keeps each task's work in one folder on %s, and the ShapeMapper image in "
-              "another. /scratch is not backed up; nerd copies results back." % label)
+        p.section("Folders on %s" % label)
+        p.note("nerd keeps each task's work in one folder on %s, and the ShapeMapper image in "
+               "another. /scratch is not backed up; nerd copies results back." % label)
     if answers.remote_base_dir is None:
         answers.remote_base_dir = p.text("Folder for task work on %s" % label, default=base_default)
     if answers.container_cache_dir is None:
@@ -239,9 +249,9 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
     made = None
     if connected and p.confirm("Create these folders on %s now (mkdir -p)?" % label, default=True):
         made = make_dirs(alias, folders, runner_factory=runner_factory)
-        p.say(made["message"])
+        p.info(made["message"])
         if not made["ok"] and made.get("hint"):
-            p.say(made["hint"])
+            p.note(made["hint"])
 
     try:
         plan = plan_executor(name, answers, settings=settings, project=project, scope=scope,
@@ -254,6 +264,9 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
                              personal_only=True)
         plan.notes = ["No experiment or lab defines %r yet, so only your own settings were saved. "
                       "Inside an experiment, `nerd executor add %s` adds the shared part." % (name, name)]
+    if plan.shared and ((scope is None and project is not None and settings.lab is not None)
+                        or plan.scope == "lab"):
+        p.section("Save")
     if plan.shared and scope is None and project is not None and settings.lab is not None:
         chosen = p.select("Where should the shared part of %r go?" % name, [
             p.Choice("This experiment (.nerd/experiment.toml)", "experiment"),
@@ -264,11 +277,11 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
     confirmed = False
     if plan.shared and plan.scope == "lab":
         lab_path = settings.lab.path if settings.lab else "lab.toml"
-        p.say("The shared part (%s) goes in %s, which everyone in the lab uses."
-              % (", ".join(sorted(plan.shared)), lab_path))
+        p.note("The shared part (%s) goes in %s, which everyone in the lab uses."
+               % (", ".join(sorted(plan.shared)), p.tilde(lab_path)))
         if plan.new:
             # Without it nothing defines the executor, and the login saved below is ignored.
-            p.say("The lab does not define %r yet; until it does, nerd cannot use %s." % (name, label))
+            p.note("The lab does not define %r yet; until it does, nerd cannot use %s." % (name, label))
         confirmed = p.approve("Add %r to the shared lab file?" % name if plan.new
                               else "Change the shared lab file?", yes=yes, default=plan.new,
                               what="Changing the shared lab file")
@@ -363,21 +376,22 @@ def _ask_lab(current: Optional[Path], *, environ: Optional[Mapping[str, str]]) -
 
     from nerd.settings.lab import find_lab_folder
 
+    p.section("Lab")
     found = None if current else find_lab_folder()
+    p.note("The lab's shared Dropbox folder, with lab.toml. Leave it empty to skip.")
     if found:
-        p.say("Found the lab folder in your Dropbox: %s" % found)
-    default = str(current or found) if (current or found) else None
+        p.note("Found it in your Dropbox.")
+    default = p.tilde(current or found) if (current or found) else None
     while True:
-        folder = p.path("Lab folder (the shared Dropbox folder with lab.toml; empty to skip)",
-                        default=default, only_directories=True, allow_empty=True)
+        folder = p.path("Lab folder", default=default, only_directories=True, allow_empty=True)
         if folder is None:
-            p.say("No lab for now; join one later with `nerd lab join PATH`.")
+            p.info("No lab for now; join one later with `nerd lab join PATH`.")
             return None
         preview = lab_preview(folder)
         if preview["is_lab"]:
-            p.say("Joining %s" % describe_lab_preview(preview))
+            p.info("Joining %s" % describe_lab_preview(preview))
             return folder
-        p.say(preview["message"])
+        p.info(preview["message"])
         action = p.select("What now?", [
             p.Choice("Pick another folder", "again"),
             p.Choice("Create a new lab in %s (the lab maintainer does this once)" % folder, "init"),
@@ -387,7 +401,7 @@ def _ask_lab(current: Optional[Path], *, environ: Optional[Mapping[str, str]]) -
         if action == "init":
             lab_name = p.text("The lab's name (e.g. Lucks Lab)")
             created = lab_init(folder, name=lab_name, environ=environ)
-            p.say("Created the lab %s at %s." % (created["name"], created["path"]))
+            p.info("Created the lab %s at %s." % (created["name"], p.tilde(created["path"])))
             return Path(created["path"])
         default = None
 
@@ -436,6 +450,8 @@ def setup_wizard(*, name: Optional[str] = None, netid: Optional[str] = None,
 
     config = load_user_config(environ=environ)
     p.say("nerd setup: who you are, your lab, and Quest. Press Enter to keep a shown value.")
+    if name is None or netid is None:
+        p.section("You")
     if name is None:
         name = p.text("Your full name (as labmates know you)", default=config.name,
                       validate=validate_person_name)
@@ -450,6 +466,7 @@ def setup_wizard(*, name: Optional[str] = None, netid: Optional[str] = None,
     defined = executor in settings.executor_names()
     has_quest = defined or executor in settings.user.executors
     quest_result = None
+    p.section("Quest")
     uses_quest = p.confirm("Do you run jobs on Quest?", default=has_quest)
     if uses_quest:
         status = (missing_personal_fields(executor, settings=settings, ssh_config=ssh_config)

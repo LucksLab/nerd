@@ -5,8 +5,8 @@
    * the browser only shows the draft and sends edits.
    */
   import { untrack } from "svelte";
-  import { SHEET_COLUMNS, type CheckItem, type Draft, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
-  import { fmtTime } from "../format";
+  import { SHEET_COLUMNS, type CheckItem, type Draft, type DraftGroup, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
+  import { fmtTime, parseTimes, timesText } from "../format";
   import { hrefOf, route } from "../router.svelte";
   import { ctx } from "../stores/ctx.svelte";
   import { isOwner, proj, refresh } from "../stores/experiment.svelte";
@@ -204,6 +204,46 @@
 
   // ---------------------------------------------------------------- groups
   const timeGroups = $derived(draft?.groups?.filter((g) => g.varies === "time") ?? []);
+
+  // ---------------------------------------------------------------- reaction times
+  /** A group's times: its saved ladder's, or the times typed for it (ladder -1). */
+  const groupTimes = (g: DraftGroup): number[] | null =>
+    g.ladder == null ? null : g.ladder >= 0 && ladders[g.ladder] ? ladders[g.ladder].times_s : g.ladder_points ?? null;
+  let typing = $state<{ label: string; text: string } | null>(null);
+  function startTyping(g: DraftGroup) { typing = { label: g.label, text: timesText(groupTimes(g) ?? []) }; }
+  function saveTyped() {
+    const t = typing;
+    if (!t) return;
+    if (!parseTimes(t.text).length) { toast({ icon: "✕", title: "No times", body: "Write them like 30s, 5min, 1h, or seconds." }); return; }
+    typing = null;
+    mutate(() => api().setLadderTimes(p, t.label, t.text));
+  }
+  let ladName = $state(""), ladText = $state("");
+  const ladPreview = $derived(parseTimes(ladText));
+  async function saveNewLadder() {
+    try {
+      ladders = await api().saveLadder(ladName.trim(), ladText);
+      toast({ icon: "✓", title: `Saved ${ladName.trim()}`, body: `${ladPreview.length} times` });
+      ladName = ""; ladText = "";
+      if (p) draft = await api().draft(p);   // indexes into the ladders may have moved
+    } catch (e) { toast({ icon: "✕", title: "Not saved", body: (e as Error).message }); }
+  }
+  let gridText = $state("");
+  /** One line per time-course group, in the order listed; an empty line leaves that group as it is. */
+  async function applyGrid() {
+    const lines = gridText.split("\n");
+    const groups = timeGroups;
+    let n = 0;
+    for (let i = 0; i < groups.length && i < lines.length; i++) {
+      if (!parseTimes(lines[i]).length) continue;
+      const label = groups[i].label, text = lines[i];
+      n++;
+      void mutate(() => api().setLadderTimes(p, label, text));
+    }
+    await chain;
+    if (n) { toast({ icon: "✓", title: `Times set for ${n} group${n > 1 ? "s" : ""}` }); gridText = ""; }
+    else toast({ icon: "✕", title: "No times", body: "Paste one line of times per group." });
+  }
 
   // ---------------------------------------------------------------- create
   let created = $state<{ samples: number; reaction_groups: number } | null>(null);
@@ -429,7 +469,7 @@
 
     {:else if step === "groups"}
       <h2>Group the reactions</h2>
-      <p class="muted">A group is one set of conditions (construct, buffer, temperature, replicate) measured over time. Time points in the names are indexes, so each group needs its reaction times: pick a saved time ladder.</p>
+      <p class="muted">A group is one set of conditions (construct, buffer, temperature, replicate) measured over time. Time points in the names are indexes (tp1, tp2, …), so each group needs its reaction times, in order: pick a saved time ladder, type the times, or paste them for many groups at once.</p>
       <div class="row" style="gap:8px;margin-bottom:12px">
         <button class="btn" class:primary={!draft.groups} disabled={ro || busy || !draft.pattern_counts.length} onclick={() => mutate(() => api().findGroups(p))}>{draft.groups ? "Find again" : "Find time courses"}</button>
         {#if !draft.pattern_counts.length}<span class="faint">Read the names first.</span>{/if}
@@ -450,14 +490,34 @@
                     <td>
                       {#if ep}
                         <span class="faint">fixed: 10 min</span>
-                      {:else if g.ladder != null && ladders[g.ladder]}
-                        <span class="ladder">{ladders[g.ladder].times_s.map(fmtTime).join(" · ")}</span>
-                        <a href={"#"} onclick={(e) => { e.preventDefault(); mutate(() => api().setLadder(p, g.label, null)); }}>change</a>
+                      {:else if typing?.label === g.label}
+                        <span class="row" style="gap:4px">
+                          <!-- svelte-ignore a11y_autofocus -->
+                          <input class="input sm mono grow" autofocus placeholder="30s, 1min, 2min, 5min" bind:value={typing.text}
+                            onkeydown={(e) => { if (e.key === "Enter") saveTyped(); else if (e.key === "Escape") typing = null; }} />
+                          <button class="btn sm primary" onclick={saveTyped}>Set</button>
+                          <button class="btn sm ghost" onclick={() => (typing = null)}>Cancel</button>
+                        </span>
+                        <span class="faint" style="font-size:11px">{parseTimes(typing.text).length} of {g.n_time_points} times{parseTimes(typing.text).length ? ": " + parseTimes(typing.text).map(fmtTime).join(" · ") : ""}</span>
+                      {:else if groupTimes(g)}
+                        {@const ts = groupTimes(g) ?? []}
+                        {#if g.ladder != null && g.ladder >= 0}<b class="ladname">{ladders[g.ladder]?.name}</b>{/if}
+                        <span class="ladder">{ts.map(fmtTime).join(" · ")}</span>
+                        {#if ts.length < g.n_time_points}<span class="ladwarn">only {ts.length} times for {g.n_time_points} time points</span>{/if}
+                        {#if !ro}
+                          <span class="ladlinks">
+                            <a href={"#"} onclick={(e) => { e.preventDefault(); startTyping(g); }}>edit</a>
+                            <a href={"#"} onclick={(e) => { e.preventDefault(); mutate(() => api().setLadder(p, g.label, null)); }}>clear</a>
+                          </span>
+                        {/if}
                       {:else}
-                        <select class="input sm" disabled={ro} onchange={(e) => { const v = e.currentTarget.value; if (v !== "") mutate(() => api().setLadder(p, g.label, +v)); }}>
-                          <option value="">choose a ladder…</option>
-                          {#each ladders as l, i (i)}<option value={i}>{l.name}</option>{/each}
-                        </select>
+                        <span class="row" style="gap:4px 8px;flex-wrap:wrap">
+                          <select class="input sm" disabled={ro} onchange={(e) => { const v = e.currentTarget.value; if (v !== "") mutate(() => api().setLadder(p, g.label, +v)); }}>
+                            <option value="">choose a ladder…</option>
+                            {#each ladders as l, i (i)}<option value={i} disabled={l.times_s.length < g.n_time_points}>{l.name} ({l.times_s.length})</option>{/each}
+                          </select>
+                          {#if !ro}<a class="ladtype" href={"#"} onclick={(e) => { e.preventDefault(); startTyping(g); }}>or type times</a>{/if}
+                        </span>
                         <span class="faint" style="font-size:11px">needs {g.n_time_points} times</span>
                       {/if}
                     </td>
@@ -470,8 +530,27 @@
             <h4>Saved time ladders</h4>
             {#each ladders as l, i (i)}
               <div class="lad"><b>{l.name}</b><span class="faint">{l.times_s.map(fmtTime).join(" · ")}</span></div>
+            {:else}
+              <div class="faint" style="font-size:12px">None yet. Save one below and reuse it across groups; a handful usually cover a whole run.</div>
             {/each}
-            <button class="btn sm primary" style="margin-top:6px" disabled={ro || busy} onclick={() => mutate(() => api().setLadder(p, "*", null))}>Use by temperature for all {timeGroups.length}</button>
+            {#if ladders.length}
+              <button class="btn sm primary ladfill" disabled={ro || busy} onclick={() => mutate(() => api().setLadder(p, "*", null))}>Fill the rest with the first ladder that fits</button>
+            {/if}
+            {#if !ro}
+              <div class="ladnew">
+                <h4>New ladder</h4>
+                <input class="input sm" placeholder="name, e.g. 45C standard" bind:value={ladName} />
+                <textarea class="input sm mono" rows="2" placeholder="30, 60, 120, 300  or  3min, 6min, 10min" bind:value={ladText}></textarea>
+                {#if ladPreview.length}<span class="faint" style="font-size:11px">{ladPreview.length} times: {ladPreview.map(fmtTime).join(" · ")}</span>{/if}
+                <button class="btn sm" disabled={!ladName.trim() || !ladPreview.length} onclick={saveNewLadder}>Save ladder</button>
+              </div>
+              <details class="fold7">
+                <summary>Paste times for many groups at once</summary>
+                <p class="faint" style="font-size:11px;margin:6px 0 0">One line per group, in the order listed ({timeGroups.map((g) => g.label).join(", ")}). Tabs, commas or spaces between times; bare numbers are seconds. An empty line skips a group.</p>
+                <textarea class="input sm mono" rows="5" placeholder={"30\t60\t1200\t2400\n180\t360\t600\t1500"} bind:value={gridText}></textarea>
+                <button class="btn sm" style="margin-top:6px" disabled={busy || !gridText.trim()} onclick={applyGrid}>Set times</button>
+              </details>
+            {/if}
           </aside>
         </div>
       {/if}

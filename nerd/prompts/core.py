@@ -194,6 +194,54 @@ def say(message: str = "", *, err: bool = False) -> None:
     typer.echo(message, err=err)
 
 
+#: Widest a wrapped note gets, even in a wide terminal.
+MAX_WIDTH = 92
+
+
+def _wrapped(message: str, indent: str) -> str:
+    import shutil
+    import textwrap
+
+    width = min(shutil.get_terminal_size((80, 24)).columns, MAX_WIDTH) - len(indent)
+    lines = []
+    for paragraph in str(message).split("\n"):
+        lines.extend(textwrap.wrap(paragraph, width=max(width, 30), break_long_words=False,
+                                   break_on_hyphens=False) or [""])
+    return "\n".join(indent + line if line else "" for line in lines)
+
+
+def section(title: str) -> None:
+    """Start a group of questions: a blank line, then ``title`` in bold."""
+    import typer
+
+    typer.echo("")
+    typer.echo(typer.style(title, bold=True))
+
+
+def note(message: str) -> None:
+    """An explanation before a question: indented, wrapped to the terminal, dimmed."""
+    import typer
+
+    typer.echo(typer.style(_wrapped(message, "  "), dim=True))
+
+
+def info(message: str) -> None:
+    """What just happened (a connection made, folders created): indented, not wrapped,
+    so paths and commands in it copy whole."""
+    import typer
+
+    typer.echo("\n".join("  " + line if line else "" for line in str(message).split("\n")))
+
+
+def tilde(path: Any) -> str:
+    """``path`` with the home folder written as ``~``, to keep questions on one line."""
+    text_path = str(path)
+    home = str(Path.home())
+    if text_path == home or text_path.startswith(home + os.sep):
+        return "~" + text_path[len(home):]
+    return text_path
+
+
 # ------------------------------------------------------------------ asking
 
 def _ask(question: Any) -> Any:

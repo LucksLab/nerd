@@ -102,7 +102,11 @@ def test_setup_in_a_terminal_asks_everything_and_never_writes_the_lab_without_a_
     assert commands[:2] == ["true", "module -t avail singularity 2>&1; module -t avail apptainer 2>&1"]
     assert commands[2].startswith("mkdir -p /scratch/abc123/nerd-runs /scratch/abc123/nerd-container-cache")
     out = result.output
-    assert "Saved to %s." % settings_home in out
+    assert "Saved to ~/.config/nerd/config.toml." in out      # HOME is the test's home
+    lines = out.splitlines()
+    for title in ("You", "Lab", "Quest", "Quest login", "Quest jobs", "ShapeMapper on Quest",
+                  "Folders on Quest", "Save", "Done"):
+        assert title in lines and lines[lines.index(title) - 1] == ""   # each group starts after a blank line
     assert any(line.startswith("  You: ") and "abc123" in line for line in out.splitlines())
     assert "Lab: " in out and "Lucks Lab" in out
     assert "Folders: " in out and "Containers: the ShapeMapper image is not prepared yet" in out

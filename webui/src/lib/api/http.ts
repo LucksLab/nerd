@@ -574,6 +574,15 @@ export class HttpApi implements Api {
     }
     return draftOf(st);
   }
+  async setLadderTimes(e: string, label: string, text: string, name?: string): Promise<Draft> {
+    const st = await this.draftState(e);
+    await this.change(e, `/groups/${encodeURIComponent(label)}/ladder`, name ? { text, name } : { text });
+    return draftOf(st);
+  }
+  async saveLadder(name: string, text: string): Promise<Ladder[]> {
+    await post("/ladders", { name, text });
+    return this.ladders();
+  }
   async ladders(): Promise<Ladder[]> {
     const r = await get("/ladders");
     this.ladderCache = (r.ladders ?? []).map((l: any) => ({ name: l.name, times_s: l.points_s ?? [] }));

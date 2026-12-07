@@ -53,6 +53,31 @@ describe("MockApi: the review loop", () => {
     expect(out).toEqual({ ok: true, counts: { samples: 84, reaction_groups: 12 } });
   });
 
+  it("takes typed times for a group and saves a new ladder", async () => {
+    const api = mk();
+    let d = await api.draftList(P, { source: "local" });
+    d = await api.putDraft(P, d);
+    for (let i = 0; i < 6; i++) {
+      const sug = d.unmatched.length ? await api.suggestPattern(P, d.unmatched[0]) : null;
+      if (!sug) break;
+      d = await api.putDraft(P, { ...d, patterns: [...d.patterns, sug.pattern] });
+    }
+    d = await api.findGroups(P);
+    const g = d.groups!.find((x) => x.varies === "time")!;
+    d = await api.setLadderTimes(P, g.label, "30s, 1min, 2 min;5min\t600");
+    const set = d.groups!.find((x) => x.label === g.label)!;
+    expect(set.ladder).not.toBeNull();
+    expect(set.ladder_points).toEqual([30, 60, 120, 300, 600]);
+    const times = new Set(d.rows.filter((r) => r.cells.reaction_time.source === "group").map((r) => r.cells.reaction_time.value));
+    expect(times.has("30") && times.has("600")).toBe(true);   // the group's rows took the typed times
+    await expect(api.setLadderTimes(P, g.label, "soon")).rejects.toThrow(/No times/);
+    const before = (await api.ladders()).length;
+    const saved = await api.saveLadder("quick", "10, 20, 40");
+    expect(saved.length).toBe(before + 1);
+    expect(saved.at(-1)).toEqual({ name: "quick", times_s: [10, 20, 40] });
+    expect((await mk().ladders()).length).toBe(before);   // the fixture itself is unchanged
+  });
+
   it("refuses a stale draft", async () => {
     const api = mk();
     const d = await api.draft(P);

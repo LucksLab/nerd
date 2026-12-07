@@ -4,6 +4,23 @@ export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 export const fmtTime = (s: number) => (s < 120 ? `${+s.toFixed(0)} s` : s < 7200 ? `${(s / 60).toFixed(0)} min` : `${(s / 3600).toFixed(1)} h`);
+/**
+ * Pasted reaction times in seconds, as the server reads them (parse_ladder_text):
+ * commas, tabs, semicolons or new lines between values; 30s, 5min, 1h, or bare seconds.
+ */
+export function parseTimes(text: string): number[] {
+  const out: number[] = [];
+  for (const raw of (text ?? "").split(/[,\t\n;]+|\s{2,}/)) {
+    const m = raw.trim().match(/^(-?\d+\.?\d*)\s*([a-zA-Z]*)$/);
+    if (!m) continue;
+    const unit = m[2].toLowerCase();
+    const k = ["m", "min", "mins", "minute", "minutes"].includes(unit) ? 60 : ["h", "hr", "hrs", "hour", "hours"].includes(unit) ? 3600 : 1;
+    out.push(+m[1] * k);
+  }
+  return out;
+}
+/** Times as a line the parser reads back: 30s, 2min, 1.5h */
+export const timesText = (ts: number[]) => ts.map((s) => (s < 120 || s % 60 ? `${+s.toFixed(3)}s` : s < 7200 || s % 3600 ? `${s / 60}min` : `${s / 3600}h`)).join(", ");
 export const fmtConc = (m: number) => (m >= 1e-3 ? `${+(m * 1e3).toPrecision(3)} mM` : `${+(m * 1e6).toPrecision(3)} µM`);
 export const fmtK = (k: number) => `${k.toExponential(2)} s⁻¹`;
 /** 1.23×10<sup>-4</sup> as parts, for templates that render the exponent */
