@@ -7,11 +7,13 @@ same module. Add a router to ``ROUTERS`` here only when you add a module.
 * :mod:`.runs`: running steps, tasks, logs and live events (B3c).
 * :mod:`.review`: results, accept, residuals, k_deg, staging, re-fit, tree,
   history and accepted results (B3b).
+* :mod:`.actions`: what a page runs instead of showing a command to copy.
 * :mod:`.create`: the sample draft, tokens, ladders, check, import (B3a).
 """
 
-from nerd.api.routes import create, review, runs, who
+from nerd.api.routes import actions, create, review, runs, who
 
-ROUTERS = [who.router, runs.router, review.router, create.router]
+# actions first: POST /experiments/open must win over /experiments/{e}/... routes.
+ROUTERS = [actions.router, who.router, runs.router, review.router, create.router]
 
 __all__ = ["ROUTERS"]

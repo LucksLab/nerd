@@ -8,6 +8,7 @@
   import { lab, loadLab } from "../stores/lab.svelte";
   import { api, session } from "../stores/session.svelte";
   import Person from "../components/Person.svelte";
+  import { toast } from "../stores/ui.svelte";
 
   const tab = $derived(route.q.tab === "registry" ? "registry" : "accepted");
   const kind = $derived((["constructs", "buffers", "additives", "probes", "people"] as const).find((k) => k === route.q.kind) ?? "constructs");
@@ -34,6 +35,30 @@
     return out.filter((r) => !route.q.fstep || r.step === route.q.fstep);
   });
   const STEPS = ["timecourse", "tempgrad", "nmr_kinetic_fit"];
+
+  /** Add a registry entry (nerd lab add KIND): the form's fields, by kind. */
+  const FIELDS: Record<string, [string, string, string][]> = {
+    constructs: [["name", "Name", "fourU_wt"], ["disp_name", "Display name", "4U wt"], ["sequence", "Sequence", "lowercase primers, UPPERCASE target"]],
+    buffers: [["name", "Name", "pH6.5_A"], ["ph", "pH", "6.5"], ["components", "Components", "MgCl2=10mM, NaCl=50mM"]],
+    additives: [["name", "Name", "Mg2+"], ["kind", "Kind", "ligand, metal or other"]],
+    probes: [["name", "Name", "DMS"]],
+  };
+  let adding = $state(false), busy = $state(false), addErr = $state("");
+  let form = $state<Record<string, string>>({});
+  $effect(() => { void kind; adding = false; });
+  function startAdd() { adding = true; addErr = ""; form = kind === "additives" ? { kind: "ligand" } : {}; }
+  async function add() {
+    busy = true; addErr = "";
+    try {
+      const fields: Record<string, string | number> = {};
+      for (const [k] of FIELDS[kind]) if (form[k]?.trim()) fields[k] = k === "ph" ? Number(form[k]) : form[k].trim();
+      const r = await api().addRegistryEntry(kind.slice(0, -1) as "construct", fields);
+      reg = await api().registry();
+      adding = false;
+      toast({ icon: "✓", title: r.status === "unchanged" ? "Already in the registry" : `Added ${fields.name}`, body: r.id });
+    } catch (e) { addErr = (e as Error).message; }
+    finally { busy = false; }
+  }
 </script>
 
 <div class="row between" style="margin-bottom:16px">
@@ -74,8 +99,23 @@
 {:else}
   <div class="row" style="margin-bottom:12px">
     <div class="seg">{#each ["constructs", "buffers", "additives", "probes", "people"] as k (k)}<button class:on={k === kind} onclick={() => setQ({ kind: k })}>{k}</button>{/each}</div>
-    <span class="grow"></span><span class="faint mono" style="font-size:12px">nerd lab add {kind.slice(0, -1)} …</span>
+    <span class="grow"></span>{#if kind !== "people" && session.me?.lab}<button class="btn" onclick={startAdd}>Add {kind.slice(0, -1)}…</button>{:else if kind === "people"}<span class="faint">People join with nerd's setup.</span>{/if}
   </div>
+  {#if adding && kind !== "people"}
+    <div class="card" style="margin-bottom:12px">
+      <div class="col" style="gap:8px">
+        {#each FIELDS[kind] as [k, label, ph] (k)}
+          {#if k === "kind"}
+            <label class="f"><span>{label}</span><select class="input" bind:value={form[k]}><option>ligand</option><option>metal</option><option>other</option></select></label>
+          {:else}
+            <label class="f"><span>{label}</span><input class="input {k === 'sequence' ? 'mono' : ''}" bind:value={form[k]} placeholder={ph} /></label>
+          {/if}
+        {/each}
+        {#if addErr}<div class="notice warn">{addErr}</div>{/if}
+        <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn ghost" onclick={() => (adding = false)}>Cancel</button><button class="btn primary" onclick={add} disabled={busy || !form.name?.trim()}>{busy ? "Adding…" : "Add to the lab registry"}</button></div>
+      </div>
+    </div>
+  {/if}
   {#if !reg}<div class="loading">Loading…</div>{:else}
     <div class="tablewrap">
       <table class="t">

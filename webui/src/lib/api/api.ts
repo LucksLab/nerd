@@ -2,7 +2,7 @@
 import type {
   CheckItem, Draft, DryRun, ExecutorCheck, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
   PatternPreview, ExperimentHeader, ExperimentSummary, Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest,
-  ServerEvent, Settings, SheetColumn, StageRequest, Staged, Step, StepSpec, Task, Token, Tree,
+  ServerEvent, Settings, Folder, NewExperiment, SheetImported, RegistryKind, SheetColumn, StageRequest, Staged, Step, StepSpec, Task, Token, Tree,
 } from "./types";
 
 export interface Api {
@@ -11,6 +11,24 @@ export interface Api {
   me(): Promise<Me>;
   experiments(): Promise<ExperimentSummary[]>;
   experiment(p: string): Promise<ExperimentHeader>;
+  newExperiment(body: NewExperiment): Promise<ExperimentSummary>;
+  /** the native folder picker on the server's computer; null when cancelled */
+  chooseFolder(): Promise<Folder | null>;
+  /** a dropped folder found by its name (the browser gives no path), most recently used first */
+  findFolder(name: string): Promise<Folder[]>;
+  /** the native file picker; null when cancelled */
+  chooseFile(): Promise<string | null>;
+  /** open an experiment folder (nerd experiment open) */
+  openFolder(path: string): Promise<ExperimentSummary>;
+  /** nerd create samples SHEET, all or nothing */
+  importSheet(p: string, path: string): Promise<SheetImported>;
+  /** one Settings value; a lab change needs confirmLab (else the server refuses with LabWriteNotConfirmed) */
+  saveSetting(section: string, key: string, value: string, confirmLab?: boolean): Promise<void>;
+  saveIdentity(name: string, netid: string): Promise<void>;
+  joinLab(path: string): Promise<void>;
+  saveExecutorLogin(name: string, sshHost: string, netid?: string): Promise<void>;
+  sshAliases(): Promise<string[]>;
+  addRegistryEntry(kind: RegistryKind, fields: Record<string, string | number | string[]>): Promise<{ status: string; id: string }>;
   // tree and progress (S7)
   tree(p: string): Promise<Tree>;
   inputs(p: string): Promise<Inputs>;

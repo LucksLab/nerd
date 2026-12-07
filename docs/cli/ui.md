@@ -1,8 +1,9 @@
 # nerd ui
 
-`nerd ui` serves nerd's local web app: the web API under `/api` and, once
-wave 4.6 builds it, the web UI at `/`. One server covers every experiment
-you have opened on this computer.
+`nerd ui` serves nerd's local web app: the web UI at `/` and the web API
+under `/api`. One server covers every experiment you have opened on this
+computer. [Starting a new experiment](../guides/quest-new-experiment.md)
+walks through each step in the web app.
 
 ```bash
 nerd ui                          # inside an experiment: opens it first
@@ -17,9 +18,8 @@ nerd ui --port 8500 --no-browser
 | `--host` | `127.0.0.1` | Address to bind. The server acts as you, on your files: keep it local. |
 | `--no-browser` | off | Do not open a browser tab. |
 
-Until the UI is built, `nerd ui` says so in one line, and the API and its
-interactive docs at `http://127.0.0.1:8424/api/docs` work. `nerd webui`
-(the sample-sheet builder and the 0.2 browsers) is unchanged.
+The API's interactive docs are at `http://127.0.0.1:8424/api/docs`.
+`nerd webui` (the sample-sheet builder and the 0.2 browsers) is unchanged.
 
 ## The API
 

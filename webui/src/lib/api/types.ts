@@ -43,6 +43,12 @@ export interface ExperimentSummary {
   /** why it isn't loaded */
   problem?: string | null;
 }
+/** A folder on this computer, as the server sees it (POST /folders/choose and /folders/find). */
+export interface Folder { path: string; exists: boolean; empty: boolean; experiment: boolean }
+/** POST /experiments/{e}/import-sheet: as the draft's import answers, without the draft. */
+export interface SheetImported { ok: boolean; status: string; task_id: string | null; counts: Record<string, number>; errors: { line: string; hint?: string | null }[]; warnings: { line: string }[] }
+export type RegistryKind = "construct" | "buffer" | "additive" | "probe";
+export interface NewExperiment { path: string; name?: string; existing?: boolean }
 export interface ExperimentHeader extends ExperimentSummary { role: "owner" | "collaborator" }
 
 // ---------------------------------------------------------------- tree and progress (S7)

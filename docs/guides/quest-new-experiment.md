@@ -13,7 +13,7 @@ the same experiment folder, so a sample imported in the web app is there for
 
 | Step | Web app | Terminal |
 | --- | --- | --- |
-| 1. Create the experiment | New experiment (copies the command) | `nerd experiment new PATH` |
+| 1. Create the experiment | New experiment | `nerd experiment new PATH` |
 | 2. Get Quest ready | (Terminal only) | `nerd executor test quest` (`nerd image prepare …` only outside the Lucks Lab) |
 | **Split:** open the web app | `nerd ui` | keep going in the Terminal |
 | 3. Import samples | Import: Source › Names › Details › Groups › Create | `nerd samples infer` · `check` · `nerd create samples` |
@@ -38,9 +38,9 @@ This creates `.nerd/experiment.toml` (with you as the owner), the inputs store
 first in your recent experiments. For a folder that already has files, add
 `--existing`.
 
-In the web app, **New experiment** (on Home, or in the sidebar) fills in the
-same command and copies it; the browser cannot create folders on your Mac, so
-paste it into a Terminal and reload the page.
+In the web app, **New experiment** (on Home, or in the sidebar) creates it:
+choose or drop a folder, check the name, and create. It runs the same
+`nerd experiment new`.
 
 ## 2. Get Quest ready
 
@@ -240,8 +240,8 @@ close the Terminal; the job keeps running on Quest.
 The options come from the step defaults in the lab and the experiment.
 
 **Web app.** Your name (lower left) › **Settings** lists each default with
-where it comes from. Changing a value there copies the `nerd defaults set`
-command that makes the change; paste it into a Terminal.
+where it comes from. Changing a value there saves it, as
+`nerd defaults set` would.
 
 **Terminal.**
 
@@ -392,7 +392,7 @@ Terminal is an Accept in the web app, and the reverse.
 
 ### Completion summaries
 
-Commands that run a workflow on your Mac (importing samples, and any `nerd run`
+Commands that run a workflow on the spot (importing samples, and any `nerd run`
 without `--detach`) end with a short completion summary instead of stopping
 after the last progress line:
 
@@ -536,7 +536,8 @@ not wait for the result. `nerd plugin doctor` and `nerd image inspect` exit `1`
 when the environment is not ready. Passing `--profile` without `--detach` is
 rejected with exit code `2`.
 
-This makes nerd usable inside a shell script without parsing its text output.
+This makes nerd usable inside a shell script (or a Slurm batch script) without
+parsing its text output.
 
 ### Older command names
 

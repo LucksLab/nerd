@@ -2,6 +2,9 @@
 
 * ``GET /me``
 * ``GET /experiments``
+* ``POST /experiments``: a new experiment (``nerd experiment new``)
+* ``POST /folders/choose`` and ``POST /folders/find``: the native folder
+  picker, and a dropped folder found by name (the browser gives no path)
 * ``GET /experiments/{e}``: the header (name, title, kind, owner, role, counts)
 * ``GET /experiments/{e}/inputs``
 * ``GET /lab/registry``: the joined lab's registry
@@ -81,6 +84,33 @@ class ExperimentItem(BaseModel):
 
 class Experiments(BaseModel):
     experiments: List[ExperimentItem]
+
+
+class NewExperiment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(description="The folder to create (or, with existing, to add .nerd/ to); ~ is expanded.")
+    name: Optional[str] = Field(None, description="The experiment's name; default the folder's name.")
+    existing: bool = Field(False, description="Allow a folder that already has files (nerd experiment new --existing).")
+
+
+class Folder(BaseModel):
+    path: str
+    exists: bool
+    empty: bool = Field(description="True when the folder exists and holds nothing (but .DS_Store).")
+    experiment: bool = Field(description="True when the folder is already an experiment.")
+
+
+class ChosenFolder(BaseModel):
+    folder: Optional[Folder] = Field(None, description="Null when the person cancelled the picker.")
+
+
+class FindFolder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(description="A folder's name, as a drop gives it.")
+
+
+class FoundFolders(BaseModel):
+    folders: List[Folder] = Field(description="Folders of that name under your home folder, most recently used first.")
 
 
 class ExperimentHeader(ExperimentItem):
@@ -312,6 +342,30 @@ def get_experiments() -> Dict[str, Any]:
     from nerd.services import who
 
     return who.experiments()
+
+
+@router.post("/experiments", response_model=ExperimentItem)
+def post_experiment(body: NewExperiment) -> Dict[str, Any]:
+    """Create an experiment folder, as `nerd experiment new PATH --name NAME`, owned by you."""
+    from nerd.services import who
+
+    return who.new_experiment(body.path, name=body.name, existing=body.existing)
+
+
+@router.post("/folders/choose", response_model=ChosenFolder)
+def choose_folder() -> Dict[str, Any]:
+    """Show the native folder picker on this computer (macOS) and return the folder chosen."""
+    from nerd.services import folders
+
+    return {"folder": folders.choose_folder()}
+
+
+@router.post("/folders/find", response_model=FoundFolders)
+def find_folder(body: FindFolder) -> Dict[str, Any]:
+    """Find a dropped folder by its name (macOS Spotlight); empty elsewhere."""
+    from nerd.services import folders
+
+    return {"folders": folders.find_folder(body.name)}
 
 
 @router.get("/experiments/{e}", response_model=ExperimentHeader)

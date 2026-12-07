@@ -2,6 +2,7 @@
   /** Settings: every key, its value, and the level it comes from (you › experiment › lab › built-in). */
   import { untrack } from "svelte";
   import type { ExecutorCheck, Settings } from "../api/types";
+  import type { ApiError } from "../api/http";
   import { api } from "../stores/session.svelte";
   import { toast } from "../stores/ui.svelte";
   import Mark from "../components/Mark.svelte";
@@ -15,17 +16,25 @@
     try { quest = { state: "done", check: await api().checkExecutor("quest") }; }
     catch (e) { quest = { state: "done", check: { ok: false, host: "quest", user: "", message: (e as Error).message, checked_at: "" } }; }
   }
-  /** The command that makes the change: step defaults go in the experiment; an executor's fields through executor add. */
-  function copySet(section: string, key: string, value: string) {
-    const named = section.endsWith(" defaults") ? section.slice(0, -" defaults".length) : "";
-    const step = ["mut_count", "timecourse", "tempgrad", "nmr_kinetic_fit"].includes(named) ? named : "";
-    const exe = section.startsWith("executor ") ? section.slice("executor ".length) : "";
-    if (!step && !exe) return;
-    const v = /^(true|false|-?[\d.eE+-]+|\[.*\])$/.test(value) ? value : JSON.stringify(value);
-    const cmd = step ? `nerd defaults set ${step} '${key}=${v}'` : `nerd executor add ${exe || "NAME"}`;
-    navigator.clipboard?.writeText(cmd).catch(() => {});
-    toast({ icon: "›_", title: "Copied", body: cmd });
+  /** Save a changed value: step defaults go to the experiment (else the lab); an executor's
+   *  personal fields to your user config. A change to the shared lab file asks first. */
+  async function save(section: string, key: string, value: string, input: HTMLInputElement) {
+    input.disabled = true;
+    try {
+      try { await api().saveSetting(section, key, value); }
+      catch (e) {
+        if ((e as ApiError).type !== "LabWriteNotConfirmed") throw e;
+        if (!confirm(`${(e as Error).message}\n\nEveryone in the lab gets this value. Save it?`)) { input.value = rowValue(section, key); return; }
+        await api().saveSetting(section, key, value, true);
+      }
+      s = await api().settings();
+      toast({ icon: "✓", title: `Saved ${key}`, body: value === "" ? "Removed; the level below applies." : `${section}: ${value}` });
+    } catch (e) {
+      input.value = rowValue(section, key);
+      toast({ icon: "!", title: `Couldn't save ${key}`, body: (e as Error).message }, 8000);
+    } finally { input.disabled = false; }
   }
+  const rowValue = (section: string, key: string) => s?.sections.find((x) => x.section === section)?.rows.find((r) => r.key === key)?.value ?? "";
   const SRC: Record<string, string> = { you: "your settings", experiment: "experiment", lab: "lab", "built-in": "built-in" };
 </script>
 
@@ -54,7 +63,7 @@
             {#each sec.rows as r (r.key)}
               <tr>
                 <td class="mono">{r.key}</td>
-                <td><input class="input mono" value={r.value} style="width:280px" onchange={(e) => copySet(sec.section, r.key, e.currentTarget.value)} title="Changing a value copies the command that sets it" /></td>
+                <td><input class="input mono" value={r.value} style="width:280px" onchange={(e) => save(sec.section, r.key, e.currentTarget.value, e.currentTarget)} title="Change it and press Enter (or leave the field) to save" /></td>
                 <td><span class="src {r.source}">{SRC[r.source] ?? r.source}</span></td>
                 <td class="faint">{r.overrides}</td>
               </tr>

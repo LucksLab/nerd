@@ -251,3 +251,59 @@ def test_openapi_documents_every_route(api_experiment):
                  "/api/experiments/{e}/events", "/api/results/{result_id}/log", "/api/settings",
                  "/api/lab/registry"):
         assert path in paths, path
+
+
+def test_post_experiment_makes_one_and_lists_it(api_experiment, tmp_path):
+    target = tmp_path / "EKC.07.00.003"
+    response = api_experiment.client.post("/api/experiments", json={"path": str(target), "name": "EKC.07.00.003"})
+    assert response.status_code == 200, response.text
+    item = response.json()
+    assert item["name"] == "EKC.07.00.003" and item["id"].startswith("exp_") and item["role"] == "owner"
+    assert (target / ".nerd" / "experiment.toml").is_file() and (target / ".nerd" / "inputs.sqlite").is_file()
+    listed = api_experiment.client.get("/api/experiments").json()["experiments"]
+    assert listed[0]["id"] == item["id"]
+
+
+def test_post_experiment_refuses_a_folder_with_files_unless_existing(api_experiment, tmp_path):
+    target = tmp_path / "has-files"
+    target.mkdir()
+    (target / "reads.fastq.gz").write_bytes(b"")
+    refused = api_experiment.client.post("/api/experiments", json={"path": str(target)})
+    assert refused.status_code == 400 and "not empty" in refused.json()["error"]
+    made = api_experiment.client.post("/api/experiments", json={"path": str(target), "existing": True})
+    assert made.status_code == 200 and made.json()["name"] == "has-files"
+    again = api_experiment.client.post("/api/experiments", json={"path": str(target), "existing": True})
+    assert again.status_code == 400 and "already exists" in again.json()["error"]
+
+
+def test_folder_info_and_find(tmp_path, monkeypatch):
+    from nerd.services import folders
+
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "full").mkdir()
+    (tmp_path / "full" / "a.txt").write_text("x")
+    assert folders.folder_info(tmp_path / "empty")["empty"] is True
+    assert folders.folder_info(tmp_path / "full")["empty"] is False
+    assert folders.folder_info(tmp_path / "nope")["exists"] is False
+    api_root = tmp_path / "full"
+    assert folders.folder_info(api_root)["experiment"] is False
+
+    class Done:
+        stdout = "%s\n%s\n%s\n" % (tmp_path / "full", tmp_path / "full" / "a.txt", tmp_path / "fullish")
+
+    monkeypatch.setattr(folders.sys, "platform", "darwin")
+    monkeypatch.setattr(folders.subprocess, "run", lambda *a, **k: Done())
+    found = folders.find_folder("full", home=tmp_path)
+    assert [f["path"] for f in found] == [str(api_root)]
+    assert folders.find_folder("a/b", home=tmp_path) == []
+
+
+def test_choose_folder_cancel_is_none(monkeypatch):
+    from nerd.services import folders
+
+    class Cancelled:
+        returncode, stdout, stderr = 1, "", "execution error: User canceled. (-128)"
+
+    monkeypatch.setattr(folders.sys, "platform", "darwin")
+    monkeypatch.setattr(folders.subprocess, "run", lambda *a, **k: Cancelled())
+    assert folders.choose_folder() is None

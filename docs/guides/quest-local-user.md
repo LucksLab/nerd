@@ -1,6 +1,11 @@
 # Running NERD while logged into Quest
 
-This guide is for someone who:
+Most Lucks Lab members run nerd on a Mac and let it send ShapeMapper jobs to
+Quest: follow [Setting up nerd on a Mac for Quest](quest-setup.md), then
+[Starting a new experiment](quest-new-experiment.md). That path has the web
+app and the lab's shared settings.
+
+This guide is the alternative, for someone who:
 
 - Is already logged into Quest with SSH.
 - Has FASTQ files stored in a Quest directory.
@@ -42,10 +47,6 @@ while you type.
 
 All remaining commands in this guide run on Quest unless stated otherwise.
 
-If you instead want NERD to stay on your Mac and send work to Quest, follow
-[Setting up nerd on a Mac for Quest](quest-setup.md). That guide explains how a local
-`~/.ssh/config` profile becomes the `host` used by a NERD `ssh_slurm` executor.
-
 ## 2. Check your FASTQ location
 
 Find the directory containing the FASTQ files:
@@ -73,7 +74,6 @@ Replace `abc123` with your NetID:
 
 ```bash
 mkdir -p /scratch/abc123/nerd-work/my-experiment/configs
-mkdir -p /scratch/abc123/nerd-container-cache
 cd /scratch/abc123/nerd-work/my-experiment
 ```
 
@@ -94,7 +94,9 @@ It installs uv and NERD under your home directory (`~/.local/bin` and
 `~/.local/share/uv`), where scratch cleanup does not reach. It takes under a
 minute. An older NERD you installed with pip or conda is replaced in
 `~/.local/bin`; stop activating its conda environment, or that environment's
-`nerd` comes first.
+`nerd` comes first. [Install nerd](quest-setup.md#1-install-nerd-on-your-mac)
+in the setup guide covers upgrades, pinning a release and uninstalling; they
+work the same on Quest.
 
 ## 5. Check that NERD runs
 
@@ -135,7 +137,7 @@ Tell NERD who you are (once per computer), then make the experiment directory
 a NERD experiment. Replace the name and NetID with yours:
 
 ```bash
-nerd setup --name "Ada Lovelace" --netid abc123
+nerd setup --name "Jay Bee Ell" --netid abc123
 nerd experiment new . --name my-experiment --existing
 ```
 
@@ -148,9 +150,10 @@ nerd experiment new . --name my-experiment --existing
 /scratch/abc123/nerd-work/my-experiment/outputs/
 ```
 
-You own the experiment, so you are the one who imports its samples. A lab folder
-is optional: the probes `dms` and `etoh` are built in. If the lab has a shared
-folder, join it with `nerd lab join PATH` (see [lab](../cli/lab.md)).
+You own the experiment, so you are the one who imports its samples. The lab's
+shared folder lives in Dropbox, which Quest does not have, so this guide joins
+no lab: the probes `dms` and `etoh` are built in, and the configuration below
+names the lab's Quest settings itself.
 
 Prepare the sample sheet and `configs/create.yaml` described in the
 [sample organization guide](sample-organization.md). FASTQ directories in the
@@ -182,7 +185,6 @@ analysis results and task history go into your own results file,
 
 Create `configs/mut_count_quest.yaml` with this template. Replace:
 
-- `abc123` with your NetID.
 - `my_experiment` with your experiment name.
 - `<reaction-group>` with the reaction group registered in the previous step.
 - The Singularity module if Quest showed a different current version.
@@ -200,7 +202,7 @@ executors:
     type: slurm
     shared_filesystem: true
     container_runtime: singularity
-    container_cache_dir: /scratch/abc123/nerd-container-cache
+    container_sif: /projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif
     preamble:
       - module load singularityce/4.3.1-gcc-8.5.0
     resources:
@@ -227,6 +229,16 @@ mut_count:
 are visible to its compute nodes. NERD uses the existing files rather than
 making another copy.
 
+`container_sif` is the lab's shared ShapeMapper image: the official
+ShapeMapper2 v2.3 release, readable by everyone in the `b1044` allocation, so
+there is nothing to download (see
+[The executor](quest-setup.md#the-executor) in the setup guide). Outside the
+Lucks Lab, remove that line and see
+[Without the shared image](quest-new-experiment.md#without-the-shared-image);
+add `container_cache_dir: /scratch/abc123/nerd-container-cache` and run
+`nerd image prepare shapemapper configs/mut_count_quest.yaml --profile quest_login`
+once before submitting.
+
 ## 9. Check the setup
 
 Run:
@@ -235,8 +247,8 @@ Run:
 nerd plugin doctor shapemapper configs/mut_count_quest.yaml --profile quest_login
 ```
 
-NERD checks that Quest can find its job commands, Singularity, the container
-folder, and the correct ShapeMapper package information. It does not submit an
+NERD checks that Quest can find its job commands, Singularity and the
+ShapeMapper image. It does not submit an
 analysis.
 
 Each check prints on its own line, prefixed `OK` or `NOT READY`, and the last
@@ -248,45 +260,16 @@ executor: quest_login (slurm)
 OK  scheduler: sbatch, squeue, sacct, and scancel are available
 OK  architecture: x86_64 (supported: x86_64)
 OK  runtime: singularity: singularity version 4.3.1
-OK  cache: /scratch/abc123/nerd-container-cache is writable
-OK  image: immutable image identity configured: ghcr.io/edr-choi/nerd-shapemapper2@sha256:192732b1...
+OK  cache: not required because a preinstalled SIF is configured
+OK  image: preinstalled SIF configured
+OK  sif: /projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif (sha256:...)
 ready: yes
 ```
 
 Correct any `NOT READY` check before continuing. The command exits non-zero
 when a check fails, and accepts `--json` if you want the result in a script.
 
-## 10. Prepare the ShapeMapper package
-
-NERD downloads the packaged ShapeMapper software once and reuses it for later
-jobs.
-
-The current test image may still be private. Ask the NERD maintainer whether it
-is public. If it is public, skip the login command below.
-
-For a private image, the maintainer must give your GitHub account read access.
-Create a GitHub personal access token with only `read:packages`, then run:
-
-```bash
-module load singularityce/4.3.1-gcc-8.5.0
-singularity registry login --username <github-username> docker://ghcr.io
-```
-
-Paste the token only when Singularity asks for it. Do not put the token in a
-NERD configuration or script.
-
-Prepare and test ShapeMapper:
-
-```bash
-nerd image prepare shapemapper configs/mut_count_quest.yaml --profile quest_login
-```
-
-NERD downloads the exact tested image, stores it in your container cache, and
-runs `shapemapper --version`. After the readiness lines it prints `sif:` and
-`sif_sha256:`, the location and checksum of the prepared file. Repeating this
-command should reuse the existing file.
-
-## 11. Submit the analysis
+## 10. Submit the analysis
 
 Submit the job to Quest:
 
@@ -312,7 +295,7 @@ for ShapeMapper to finish. You may log out of Quest, and the job will continue:
 exit
 ```
 
-## 12. Return later and check progress
+## 11. Return later and check progress
 
 Log into Quest again and return to the experiment:
 
@@ -345,7 +328,7 @@ List every recorded task with:
 nerd task list
 ```
 
-## 13. Collect and check the results
+## 12. Collect and check the results
 
 When the task reports `awaiting_collection`, run:
 
@@ -380,7 +363,7 @@ Important files include:
 Copy important final results out of `/scratch` to the appropriate lab project
 directory or another backed-up location.
 
-## 14. Cancel or retry
+## 13. Cancel or retry
 
 Cancel a submitted or running attempt:
 
@@ -398,167 +381,11 @@ NERD keeps the earlier attempt and its logs.
 
 ## Reading NERD output
 
-### Completion summaries
-
-Commands that run a workflow on the spot — `nerd create`, and any `nerd run`
-without `--detach` — end with a short completion summary instead of stopping
-after the last progress line:
-
-```text
-create: completed (task tsk_01a248c47d88774cb822badbe83d6316, my_experiment)
-counts: nmr_reactions=0, nmr_trace_files=0, people=1, reaction_group_members=24,
-reaction_groups=3, registry=4, samples=24, sequencing_runs=1
-metrics: inputs, results (see --json)
-qc: not_configured=3
-qc: 3 check(s) have no threshold and only report their observed value; see qc.json in the run directory.
-elapsed: 3.412s
-log: /scratch/abc123/nerd-work/my-experiment/outputs/run_logs/2026-08-19T10-14-02__cfg-a1b2c3d.log
-store: /scratch/abc123/nerd-work/my-experiment/.nerd/inputs.sqlite
-artifacts: /scratch/abc123/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d, /scratch/abc123/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d/qc.json, /scratch/abc123/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d/report.html
-next: nerd task show tsk_01a248c47d88774cb822badbe83d6316
-```
-
-`counts` and `artifacts` are each printed as one long line; they are wrapped
-above only to fit this page.
-
-Reading the summary:
-
-- The first line gives the workflow, its final status, the NERD task ID, and the
-  `run.label` from the configuration file.
-- `counts` reports only numbers NERD can confirm from the run itself, sorted by
-  name. For `create` they are the new rows per table; for the analysis
-  workflows `attempted`, `succeeded`, `failed`, `skipped` and `cached` appear.
-- `elapsed` is the wall-clock time for the run.
-- `log` is the run log for this invocation, written under `run_logs` inside the
-  experiment's output directory.
-- `store` is the store file the task recorded in: the inputs store for
-  `create`, your results file for the analysis workflows.
-- `artifacts` lists the run directory first, then `qc.json` and `report.html`,
-  then any other files the workflow produced.
-- `next` suggests the command to run afterwards.
-
-A `tool:` line appears only for workflows that drive an external program. A
-`mut_count` run prints `tool: shapemapper 2.3`; `create` is pure NERD, so the
-line is absent. Workflows that report extra measurements add a `metrics:` line,
-and any problems appear as `warning [code]: ...` or `failure [code]: ...` lines.
-
-Statuses you may see:
-
-- `completed`: everything succeeded.
-- `cached`: you already have an identical result for every subject (same
-  settings, same inputs), so nothing was rerun. The counts show how many
-  results were `cached`; `force: true` in the workflow block reruns.
-- `completed_with_warnings`: everything succeeded, but a QC check warned.
-- `partial_success`: some items succeeded and some failed.
-- `failed`: the workflow did not finish.
-
-### Progress messages and the summary go to different places
-
-Progress and diagnostic messages are written to standard error. The completion
-summary is written to standard output. Redirecting standard output therefore
-saves the summary without the progress text:
-
-```bash
-nerd create samples configs/create.yaml > create_summary.txt
-```
-
-### Output flags
-
-These are global flags, so they come *before* the subcommand:
-
-```bash
-nerd --quiet create samples configs/create.yaml
-```
-
-| Flag | Effect |
-| --- | --- |
-| `-v`, `--verbose` | Show detailed DEBUG progress messages. |
-| `-q`, `--quiet` | Show only warnings and errors. The summary is still printed. |
-| `--no-color` | Plain text without color. Useful when saving a transcript. |
-| `--log-file PATH` | Write the log to `PATH` instead of the automatic run log. |
-
-The file log is written at the same level as the console, so `--quiet` also
-reduces what is recorded in it. Use `--verbose` when you want a full DEBUG
-record on disk. Note that `--log-file` replaces the automatic
-`run_logs/<timestamp>__cfg-<hash>.log` file rather than adding to it, and the
-summary's `log:` line names whichever file was used.
-
-### Choosing the experiment
-
-Every command needs to know which experiment to use. NERD resolves it in this
-order:
-
-1. `--experiment DIR`.
-2. The experiment that contains the configuration file, for `nerd run`.
-3. The nearest `.nerd/experiment.toml` in the current directory or any parent
-   directory.
-4. The `NERD_EXPERIMENT` environment variable.
-
-So commands run anywhere inside the experiment directory find the experiment.
-From elsewhere, pass `--experiment`, or set it once per session:
-
-```bash
-nerd task list --experiment /scratch/abc123/nerd-work/my-experiment
-export NERD_EXPERIMENT=/scratch/abc123/nerd-work/my-experiment
-```
-
-To see the experiment's store files and what they contain:
-
-```bash
-nerd db info
-nerd db summary
-```
-
-Neither creates a store file. 0.2's `--db` option is gone.
-
-### Machine-readable output
-
-Add `--json` to get one JSON document on standard output and nothing else. This
-works with `nerd run`, `nerd task show`, `nerd task list`, `nerd task wait`, and
-the `collect`, `cancel`, and `retry` commands, as well as `nerd plugin doctor`
-and `nerd image inspect` / `nerd image prepare`:
-
-```bash
-nerd run mut_count configs/mut_count_quest.yaml --detach --profile quest_login --json
-nerd task show <task-id> --json
-nerd task list --json
-```
-
-`nerd task logs` has no `--json`; it prints the log text as-is.
-
-The fields are stable within schema version 2.x. See the
-[output and JSON contract](../cli/output-contract.md) for the full schema.
-
-### Exit codes
-
-A synchronous `nerd run` exits with:
-
-- `0` when the workflow completed or was cached.
-- `3` when it completed with QC warnings.
-- `2` on partial success.
-- `1` on failure (including `failed_qc`).
-
-A detached `nerd run ... --detach` exits `0` once the job is submitted; it does
-not wait for the result. `nerd plugin doctor` and `nerd image inspect` exit `1`
-when the environment is not ready. Passing `--profile` without `--detach` is
-rejected with exit code `2`.
-
-This makes NERD usable inside a Slurm batch script or a shell loop without
-parsing its text output.
-
-### Older command names
-
-Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG` now runs the experiment checks of [doctor](../cli/doctor.md)); use these:
-
-| Old | Use instead |
-| --- | --- |
-| `nerd submit WORKFLOW CONFIG` | `nerd run WORKFLOW CONFIG --detach` |
-| `nerd ls` | `nerd task list` |
-| `nerd status <task-id>` (removed; `nerd status` now shows the experiment QC matrix) | `nerd task show <task-id>` |
-| `nerd logs <task-id>` | `nerd task logs <task-id>` |
-| `nerd cancel` / `collect` / `retry` | `nerd task cancel` / `collect` / `retry` |
-| `nerd doctor CONFIG` | `nerd plugin doctor shapemapper CONFIG` |
-| `nerd prepare-image CONFIG` | `nerd image prepare shapemapper CONFIG` |
+Completion summaries, statuses, output flags, `--json`, exit codes and how
+NERD finds the experiment work the same on Quest as on a Mac: see
+[Reading nerd's Terminal output](quest-new-experiment.md#reading-nerds-terminal-output).
+On Quest, `--json` and the exit codes make NERD usable inside a Slurm batch
+script or a shell loop without parsing its text output.
 
 ## Troubleshooting
 
@@ -601,11 +428,11 @@ Lucks Lab allocation.
 - Confirm the file is readable by your Quest user.
 - Keep `shared_filesystem: true` in the local Slurm profile.
 
-### Image preparation reports `unauthorized` or `denied`
+### Doctor says the SIF is not readable
 
-- Confirm the maintainer granted your GitHub account read access.
-- Use a token with `read:packages` only.
-- Run `singularity registry login` on Quest.
+Check that you are in the `b1044` group (`groups` lists it) and that
+`ls -l /projects/b1044/Software/nerd-containers/shapemapper2/` shows the file.
+If the file has moved, ask a lab member for its new path.
 
 ### The Quest job finishes but collection fails
 

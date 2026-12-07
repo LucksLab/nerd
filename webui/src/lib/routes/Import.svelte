@@ -9,7 +9,8 @@
   import { fmtTime } from "../format";
   import { hrefOf, route } from "../router.svelte";
   import { ctx } from "../stores/ctx.svelte";
-  import { isOwner, proj } from "../stores/experiment.svelte";
+  import { isOwner, proj, refresh } from "../stores/experiment.svelte";
+  import { droppedFolders } from "../folders";
   import { api, expName, netid } from "../stores/session.svelte";
   import { tip } from "../components/charts/tip";
   import { toast, ui } from "../stores/ui.svelte";
@@ -218,6 +219,37 @@
     } catch (e) { toast({ icon: "✕", title: "Not imported", body: (e as Error).message }); }
     finally { pending--; }
   }
+  /** Import a sample sheet or create config straight away (nerd create samples SHEET). */
+  let sheetBusy = $state(false);
+  async function importSheet() {
+    if (ro) return;
+    sheetBusy = true;
+    try {
+      const path = await api().chooseFile();
+      if (!path) return;
+      const r = await api().importSheet(p, path);
+      if (!r.ok) { toast({ icon: "✕", title: "Not imported", body: r.errors.map((x) => x.line).join(" · ") || r.status }, 10000); return; }
+      const n = Object.entries(r.counts).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(" · ");
+      toast({ icon: "✓", title: "Imported the sheet", body: n || "Nothing new: everything in it was already imported." }, 6000);
+      await refresh(["tree", "tasks"]);
+    } catch (e) { toast({ icon: "✕", title: "Not imported", body: (e as Error).message }, 10000); }
+    finally { sheetBusy = false; }
+  }
+  /** The FASTQ folder from the native picker, or a folder dropped from Finder. */
+  async function chooseFastq() {
+    if (!draft || ro) return;
+    try { const f = await api().chooseFolder(); if (f) draft.source.dirs.local = f.path; }
+    catch (e) { toast({ icon: "✕", title: "No folder", body: (e as Error).message }); }
+  }
+  async function dropFastq(e: DragEvent) {
+    if (!draft || ro || draft.source.kind !== "local") return;
+    try {
+      const r = await droppedFolders(e);
+      if (r.folders.length) draft.source.dirs.local = r.folders[0].path;
+      if (r.folders.length > 1) toast({ icon: "?", title: "Several folders have that name", body: `Using the latest: ${r.folders[0].path}. Choose… picks another.` }, 8000);
+      else if (r.error) toast({ icon: "✕", title: "No folder", body: r.error });
+    } catch (err) { toast({ icon: "✕", title: "No folder", body: (err as Error).message }); }
+  }
   async function doWrite() {
     try {
       written = (await api().writeConfig(p, csv)).paths;
@@ -288,7 +320,9 @@
       <label class="srow" style="margin-top:14px">
         <span class="k">FASTQ folder <span class="faint mono">fq_dir</span></span>
         <span class="row" style="gap:6px">
-          <input class="input mono grow" bind:value={draft.source.dirs[draft.source.kind]} disabled={ro} />
+          <input class="input mono grow" bind:value={draft.source.dirs[draft.source.kind]} disabled={ro}
+            ondragover={(e) => e.preventDefault()} ondrop={dropFastq} placeholder={draft.source.kind === "local" ? "type a path, choose, or drag a folder here" : ""} />
+          {#if draft.source.kind === "local"}<button class="btn" onclick={(e) => { e.preventDefault(); chooseFastq(); }} disabled={ro}>Choose…</button>{/if}
           <button class="btn primary" onclick={() => list()} disabled={!canList || busy}>List folder and pair reads</button>
         </span>
       </label>
@@ -308,7 +342,7 @@
         <textarea class="input mono" rows="3" bind:value={pasteNames} placeholder="one sample name per line"></textarea>
         <button class="btn sm" style="margin-top:6px" disabled={ro || !pasteNames.trim()} onclick={() => list({ names: pasteNames })}>Build rows from names</button>
       </details>
-      <div class="faint" style="margin-top:10px">Or start from a sample sheet: <span class="mono">nerd create samples SHEET.csv</span>.</div>
+      <div class="row" style="margin-top:10px;gap:8px"><span class="faint">Or start from a sample sheet you already have:</span><button class="btn sm" onclick={importSheet} disabled={ro || sheetBusy}>{sheetBusy ? "Importing…" : "Import a sample sheet…"}</button></div>
 
     {:else if step === "names"}
       <h2>Read the details out of the names</h2>
@@ -466,7 +500,7 @@
           <label class="checkline" style="margin:0"><input type="checkbox" bind:checked={csv} /> write every table as CSV instead</label>
         </div>
         <div class="faint" style="margin-top:6px">
-          {ro ? `Only ${netid(draft.owner)} can create samples in this experiment.` : blocking.length ? "Fix the items above first." : "All or nothing. The same import runs from a terminal with nerd create samples."}
+          {ro ? `Only ${netid(draft.owner)} can create samples in this experiment.` : blocking.length ? "Fix the items above first." : "All or nothing: every sample is imported, or none."}
         </div>
         {#if written.length}<div class="faint mono" style="margin-top:6px">{written.join(" · ")}</div>{/if}
       {/if}
