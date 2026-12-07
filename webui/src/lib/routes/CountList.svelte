@@ -10,6 +10,7 @@
   import Mark from "../components/Mark.svelte";
   import RunTable from "../components/RunTable.svelte";
   import ScopeNote from "../components/ScopeNote.svelte";
+  import SelectAll from "../components/SelectAll.svelte";
 
   const sc = $derived(ctx.scope);
   const groups = $derived.by(() => {
@@ -23,20 +24,23 @@
   const f = $derived(route.q.f || "all");
   const rows = $derived.by(() => {
     const counts = { notrun: 0, attention: 0 };
-    const out: { g: Node; lines: { n: Node; key: string; seq: string }[]; keys: string[] }[] = [];
+    // keys: the rows shown (under the filter), which the group's checkbox selects
+    const out: { g: Node; lines: { n: Node; key: string; seq: string }[]; keys: string[]; total: number }[] = [];
     for (const g of groups) {
       const lines: { n: Node; key: string; seq: string }[] = [], keys: string[] = [];
+      let total = 0;
       for (const n of g.children) for (const s of n.rx!.samples) {
         const k = `reaction/${n.key}${s.key === "1" ? "" : "#" + s.key}`;
-        keys.push(k);
+        total++;
         const r = summaryOf(s.latest_result), run = runningOn(s.id);
         if (!r && !run) counts.notrun++;
         if (r && r.qc.status !== "completed") counts.attention++;
         if (f === "notrun" && (r || run)) continue;
         if (f === "attention" && !(r && r.qc.status !== "completed")) continue;
         lines.push({ n, key: k, seq: s.key });
+        keys.push(k);
       }
-      if (lines.length) out.push({ g, lines, keys });
+      if (lines.length) out.push({ g, lines, keys, total });
     }
     return { out, counts };
   });
@@ -51,12 +55,12 @@
 <RunTable counts={rows.counts} />
 <div class="tablewrap">
   <table class="t ptab">
-    <thead><tr><th class="ck"></th><th>Reaction</th><th>Sequencing sample</th><th>Result</th><th>Median depth</th><th>Median mut. rate</th><th>QC</th></tr></thead>
+    <thead><tr><th class="ck"><SelectAll keys={rows.out.flatMap((o) => o.keys)} label="Select every sequencing sample shown" /></th><th>Reaction</th><th>Sequencing sample</th><th>Result</th><th>Median depth</th><th>Median mut. rate</th><th>QC</th></tr></thead>
     <tbody>
-      {#each rows.out as { g, lines, keys } (g.id)}
+      {#each rows.out as { g, lines, keys, total } (g.id)}
         <tr class="grp">
           <td class="ck"><input type="checkbox" checked={keys.every(sel)} onchange={() => selMany(keys)} title="Select all in {g.name}" /></td>
-          <td colspan="6"><a href={tabUrl(proj.id, "count", g)}><b class="mono">{g.name}</b></a> <span class="faint">{g.sub} · {g.children.length} reactions · {keys.length} sequencing samples</span></td>
+          <td colspan="6"><a href={tabUrl(proj.id, "count", g)}><b class="mono">{g.name}</b></a> <span class="faint">{g.sub} · {g.children.length} reactions · {total} sequencing samples</span></td>
         </tr>
         {#each lines as { n, key, seq } (key)}
           {@const s = n.rx!.samples.find((x) => x.key === seq)!}

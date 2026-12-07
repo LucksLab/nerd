@@ -1,8 +1,9 @@
-# Durable task scheduling
+# `nerd task`
 
-NERD can prepare a scientific task on the controller, submit its external
-command without waiting, and reconcile it in a later invocation. The
-controller is the only process that writes the experiment's store files: your
+`nerd run STEP --detach` prepares a task on this computer (the controller),
+submits its external command without waiting, and `nerd task` follows it in
+later invocations. The controller is the only process that writes the
+experiment's store files: your
 tasks and results go to your results file (`.nerd/results/<netid>.sqlite`),
 and the owner's create tasks to the inputs store. Local and remote workers
 write command output and small status files in their work directory; they
@@ -11,69 +12,8 @@ never open a store file.
 `nerd run WORKFLOW CONFIG` runs synchronously. Add `--detach` for a durable
 asynchronous attempt managed through the `nerd task` command group.
 
-## Executor profiles
-
-Profiles are named under `executors`. Select a default with `run.executor`, or
-override it with `nerd run WORKFLOW CONFIG --detach --profile NAME`.
-
-```yaml
-run:
-  label: mutcount_batch
-  output_dir: results
-  executor: quest
-
-executors:
-  workstation:
-    type: local
-
-  quest_login:
-    type: slurm
-    partition: short
-    account: my_allocation
-    resources:
-      cpus: 8
-      memory: 32G
-      time: "02:00:00"
-
-  quest:
-    type: ssh_slurm
-    host: quest                 # OpenSSH Host alias is recommended
-    remote_base_dir: /projects/my_lab/nerd-runs
-    resources:
-      partition: short
-      account: my_allocation
-      cpus: 8
-      memory: 32G
-      time: "02:00:00"
-    preamble:
-      - module load python
-    stage_out:
-      - artifacts/**
-```
-
-The supported types are:
-
-- `local`: a detached process on the controller.
-- `slurm`: `sbatch` on the current machine, suitable for a Quest login node.
-- `ssh_slurm`: stage files and invoke `sbatch` through SSH from a Mac or other
-  controller.
-
-SSH profiles use the user's OpenSSH configuration and `ssh-agent`. NERD rejects
-passwords and private-key settings in its YAML and never persists credentials.
-Configure host aliases, jump hosts, and identity selection in `~/.ssh/config`.
-If different computers use different aliases for the same executor, set
-`NERD_SSH_HOST_<EXECUTOR>` locally (for example,
-`NERD_SSH_HOST_QUEST=quest-login`). The executor name stored in NERD remains
-unchanged.
-
-NERD automatically applies unattended connection behavior to both `ssh` and
-`rsync`: password prompts are disabled, no terminal is allocated, and an
-interactive alias's configured `RemoteCommand` is ignored. Do not repeat these
-settings in `ssh_options`. This affects only connections launched by NERD;
-normal interactive use of the same SSH alias is unchanged.
-
-Legacy `run.backend` configuration is still translated to a profile where
-possible, but named profiles are recommended for new runs.
+Executors (`local`, `slurm`, `ssh_slurm`) and how one is chosen are
+described in [Settings files and executors](settings-files.md#executors).
 
 ## Lifecycle commands
 
@@ -84,7 +24,7 @@ that start with `tsk_`:
 nerd run mut_count configs/mut_count.yaml --detach --profile quest
 ```
 
-Later commands need the same experiment. NERD first honors an explicit
+Later commands need the same experiment. nerd first honors an explicit
 `--experiment`, then discovers the nearest `.nerd/experiment.toml` from the working
 directory, then checks `NERD_EXPERIMENT`. Inspection commands never create a
 missing store file. The selectors work naturally after the command:
@@ -151,10 +91,6 @@ attempt `validation_failed`, even when Slurm reported success.
 same task and is accepted only after a failed, cancelled, or validation-failed
 attempt.
 
-The old top-level `submit`, `ls`, `logs`, `cancel`, `collect`, and `retry`
-spellings are gone; use the `nerd task` commands. (`nerd status` is the
-experiment's QC matrix, not a task command.)
-
 ## Durable states and records
 
 Task states summarize the scientific lifecycle: `pending`, `submitted`,
@@ -182,15 +118,3 @@ path fields, are resolved from the configuration file's directory. The
 submitted snapshot stores those normalized paths, so collection and retry are
 independent of the shell working directory. Path normalization alone does not
 change a result's settings, so it does not invalidate a cache hit.
-
-## Phase 1 boundaries
-
-This foundation schedules the external command produced by an existing NERD
-task. Controller-side preparation and scientific output import remain short,
-explicit CLI operations. Phase 1 does not add a daemon, container integration,
-or changes to PRIME normalization, kobs, or dG analyses. Automatic dependency
-graphs and policy-driven retry/backoff are intentionally deferred.
-
-Phase 2 adds the ShapeMapper container execution path described in
-[Containerized ShapeMapper](shapemapper-containers.md). The runtime integration
-is operational and its default is pinned to the published immutable GHCR image.

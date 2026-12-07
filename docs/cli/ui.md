@@ -2,8 +2,8 @@
 
 `nerd ui` serves nerd's local web app: the web UI at `/` and the web API
 under `/api`. One server covers every experiment you have opened on this
-computer. [Starting a new experiment](../guides/quest-new-experiment.md)
-walks through each step in the web app.
+computer. The how-to pages, starting with
+[Import samples](../howto/import-samples.md), show each step in the web app.
 
 ```bash
 nerd ui                          # inside an experiment: opens it first
@@ -26,7 +26,7 @@ The API's interactive docs are at `http://127.0.0.1:8424/api/docs`.
 The routes and their response shapes are in the OpenAPI document the
 server publishes: browse them at `/api/docs`, or read `/api/openapi.json`.
 The contract is §4 of
-[docs/design/ui-handoff-v7.md](../design/ui-handoff-v7.md).
+[docs/design/ui-handoff-v7.md](https://github.com/LucksLab/nerd/blob/main/docs/design/ui-handoff-v7.md).
 
 - `{e}` in a path is an experiment's `exp_` ID. The server only reaches the
   experiments listed in your user config (`[[recent_experiments]]`).

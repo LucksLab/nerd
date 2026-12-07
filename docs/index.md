@@ -1,6 +1,10 @@
-# NERD
+# nerd
 
-NERD (**N**ucleic acid **E**nergetics from **R**eactivity **D**ata) is a unified toolkit for extracting nucleotide-level thermodynamic and kinetic information from chemical probing experiments. It streamlines sample registration, mutation-count processing, and kinetic/melt-fit analysis, providing an organized path from raw sequencing data to time-course and temperature-gradient energetics.
+nerd (**N**ucleic acid **E**nergetics from **R**eactivity **D**ata) turns
+chemical probing and NMR data into nucleotide-level kinetics and
+energetics. It keeps an experiment's samples, settings and fits together in
+one folder, sends the slow work to Quest, and lets you review every fit in a
+web app or the Terminal.
 
 ## Quick Start
 
@@ -14,76 +18,45 @@ nerd --version
 
 **2. Set up, once per computer.** `nerd setup` asks who you are, finds the
 lab's shared folder in your Dropbox and connects you to Quest:
-[Setting up nerd on a Mac for Quest](guides/quest-setup.md).
+[Set up](howto/setup.md).
 
-**3. Start an experiment.** Import samples, count mutations on Quest and fit
-the timecourses, in the web app (`nerd ui`) or the Terminal:
-[Starting a new experiment](guides/quest-new-experiment.md).
+**3. Run an experiment.** In the web app (`nerd ui`) or the Terminal:
+[Import samples](howto/import-samples.md), then
+[Count mutations](howto/mut-count.md) on Quest, then
+[Fit timecourses](howto/timecourse.md).
 
-Working on Quest itself, with no Mac in the loop? Follow
-[Running nerd while logged into Quest](guides/quest-local-user.md) instead.
+Working on Quest itself, with no Mac in the loop? See
+[Set up › On a Quest login node](howto/setup.md#on-a-quest-login-node).
 To try every step on example data first, see the
 [demo walkthrough](https://github.com/LucksLab/nerd#try-the-demo) in the README.
 
-## Key Features
+## The steps
 
-- SQLite stores linking constructs, buffers, reactions, fits, and artifacts: one inputs store per experiment (the owner's imports) and one results file per person
-- CLI-based execution with consistent logging, caching, and reproducibility guarantees
-- Pluggable fitting engines for probe timecourses, Arrhenius, and two-state melt models
-- Rich filtering (construct, buffer, probe, sites, temperatures) and outlier management in configs
-- Automated metadata ingestion from CSVs and lab notebooks
-- Portable outputs (qc.json, report.html, logs, CSV exports, `v_*` SQL views) for downstream visualization
-- Local and remote execution modes (local CPU, SLURM, SSH)
-- Tutorial notebooks and guides for sample organization, NMR kinetics, probe analyses, and tempgrad fits
+| Step | What it does | Makes one result per | How-to | Concept |
+|---|---|---|---|---|
+| `nerd create` | Imports samples, reaction groups and NMR reactions | (inputs, not results) | [Import samples](howto/import-samples.md) | [Experiments, stores and settings](concepts/experiments.md) |
+| `mut_count` | Counts mutations with ShapeMapper | sample | [Count mutations](howto/mut-count.md) | [Mutation counting](concepts/mutation-counting.md) |
+| `timecourse` | Fits k<sub>obs</sub> per site over reaction time | reaction group | [Fit timecourses](howto/timecourse.md) | [Timecourse model](concepts/timecourse-model.md) |
+| `nmr_kinetic_fit` | Fits NMR degradation or adduction kinetics | NMR reaction | [Fit NMR kinetics](howto/nmr-kinetics.md) | [NMR kinetics models](concepts/nmr-models.md) |
+| `tempgrad` | Fits Arrhenius or two-state melt models across temperatures | series | [Fit temperature series](howto/tempgrad.md) | [Temperature-series models](concepts/tempgrad-models.md) |
 
-## Documentation Map
+Then [query and export the results](howto/query-export.md). Every result is
+versioned and traces back to what it used; see
+[Results and versions](concepts/results.md).
 
-- **Getting Started**: [Setup on a Mac](guides/quest-setup.md), then [a new experiment](guides/quest-new-experiment.md); or [running on a Quest login node](guides/quest-local-user.md)
-- **Sample sheets and create configs**: [Sample organization](guides/sample-organization.md)
-- **Experiments & configuration**: [Settings levels, experiments, discovery, and config resolution](guides/experiments-and-config.md)
-- **Setup and the lab**: [`nerd setup`, experiments, `config where`](cli/setup.md) and [`nerd lab`](cli/lab.md)
-- **Guides**:
-  - [Probe timecourse workflow](guides/probe-timecourse.md)
-  - [NMR kinetics workflow](guides/nmr-kinetics.md)
-  - [Temperature-gradient fitting](guides/tempgrad-fit.md)
-- **CLI Reference**: `nerd create …`, `nerd run …`, `nerd results …`
-  - [Output and JSON contract](cli/output-contract.md)
-  - [create (`nerd create samples|nmr|group`)](cli/create.md)
-  - [Entry files (`.construct`, `.buffer`, `.seqrun`)](cli/entries.md)
-  - [Run a step with flags](guides/experiments-and-config.md#run-a-step-with-flags)
-  - [mut_count](cli/mut_count.md)
-  - [NMR reactions (nmr_create)](cli/nmr_create.md)
-  - [nmr_kinetic_fit](cli/nmr_kinetic_fit.md)
-  - [timecourse](cli/timecourse.md)
-  - [tempgrad](cli/tempgrad.md)
-  - [export](cli/export.md)
-  - [Stores, status and queries (`nerd status`, `nerd results`, `nerd db`, `nerd query`)](cli/db-and-query.md)
-- **Configuration & Workflow Guide**: See guides above plus example YAML in `demo_folder/`
-- **Architecture Overview**: [Experiments and their store files](guides/experiments-and-config.md)
-- **Examples**: Explore the `demo_folder/` configs (`nerd demo DIR` copies them into an experiment)
+## How these pages are organized
 
-## How It Works
->
-> _[Pipeline diagram here: sample CSVs & raw data → NERD CLI tasks → inputs store and results files → fit engines → JSON/plots]_
-
-1. Register constructs, buffers, samples, reaction groups, and NMR reactions with `nerd create samples` and `nerd create nmr`.
-2. Quantify sequencing or NMR data (`nerd run mut_count`, `nerd run nmr_kinetic_fit`).
-3. Execute timecourse fits (`nerd run timecourse`) to derive kinetic parameters per nucleotide.
-4. Run `nerd run tempgrad` to combine kinetics across temperatures with Arrhenius or two-state models.
-5. Read the results with `nerd status`, `nerd results`, `nerd export` and `nerd query`, or your own data science stack.
-
-## Example Output (Optional)
-
-```
-outputs/06_probe_tempgrad_fit/tempgrad/tempgrad_20261205_181305_445012__cfg-1a2b3c4/report.html
-```
-
-## Citation
->
-> _Please cite the NERD pipeline as: [placeholder—add citation here]._
+- **How-to** pages each do one job, in the order you do them, with the web
+  app and the Terminal side by side.
+- **Concepts** explain how nerd and its models work: read them when you want
+  to know why.
+- **Reference** lists every command, key, file, check and output. The
+  workflow keys pages are generated from nerd's own specs, so they are
+  always complete.
 
 ## Links
 
-- [GitHub Repository](https://github.com/luckslab/nerd)
-- [Issue Tracker](https://github.com/luckslab/nerd/issues)
-- [License](https://github.com/luckslab/nerd/blob/main/LICENSE)
+- [GitHub repository](https://github.com/luckslab/nerd)
+- [Issue tracker](https://github.com/luckslab/nerd/issues)
+- [Changelog](https://github.com/luckslab/nerd/blob/main/CHANGELOG.md)
+- [License](https://github.com/luckslab/nerd/blob/main/LICENSE.md)

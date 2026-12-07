@@ -6,6 +6,85 @@ standard output contains one JSON document and no progress text. File logs
 remain complete; interactive progress and diagnostics use standard error when
 enabled.
 
+## Terminal output
+
+### Completion summaries
+
+Commands that run a workflow on the spot (importing samples, and any `nerd run`
+without `--detach`) end with a short completion summary instead of stopping
+after the last progress line:
+
+```text
+create: completed (task tsk_01a248c47d88774cb822badbe83d6316, my_experiment)
+counts: nmr_reactions=0, nmr_trace_files=0, people=1, reaction_group_members=24,
+reaction_groups=3, registry=4, samples=24, sequencing_runs=1
+metrics: inputs, results (see --json)
+qc: not_configured=3
+qc: 3 check(s) have no threshold and only report their observed value; see qc.json in the run directory.
+elapsed: 3.412s
+log: /Users/you/nerd-work/my-experiment/outputs/run_logs/2026-08-19T10-14-02__cfg-a1b2c3d.log
+store: /Users/you/nerd-work/my-experiment/.nerd/inputs.sqlite
+artifacts: /Users/you/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d, /Users/you/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d/qc.json, /Users/you/nerd-work/my-experiment/outputs/my_experiment/create/create_20260819_101402_118220__cfg-a1b2c3d/report.html
+next: nerd task show tsk_01a248c47d88774cb822badbe83d6316
+```
+
+`counts` and `artifacts` are each printed as one long line; they are wrapped
+above only to fit this page.
+
+Reading the summary:
+
+- The first line gives the workflow, its final status, the nerd task ID, and the
+  `run.label` from the configuration file.
+- `counts` reports only numbers nerd can confirm from the run itself, sorted by
+  name. For `create` they are the new rows per table; for the analysis
+  workflows `attempted`, `succeeded`, `failed`, `skipped` and `cached` appear.
+- `elapsed` is the wall-clock time for the run.
+- `log` is the run log for this invocation, written under `run_logs` inside the
+  experiment's output directory.
+- `store` is the store file the task recorded in: the inputs store for
+  `create`, your results file for the analysis workflows.
+- `artifacts` lists the run directory first, then `qc.json` and `report.html`,
+  then any other files the workflow produced.
+- `next` suggests the command to run afterwards.
+
+A `tool:` line appears only for workflows that drive an external program. A
+`mut_count` run prints `tool: shapemapper 2.3`; `create` is pure nerd, so the
+line is absent. Workflows that report extra measurements add a `metrics:` line,
+and any problems appear as `warning [code]: ...` or `failure [code]: ...` lines.
+
+The statuses and their exit codes are in [Statuses and exit codes](#statuses-and-exit-codes).
+
+### Progress messages and the summary go to different places
+
+Progress and diagnostic messages are written to standard error. The completion
+summary is written to standard output. Redirecting standard output therefore
+saves the summary without the progress text:
+
+```bash
+nerd create samples configs/samples.csv > create_summary.txt
+```
+
+### Output flags
+
+These are global flags, so they come *before* the subcommand:
+
+```bash
+nerd --quiet create samples configs/samples.csv
+```
+
+| Flag | Effect |
+| --- | --- |
+| `-v`, `--verbose` | Show detailed DEBUG progress messages. |
+| `-q`, `--quiet` | Show only warnings and errors. The summary is still printed. |
+| `--no-color` | Plain text without color. Useful when saving a transcript. |
+| `--log-file PATH` | Write the log to `PATH` instead of the automatic run log. |
+
+The file log is written at the same level as the console, so `--quiet` also
+reduces what is recorded in it. Use `--verbose` when you want a full DEBUG
+record on disk. Note that `--log-file` replaces the automatic
+`run_logs/<timestamp>__cfg-<hash>.log` file rather than adding to it, and the
+summary's `log:` line names whichever file was used.
+
 ## Task summary schema (2.0)
 
 Every run or single-task lifecycle result uses these top-level fields, in this

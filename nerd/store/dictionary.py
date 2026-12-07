@@ -326,7 +326,7 @@ TABLE_DICTIONARY: Dict[str, Dict[str, ColumnSpec]] = {
     },
     "mut_count_metrics": {
         "result_id": _RESULT,
-        "name": ("Metric name, the same for every counting tool (see docs/guides/probe-mutcount.md). "
+        "name": ("Metric name, the same for every counting tool (see docs/cli/mut_count.md). "
                  "Only the metrics the tool reported are recorded.", None, list(MUT_COUNT_METRICS)),
         "value": ("Metric value, in units.", None, None),
         "units": ("Units of the value: pairs, reads, nt, % or dimensionless.", None, None),

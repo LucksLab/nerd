@@ -7,7 +7,7 @@ endpoint samples (`data_source: endpoint`), and makes one tempgrad result per
 series: one set of conditions measured at several temperatures. Results go to
 your results file (`.nerd/results/<netid>.sqlite`).
 
-Full key reference: [reference/tempgrad.md](../reference/tempgrad.md) (generated from the spec). The [tempgrad guide](../guides/tempgrad-fit.md) walks through each mode.
+Full key reference: [reference/tempgrad.md](../reference/tempgrad.md) (generated from the spec). [Fit temperature series](../howto/tempgrad.md) walks through each mode; [Temperature-series models](../concepts/tempgrad-models.md) explains them.
 
 ```
 nerd run tempgrad PATH/TO/config.yaml
@@ -15,8 +15,6 @@ nerd run tempgrad PATH/TO/config.yaml --dry-run   # the series it would fit
 ```
 
 The experiment is the one that contains the config (or `--experiment DIR`).
-`tempgrad_fit` is the 0.2 name; `nerd run tempgrad_fit` is an error that
-names `tempgrad`.
 
 ---
 
@@ -40,25 +38,10 @@ tempgrad:
     temperature_unit: c
 ```
 
-### Key Fields
-
-| Field | Description |
-|-------|-------------|
-| `data_source` | Required. `nmr` (nmr_kinetic_fit results), `timecourse` (timecourse results; `probe_tc` is the same) or `endpoint` (mut_count results of one temperature-axis reaction group). |
-| `mode` | `arrhenius` or `two_state_melt`; picks the default engine (`arrhenius_python`, `two_state_melt`). |
-| `engine`, `engine_options` | The engine and its options, checked against the engine's spec: `temperature_unit` (Arrhenius engines), `weighted` and `shared_label` (two_state_melt); the R engines pass other keys through to R. |
-| `model` | two_state_melt only: `free_kadd` (per series) or `global_kadd` (shared baselines). |
-| `view` | endpoint only: fit the `reactivity` or the `rate` view. |
-| `fits` | Several fits of the same series, each with `mode`, `view`, `engine`, `engine_options` and `model`, instead of the single-fit keys. |
-| `reaction_groups` | timecourse: the time-axis groups of one series, one per temperature. endpoint: one temperature-axis group. |
-| `nmr_reactions` | nmr: the reactions of one series (`nmr_` IDs or kinetic data folders). |
-| `filters` | Choose the series when no groups or reactions are named (see below). |
-| `uses` | Group, reaction or sample → the result (`res_...`) it uses, instead of its most recent one. |
-| `exclude` | endpoint only: samples to leave out. |
-| `owner` | Use only this person's upstream results. |
-| `metadata` | Free-form notes stored with the series. |
-| `force` | Make new result versions even when an identical result exists (skip the cache). |
-| `qc` | QC thresholds: check name → `{warn, fail}` (see [QC checks](qc.md)). |
+Every key is in the generated [tempgrad reference](../reference/tempgrad.md).
+`data_source` (required) picks where points come from; `mode` picks the
+default engine; `reaction_groups` or `nmr_reactions` name one series, and
+`filters` choose series when none are named.
 
 ### Filters
 
@@ -73,15 +56,6 @@ tempgrad:
 | `fit_kind` | timecourse | `best` (default): each site's best fit, see [Which timecourse fit is "best"](db-and-query.md#which-timecourse-fit-is-best). Or a round, such as `round3_constrained`, to use only that round's fits; a group whose chosen result lacks that round is an error (pin a result with it in `uses`). |
 | `min_points` | all | Fewest temperatures a curve needs to be fitted (default 3). |
 | `temperature_min`, `temperature_max` | all | Temperature range to use, in °C. |
-
-The 0.2 keys are errors that name their replacement. `group_by` is gone:
-every set of conditions is its own series, and the filters choose which.
-`series` (data typed into the config) is gone too. `filters.base` names
-`filters.sites`; `filters.melt_threshold_c` and
-`filters.temperature_threshold_c` name `temperature_min`;
-`filters.rg_label` and `filters.reaction_group` name
-`tempgrad.reaction_groups`; `filters.plugin` and `filters.model` are gone
-(choose an NMR fit in `uses`); `overwrite` and `force_run` name `force`.
 
 ---
 

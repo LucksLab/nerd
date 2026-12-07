@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Added
+
+- The run tables (Mutation count, Group fit, Series fit, Reaction fit) have
+  a select-all checkbox in the header: it selects every row shown that can
+  be run (only those the filter shows, such as Not run), and clears them
+  when all are selected. A reaction group's checkbox in Mutation count also
+  selects only its rows shown.
+
+### Fixed
+
+- The sidebar: the experiment you are in, and the group of the row you are
+  on, could not be collapsed (they opened again at once). They now open when
+  you go to them and stay closed when you close them.
+
+### Changed
+
+- The docs are reorganized into How-to (Set up, Import samples, Count
+  mutations, Fit timecourses, Fit NMR kinetics, Fit temperature series, Query
+  and export results), Concepts and Reference. `docs/guides/` is gone: the
+  Quest walkthroughs are split across the how-to pages, the science moved to
+  `docs/concepts/`, and the reference material to `docs/cli/` (new: `run.md`,
+  `task.md`, `settings-files.md`, `migrating.md`) and `docs/troubleshooting.md`.
+  The command pages no longer repeat the key tables of `docs/reference/`.
+  mkdocs renders equations and no longer publishes `docs/design/`.
+
 ## 0.3.8 (2026-12-07)
 
 ### Added

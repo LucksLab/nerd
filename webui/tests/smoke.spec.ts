@@ -226,6 +226,42 @@ test("create wizard: use an existing buffer for a name the lab doesn't know", as
   await expect(view.locator(".tag", { hasText: "HIV_pH6.4" })).toHaveCount(1);
 });
 
+test("sidebar: the open experiment and its group collapse, and open again when you go to another group", async ({ page }) => {
+  await open(page, `#/p/${P}/group?g=10_1&d=1`);
+  const pj = page.locator("#ltree .pj.cur");
+  await expect(pj).toContainText("049 · 3.3 h");
+  await pj.getByRole("button", { name: "Collapse" }).nth(1).click();
+  await expect(pj).not.toContainText("049 · 3.3 h");
+  await pj.locator(".pjh .tc").click();
+  await expect(pj.locator(".ti")).toHaveCount(1);
+  await pj.locator(".pjh .tc").click();
+  await expect(pj.locator(".pjh .tc")).toHaveText("▾");
+  await open(page, `#/p/${P}/group?g=15_1&d=1`);
+  await expect(pj.getByRole("button", { name: "Collapse" })).toHaveCount(2);
+});
+
+test("mutation count: select every sequencing sample shown, then clear", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  const all = page.getByRole("checkbox", { name: "Select every sequencing sample shown" });
+  const rows = page.locator("#view tbody tr.click input[type=checkbox]");
+  // The table fills in as the experiment loads: wait for every row.
+  await expect(rows).toHaveCount(96);
+  const n = 96;
+  await all.check();
+  await expect(page.locator("#view tbody tr.click input[type=checkbox]:checked")).toHaveCount(n);
+  await rows.first().uncheck();
+  await expect(all).toHaveJSProperty("indeterminate", true);
+  await all.check();
+  await all.uncheck();
+  await expect(page.locator("#view tbody tr.click input[type=checkbox]:checked")).toHaveCount(0);
+  // Under a filter it selects only the rows shown.
+  await page.getByRole("button", { name: /Not run/ }).click();
+  await expect.poll(() => rows.count()).toBeLessThan(n);
+  const shown = await rows.count();
+  await all.check();
+  await expect(page.locator("#view tbody tr.click input[type=checkbox]:checked")).toHaveCount(shown);
+});
+
 test("lab registry: add a sequencing run", async ({ page }) => {
   await open(page, "#/lab?tab=registry&kind=seqruns");
   await page.getByRole("button", { name: "Add sequencing run…" }).click();
