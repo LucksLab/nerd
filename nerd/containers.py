@@ -430,7 +430,9 @@ def provenance_payload(spec: ContainerSpec, readiness: ContainerReadiness,
     return {
         "recorded_at": datetime.now(timezone.utc).isoformat(),
         "image_source": "preinstalled_sif" if readiness.preinstalled else "pulled",
-        "oci_reference": spec.oci_reference,
+        # A configured SIF that names no digest was not pulled by nerd: the
+        # configured reference says nothing about it, so none is recorded.
+        "oci_reference": spec.oci_reference if digest or not readiness.preinstalled else None,
         "oci_digest": digest,
         "immutable_reference": spec.immutable_reference if digest else None,
         "sif_path": readiness.sif_path,

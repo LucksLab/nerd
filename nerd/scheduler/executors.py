@@ -89,8 +89,16 @@ def _render_script(spec: JobSpec, workdir: str) -> str:
     command_path = str(Path(workdir) / "nerd-command.sh")
     # Keep large sample batches out of execve arguments. Quote the heredoc so
     # variables and substitutions are evaluated only by the command shell.
+    #
+    # The preamble (``module load ...``) goes at the top of that command
+    # script, which runs as a login shell: on clusters such as Quest the batch
+    # script's own shell has no ``module`` command, and modules it loaded would
+    # not carry into ``bash -l`` reliably anyway.
+    preamble = spec.preamble if isinstance(spec.preamble, list) else (
+        [spec.preamble] if spec.preamble else [])
+    body = "\n".join([str(item) for item in preamble] + [spec.command])
     delimiter = "NERD_COMMAND_EOF"
-    command_lines = set(spec.command.splitlines())
+    command_lines = set(body.splitlines())
     while delimiter in command_lines:
         delimiter += "_"
     lines = [
@@ -102,16 +110,11 @@ def _render_script(spec: JobSpec, workdir: str) -> str:
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(key)) is None:
             raise ExecutorError("Invalid environment variable name: %s" % key)
         lines.append("export %s=%s" % (key, shlex.quote(str(value))))
-    if spec.preamble:
-        if isinstance(spec.preamble, list):
-            lines.extend(str(item) for item in spec.preamble)
-        else:
-            lines.append(str(spec.preamble))
     lines.extend([
         "started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)",
         "printf '%s\\n' \"$started_at\" > %s" % ("%s", shlex.quote(started_path)),
         "cat > %s <<'%s'" % (shlex.quote(command_path), delimiter),
-        spec.command,
+        body,
         delimiter,
         "bash -l %s" % shlex.quote(command_path),
         "rc=$?",

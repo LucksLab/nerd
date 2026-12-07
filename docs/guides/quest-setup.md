@@ -299,18 +299,28 @@ allocation:
 preset = "quest"
 account = "b1044"
 partition = "buyin"
-container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/sha256-192732b14071da3f0e23979b2018d071ca2731639178b5f31c032eedbfbdea7e.sif"
+container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif"
 ```
 
-`container_sif` is the lab's shared ShapeMapper image on Quest. Anyone in the
-`b1044` group can read it, so nobody needs access to the image's registry or
-downloads their own copy. Its file name carries the digest of the image it
-was pulled from, so each run records that digest next to the file's own
-checksum; nerd records no digest for a SIF whose name does not carry one. To
-update it, pull the new digest with
-`containers/shapemapper2/validate-sif-on-quest.sh`, copy the file into
-`/projects/b1044/Software/nerd-containers/shapemapper2/` as
-`sha256-<digest>.sif` (read-only), and change this line.
+`container_sif` is the lab's shared ShapeMapper image on Quest: the official
+ShapeMapper2 v2.3 release, unmodified, with its own Bowtie2 and BBMerge, so its
+results match the native install in `/projects/b1044/Software/shapemapper2-2.3`
+file for file. Anyone in the `b1044` group can read it, so nobody needs
+registry access or a copy of their own. Each run records the file and its
+SHA-256 (`.nerd-container-provenance.json` and `core_container_provenance`).
+The image is for use inside the lab only (see
+`containers/shapemapper2/COMPLIANCE.md`).
+
+To rebuild it (no root needed), on a Quest login node:
+
+```bash
+module load singularityce/4.3.1-gcc-8.5.0
+containers/shapemapper2/build-reference-sif.sh /scratch/$USER/shapemapper2-v2.3-release.sif
+```
+
+then copy the file into `/projects/b1044/Software/nerd-containers/shapemapper2/`
+under a new name (read-only), update the `README.txt` there, and change this
+line. Leave the old file for the runs that recorded it.
 
 `nerd executor show quest` lists every field with where it comes from, and
 `nerd config where executors.quest.account` explains one. To set fields

@@ -82,8 +82,8 @@ preset = "quest"
 account = "b1044"
 partition = "buyin"
 A ShapeMapper image everyone in the allocation can read, used instead of
-pulling one; name it sha256-<digest>.sif so runs record the digest.
-container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/sha256-<digest>.sif"
+pulling one (containers/shapemapper2/build-reference-sif.sh builds one).
+container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif"
 
 Analysis defaults, merged under each analysis YAML (the YAML wins).
 [defaults.mut_count.params]

@@ -14,14 +14,31 @@
   `--to REF` installs another release, `--dry-run` shows the uv command,
   `--json` for scripts). A git checkout is left to `git pull`.
 - AGENTS.md says how to install and upgrade.
+- `containers/shapemapper2/build-reference-sif.sh` builds a SIF of the
+  official ShapeMapper2 v2.3 release (the contents of
+  `Dockerfile.reference`) on a cluster without root, Docker or fakeroot.
 
 ### Changed
 
 - The web app's dependencies (fastapi, uvicorn) are part of every install;
   the `webui` extra is empty and kept so `nerd[webui]` still installs.
+- Lucks Lab: the shared ShapeMapper image on Quest is now the official v2.3
+  release, `/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif`,
+  built with `build-reference-sif.sh`. Its output is byte-identical to the
+  native install. The 0.3.0 image (`sha256-1927….sif`, the source-built
+  public candidate) is removed: its newer Debian Bowtie2 and BBMerge 39.01
+  changed read depths and mutation counts, and ShapeMapper's RenderFigures
+  failed on one demo sample. Set `container_sif` to the new path.
+- Container provenance for a configured SIF whose file name carries no
+  digest records no `oci_reference` (empty) and no `oci_digest`; its path
+  and SHA-256 identify it.
 
 ### Fixed
 
+- Container jobs on Quest failed with `singularity: command not found`: the
+  executor's `preamble` (`module load ...`) ran in the Slurm batch shell,
+  which has no `module` command there. It now runs at the top of the job's
+  login-shell command script, where the tool runs.
 - A non-editable install (a wheel, `uv tool install`) left out the R
   runner scripts and the sample-name tokens (`default_tokens.yaml`), so the
   R engines and `nerd samples` failed there. `package-data` now names them,

@@ -14,7 +14,7 @@ the same experiment folder, so a sample imported in the web app is there for
 | Step | Web app | Terminal |
 | --- | --- | --- |
 | 1. Create the experiment | New experiment (copies the command) | `nerd experiment new PATH` |
-| 2. Get Quest ready | (Terminal only) | `nerd image prepare …` · `nerd executor test quest` |
+| 2. Get Quest ready | (Terminal only) | `nerd executor test quest` (`nerd image prepare …` only outside the Lucks Lab) |
 | **Split:** open the web app | `nerd ui` | keep going in the Terminal |
 | 3. Import samples | Import: Source › Names › Details › Groups › Create | `nerd samples infer` · `check` · `nerd create samples` |
 | 4. Count mutations on Quest | Mutation count › Not run › Run mutation count… › Quest | `nerd run mut_count --missing --detach` |
@@ -46,15 +46,33 @@ paste it into a Terminal and reload the page.
 
 These are Terminal steps. Run them from inside the experiment folder.
 
-### Prepare the ShapeMapper image (first experiment only)
+### The ShapeMapper image
 
-ShapeMapper comes as a prebuilt package (a container image). nerd downloads
-it once to your container folder on Quest and reuses it in every later
-experiment.
+ShapeMapper runs from a prebuilt package (a container image). **In the Lucks
+Lab there is nothing to prepare:** the lab's `lab.toml` points every Quest run
+at the lab's shared copy,
 
-The current test package is private. Ask the nerd maintainer whether it has
-become public. If it is still private, the maintainer gives your GitHub
-account read access; then create a GitHub personal access token with only the
+```toml
+[executors.quest]
+container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif"
+```
+
+which everyone in the `b1044` allocation can read. It is the official
+ShapeMapper2 v2.3 release, so its results match the lab's native install. You
+need no GitHub access and no download. The check below shows it on its
+`image` line, and each run records the file and its checksum.
+
+#### Without the shared image
+
+Outside the Lucks Lab, or in a lab whose `lab.toml` sets no `container_sif`,
+nerd downloads the image once to your container folder on Quest and reuses it
+in every later experiment. This image builds ShapeMapper from source with
+newer Bowtie2 and BBMerge than the official release, and its read depths and
+mutation counts differ slightly from the release's; don't mix its results
+with results from the release in one analysis.
+
+The image is still private. Ask the nerd maintainer to give your GitHub
+account read access, then create a GitHub personal access token with only the
 `read:packages` permission and log in on Quest:
 
 ```bash
@@ -96,10 +114,18 @@ nerd executor test quest
 ```
 
 checks the SSH connection, the Slurm commands, your scratch folders,
-Singularity and the ShapeMapper image, one line each. It exits 0 when
-everything is OK, 3 with warnings, and 1 when a check fails; each warning or
-failure has a hint. It creates nothing on Quest. If it cannot connect, run
-`ssh quest` once in another window to log in (see
+Singularity and the ShapeMapper image, one line each. In the Lucks Lab the
+image line names the shared copy:
+
+```text
+containers:
+  OK    runtime: singularity-ce version 4.3.1
+  OK    image: /projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif is readable
+```
+
+It exits 0 when everything is OK, 3 with warnings, and 1 when a check fails;
+each warning or failure has a hint. It creates nothing on Quest. If it cannot
+connect, run `ssh quest` once in another window to log in (see
 [Troubleshooting](quest-setup.md#troubleshooting) in the setup guide).
 
 If you will use the Terminal, also make Quest this experiment's default
@@ -226,8 +252,9 @@ nerd defaults edit mut_count        # the same, as a form
 ```
 
 Each key is checked; a typo gets a did-you-mean. `params.n_proc` should match
-the CPUs per job from setup, and `tool.execution` should be `container`, so
-Quest runs the prepared image.
+the CPUs per job from setup. Leave `tool.bin` and `tool.execution` unset:
+then Quest runs the ShapeMapper image (the lab's shared copy, or the one you
+prepared).
 
 ## 5. Follow the job and collect the results
 
@@ -532,9 +559,17 @@ Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG
 For connection, Singularity and allocation problems, see
 [Troubleshooting](quest-setup.md#troubleshooting) in the setup guide.
 
+### `nerd executor test quest` says the image is not readable
+
+The lab's shared image is readable only by the `b1044` group. Check with
+`ssh quest id` that your groups include `b1044`; if not, ask a lab member to
+have you added to the allocation. If the path in the message does not exist,
+the lab's `lab.toml` names an image that was moved: tell the nerd maintainer.
+
 ### Image preparation says `unauthorized` or `denied`
 
-The package may still be private. Confirm that the maintainer gave your
+This happens only when you prepare the image yourself (no shared image). The
+package is still private. Confirm that the maintainer gave your
 GitHub account read access, that your token has the `read:packages`
 permission, and that you ran `singularity registry login` on Quest, not on
 your Mac.
