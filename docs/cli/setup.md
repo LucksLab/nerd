@@ -57,8 +57,8 @@ command stops with exit 2 and writes nothing.
 
 ```bash
 nerd setup                                         # in a terminal: asks
-nerd setup --name "Ada Lovelace" --netid abc123
-nerd setup --name "Ada Lovelace" --netid abc123 --lab "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
+nerd setup --name "Jay Bee Ell" --netid abc123
+nerd setup --name "Jay Bee Ell" --netid abc123 --lab "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
 ```
 
 | Option | Meaning |
@@ -154,7 +154,7 @@ only read settings never create it.
 
 ```toml
 [user]
-name = "Ada Lovelace"
+name = "Jay Bee Ell"
 netid = "abc123"
 
 [lab]

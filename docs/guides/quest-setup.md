@@ -105,7 +105,7 @@ question; Ctrl-C stops at any point. A session looks like this:
 
 ```text
 nerd setup: who you are, your lab, and Quest. Press Enter to keep a shown value.
-? Your full name (as labmates know you) Ada Lovelace
+? Your full name (as labmates know you) Jay Bee Ell
 ? Your NetID abc123
 Found the lab folder in your Dropbox: /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
 ? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
@@ -143,7 +143,7 @@ nerd keeps each task's work in one folder on Quest, and the ShapeMapper image in
 Created (or found) /scratch/abc123/nerd-runs, /scratch/abc123/nerd-container-cache on quest.
 
 Saved to /Users/ada/.config/nerd/config.toml.
-  You: Ada Lovelace (abc123)
+  You: Jay Bee Ell (abc123)
   Lab: Lucks Lab (/Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main)
   Jobs: connected to quest; sbatch, squeue, sacct and scancel are available
   Folders: /scratch/abc123/nerd-runs exists and is writable; ...
@@ -196,7 +196,7 @@ Without a terminal (in a script), `nerd setup` asks nothing; give the answers
 as flags:
 
 ```bash
-nerd setup --name "Ada Lovelace" --netid abc123 --lab "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
+nerd setup --name "Jay Bee Ell" --netid abc123 --lab "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"
 nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
 ```
 

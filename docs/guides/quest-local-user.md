@@ -135,7 +135,7 @@ Tell NERD who you are (once per computer), then make the experiment directory
 a NERD experiment. Replace the name and NetID with yours:
 
 ```bash
-nerd setup --name "Ada Lovelace" --netid abc123
+nerd setup --name "Jay Bee Ell" --netid abc123
 nerd experiment new . --name my-experiment --existing
 ```
 

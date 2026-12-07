@@ -9,7 +9,7 @@ NERD (**N**ucleic acid **E**nergetics from **R**eactivity **D**ata) is a unified
 curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 
 # once per computer: who you are, and (optionally) your lab's shared folder
-nerd setup --name "Ada Lovelace" --netid abc123
+nerd setup --name "Jay Bee Ell" --netid abc123
 nerd lab join          # finds LucksLab/DataDrop/nerd_main in your Dropbox
 
 # create an experiment (the same command as `nerd init`)
@@ -28,6 +28,15 @@ nerd run timecourse --missing
 nerd status
 nerd results list
 ```
+
+Prefer not to use the Terminal? After `nerd setup` and `nerd experiment new`,
+run `nerd ui` to open the web app at <http://127.0.0.1:8424/>. From importing
+samples on, every step above (import, mutation counts, timecourse fits,
+review) can be done there instead, and the web app and the Terminal share the same
+experiment folder, so you can switch between them at any point. The full guide,
+[Setting up nerd on a Mac for Quest](guides/quest-setup.md) then
+[Starting a new experiment](guides/quest-new-experiment.md), shows each step
+both ways.
 
 A lab is optional: the probes `dms` and `etoh` are built in, so you can import
 before joining one. To try everything on example data, run `nerd demo DIR` and

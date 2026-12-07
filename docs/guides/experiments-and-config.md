@@ -59,7 +59,7 @@ How each kind of setting combines:
 ## Set up once per computer
 
 ```bash
-nerd setup --name "Ada Lovelace" --netid abc123
+nerd setup --name "Jay Bee Ell" --netid abc123
 nerd lab join          # LucksLab/DataDrop/nerd_main in your Dropbox
 ```
 
