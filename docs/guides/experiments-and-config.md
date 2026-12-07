@@ -376,11 +376,10 @@ not invent credentials or cluster allocations.
 
 ## Use the web interface
 
-Install the optional web UI dependencies, then launch the helper anywhere
-inside an initialized experiment:
+The web UI is part of every install. Launch the helper anywhere inside an
+initialized experiment:
 
 ```bash
-pip install -e ".[webui]"
 nerd webui create
 ```
 

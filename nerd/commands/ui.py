@@ -44,7 +44,7 @@ def ui(
     try:
         import uvicorn
     except ImportError:
-        typer.echo("The webui extra isn't installed. Run: pip install -e \".[webui]\"", err=True)
+        typer.echo("nerd ui needs uvicorn, which this nerd is missing; reinstall nerd (nerd upgrade).", err=True)
         raise typer.Exit(code=1)
     from nerd.api import create_app
     from nerd.api.app import DIST_DIR, allowed_hosts_for

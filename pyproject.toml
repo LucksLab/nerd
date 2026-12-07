@@ -1,6 +1,6 @@
 [project]
 name = "nerd"
-version = "0.3.0"
+version = "0.3.1"
 description = "Analysis tools for RNA energetics and dynamics"
 authors = [
     { name = "Edric Choi", email = "edr.choi@gmail.com" }
@@ -19,6 +19,8 @@ dependencies = [
     "pyyaml>=6.0",        # YAML config parsing
     "pydantic>=2,<3",     # Workflow and engine specs (nerd.specs)
     "questionary>=2.0",   # Terminal questions (nerd setup, executor add, defaults edit)
+    "fastapi>=0.110",     # the web app's API (nerd ui)
+    "uvicorn>=0.29",      # the web app's server (nerd ui)
 ]
 
 [project.scripts]
@@ -30,10 +32,9 @@ dev = [
     "pytest-cov>=4.0",
     "httpx>=0.27",          # FastAPI TestClient, for the API tests
 ]
-webui = [
-    "fastapi>=0.110",       # sample-input-helper backend
-    "uvicorn>=0.29",        # ASGI server for the webui
-]
+# The web app is part of every install since 0.3.1; the extra stays so that
+# `pip install "nerd[webui]"` keeps working.
+webui = []
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -44,6 +45,9 @@ include = ["nerd*"]
 
 [tool.setuptools.package-data]
 "nerd.webui" = ["static/**/*", "dist/**/*"]
+"nerd.pipeline.plugins.timecourse" = ["*.R"]
+"nerd.pipeline.plugins.tempgrad" = ["*.R"]
+"nerd.sheetbuilder.pattern" = ["*.yaml"]
 
 [build-system]
 requires = ["setuptools>=61.0"]

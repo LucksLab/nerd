@@ -19,7 +19,7 @@ There you can work in the web app, in the Terminal, or both.
 The whole setup, in order:
 
 ```bash
-python -m pip install -e ".[webui]"            # install nerd with the web app
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 ssh abc123@login.quest.northwestern.edu        # log into Quest once, by hand
 nerd setup                                     # you, the lab, Quest
 nerd lab join ~/Dropbox/LucksLab/nerd-lab      # only if you skipped the lab in setup
@@ -35,36 +35,50 @@ They do not save anything yet.
 You need:
 
 - your Northwestern NetID and password (and Duo);
-- a Mac with the Terminal application (`Applications > Utilities > Terminal`);
-- Python 3.12 or newer.
+- a Mac with the Terminal application (`Applications > Utilities > Terminal`).
+
+You do not need Python, git or a virtual environment: the installer brings
+its own.
 
 ## 1. Install nerd on your Mac
 
-nerd is installed from its GitHub repository into an ordinary Python
-environment. The `[webui]` extra adds the web app (`nerd ui`). Leave it out
-if you will only use the Terminal.
+Paste this line into Terminal:
 
 ```bash
-python3 --version          # 3.12 or newer
-git clone https://github.com/LucksLab/nerd.git
-cd nerd
-git switch dev
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e ".[webui]"
-nerd --help
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 ```
 
-If `python3` or `git` is not found, ask a lab member for help installing it.
-Whenever you open a new Terminal window, reactivate the environment:
+It asks nothing and takes about a minute. It installs
+[uv](https://docs.astral.sh/uv/), a small program that installs Python
+apps, if your Mac does not have it yet. uv then installs nerd, with its own
+copy of Python and everything nerd uses, kept apart from any other Python on
+your Mac. The `nerd` command goes in `~/.local/bin`. Open a new Terminal
+window, then check it:
 
 ```bash
-source /path/to/nerd/.venv/bin/activate
+nerd --version
 ```
 
-To update nerd later, run `git pull` in the `nerd` folder. The web app is
-already built and ships in the repository, so you do not need Node.js.
+The web app (`nerd ui`) is part of the install. You do not need Node.js, and
+there is no environment to activate.
+
+**Upgrading.** `nerd upgrade --check` says whether a newer release is out;
+`nerd upgrade` installs it. To go back to an earlier release, run
+`nerd upgrade --to v0.3.0`; `nerd upgrade --to latest` follows the newest
+release again. The installer pins a release the same way:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | NERD_VERSION=v0.3.1 sh
+```
+
+Running the installer again repairs a broken install. To remove nerd,
+`uv tool uninstall nerd` (your experiments and settings stay).
+
+**Working on nerd itself.** If you change nerd's code, use a git checkout
+instead: `git clone https://github.com/LucksLab/nerd.git`, then
+`uv tool install --editable ./nerd` (or `pip install -e .` in a virtual
+environment). Update it with `git pull`; `nerd upgrade` leaves a checkout
+alone.
 
 ## 2. Log into Quest once
 
@@ -221,9 +235,7 @@ In the web app:
 - **Settings › Test Quest** runs the same connection check as
   `nerd executor test quest`.
 
-If `nerd ui` says the web app extra is not installed, run
-`python -m pip install -e ".[webui]"` in the `nerd` folder. If the port is
-busy, choose another with `nerd ui --port 8431`.
+If the port is busy, choose another with `nerd ui --port 8431`.
 
 Setup is done. Next: [Starting a new experiment](quest-new-experiment.md).
 

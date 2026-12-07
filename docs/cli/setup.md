@@ -8,6 +8,35 @@ Each command takes flags and `--json` (only JSON on standard output; on
 failure, `{"status": "failed", "error": ..., "hint": ...}` and exit code 1).
 Errors are one line plus a hint.
 
+## Installing and `nerd upgrade`
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
+```
+
+installs uv (if missing), then `uv tool install --python 3.12 "nerd @
+git+https://github.com/LucksLab/nerd"`: nerd in its own environment with its
+own Python, the `nerd` command in `~/.local/bin`. It asks nothing. Environment
+variables change it: `NERD_VERSION=v0.3.1` installs that tag or branch,
+`NERD_SOURCE=URL|PATH` another git URL or a local checkout's committed code,
+and `NERD_NO_MODIFY_PATH=1` leaves the shell's startup files alone. Running it
+again reinstalls (a repair).
+
+```bash
+nerd upgrade --check [--json]   # the installed and the newest version; changes nothing
+nerd upgrade                    # uv tool upgrade nerd
+nerd upgrade --to v0.3.0        # another release; --to latest follows main again
+nerd upgrade --dry-run [--json] # the uv command, without running it
+```
+
+`nerd upgrade` reads how nerd was installed from uv's receipt
+(`uv-receipt.toml` in the tool's environment). An install pinned to a tag
+stays on it until `--to` moves it. A git checkout (`pip install -e .`) is not
+upgraded: update it with `git pull`. Any other install gets the install line
+as its hint. With `--json`, uv's messages go to standard error and standard
+output holds one JSON object: how nerd was installed, the uv `command`, its
+`exit_code`, and the `installed` version after it.
+
 ## When nerd asks questions
 
 `nerd setup`, `nerd executor add` and `nerd defaults edit` ask for what their

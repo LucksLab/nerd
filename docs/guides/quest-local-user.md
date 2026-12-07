@@ -81,57 +81,29 @@ Quest scratch is fast but temporary. It is not backed up, and files are
 normally removed after 30 days without use. For long-term storage, use a lab
 folder under `/projects/b1044` if one has been assigned to you.
 
-## 4. Create a Python environment for NERD
+## 4. Install NERD on Quest
 
-Quest's built-in Python is too old for NERD, so load Quest's supported Mamba
-module and create a separate Python environment:
-
-```bash
-module purge
-module load mamba/24.3.0
-mamba create --prefix "$HOME/.conda/envs/nerd" -c conda-forge python=3.12 pip --yes
-eval "$(conda shell.bash hook)"
-conda activate "$HOME/.conda/envs/nerd"
-python --version
-```
-
-The final command should report Python 3.12.
-
-You only create the environment once. After a future login, reactivate it with:
+Quest's own Python is too old for NERD, but you do not need it: the installer
+brings its own Python. Run it once, in your Quest home directory:
 
 ```bash
-module purge
-module load mamba/24.3.0
-eval "$(conda shell.bash hook)"
-conda activate "$HOME/.conda/envs/nerd"
+curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 ```
 
-## 5. Install NERD on Quest
+It installs uv and NERD under your home directory (`~/.local/bin` and
+`~/.local/share/uv`), where scratch cleanup does not reach.
 
-Store the NERD source code in your home directory, where it will not be removed
-with scratch files:
+## 5. Check that NERD runs
+
+Log out and back in (or run `source ~/.bashrc`), then:
 
 ```bash
-mkdir -p "$HOME/software"
-cd "$HOME/software"
-git clone https://github.com/LucksLab/nerd.git
-cd nerd
-git switch dev
-python -m pip install --upgrade pip
-python -m pip install -e .
-nerd --help
+nerd --version
 ```
 
-If the final command displays the NERD command list, installation succeeded.
-
-To update NERD later:
-
-```bash
-cd "$HOME/software/nerd"
-git switch dev
-git pull --ff-only
-python -m pip install -e .
-```
+If it prints the version, installation succeeded. There is no environment to
+activate after a later login. To update NERD, run `nerd upgrade`;
+`nerd upgrade --check` only says whether a newer release is out.
 
 ## 6. Check the Quest Singularity module
 
@@ -339,14 +311,10 @@ exit
 
 ## 12. Return later and check progress
 
-Log into Quest again, activate the environment, and return to the experiment:
+Log into Quest again and return to the experiment:
 
 ```bash
 ssh abc123@login.quest.northwestern.edu
-module purge
-module load mamba/24.3.0
-eval "$(conda shell.bash hook)"
-conda activate "$HOME/.conda/envs/nerd"
 cd /scratch/abc123/nerd-work/my-experiment
 ```
 
@@ -593,13 +561,12 @@ Earlier notes may use the flat command names. They are gone (`nerd doctor CONFIG
 
 ### `nerd` is not found after logging in again
 
-Reactivate the Python environment:
+The installer adds `~/.local/bin` to your shell's startup file; a new login
+picks it up. If it is still missing, add it yourself and reinstall if needed:
 
 ```bash
-module purge
-module load mamba/24.3.0
-eval "$(conda shell.bash hook)"
-conda activate "$HOME/.conda/envs/nerd"
+export PATH="$HOME/.local/bin:$PATH"
+nerd --version || curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
 ```
 
 ### Doctor cannot find Singularity

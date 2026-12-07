@@ -40,6 +40,12 @@ How to drive nerd in the nerd repository. nerd turns YAML configs into tasks. An
 - `nerd setup`, `nerd executor add` and `nerd defaults edit` ask questions only in a terminal. Without one (or with `--no-input` or `NERD_NO_INPUT=1`) they ask nothing: pass flags (`nerd setup --name NAME --netid NETID`, `nerd executor add quest --preset quest --netid NETID --ssh-host quest --no-input`, `nerd defaults set STEP KEY=VALUE`). A missing answer exits 2 naming its flag; a change to the shared `lab.toml` needs `--yes`.
 - `nerd executor test NAME [--offline]` checks SSH, Slurm, remote folders and the container image; `nerd defaults show [STEP]` lists step defaults with their sources.
 
+## Installing and upgrading
+
+- Install with `curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh`. It asks nothing; it installs uv if missing, then nerd with its own Python into `~/.local/bin` (`NERD_VERSION=vX.Y.Z` pins a release, `NERD_NO_MODIFY_PATH=1` leaves shell files alone). The `nerd` command needs no virtual environment to activate.
+- `nerd --version` prints the version; `nerd upgrade --check --json` says which is installed and which is newest; `nerd upgrade` upgrades (`--to vX.Y.Z` installs another release, `--dry-run` shows the uv command). A git checkout is updated with `git pull` instead.
+- `nerd ui` serves the web app at http://127.0.0.1:8424/ over the same experiment files.
+
 ## Reading results
 
 - `nerd status` shows the QC matrix: reaction groups by step, and NMR reactions.

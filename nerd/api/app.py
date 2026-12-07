@@ -29,13 +29,13 @@ from typing import List, Optional, Sequence
 
 from nerd.errors import NerdUserError, NotOwnerError
 
-try:  # the webui extra
+try:  # dependencies of every install since 0.3.1
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse
     from fastapi.staticfiles import StaticFiles
     from starlette.middleware.trustedhost import TrustedHostMiddleware
 except ImportError as exc:  # pragma: no cover - exercised only without the extra
-    raise ImportError('The web API needs the webui extra: pip install -e ".[webui]"') from exc
+    raise ImportError("The web API needs fastapi, which this nerd is missing; reinstall nerd (nerd upgrade).") from exc
 
 from nerd.api import deps
 from nerd.api.routes import ROUTERS
