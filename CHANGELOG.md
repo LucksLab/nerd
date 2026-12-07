@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `nerd ui` serves the 4.6 web UI (source in `webui/`, built into
+  `nerd/webui/dist/`, which ships in the wheel). Until the HTTP API is
+  mounted, the page shows example data.
+
 ## 0.3.0 (2026-12-05)
 
 This release is a hard break. What 0.2 called a project is now an

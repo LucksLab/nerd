@@ -1,0 +1,678 @@
+/**
+ * MockApi: a fake nerd server in the browser, serving docs/design/fixtures/*.json
+ * (made by scripts/make_design_fixtures.py) through the §4 interface.
+ *
+ * It holds state (accepts, staged drops, re-fits, runs, the create draft) for
+ * the session, and plays the backend's part: progress (S7), residuals and
+ * k_deg are precomputed in the fixtures; what changes after a re-fit is faked
+ * here, not in the UI.
+ */
+import type { Api } from "../api";
+import type {
+  CheckItem, Draft, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
+  KdegContext, Ladder, Me, MutCountPayload, NmrReaction, PatternPreview, Person, Progress, ExperimentHeader, ExperimentSummary,
+  Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest, Sample, SequencingRun, ServerEvent, Settings, SheetColumn,
+  StageRequest, Staged, Step, StepProgress, StepSpec, Task, TimecoursePayload, Token, Tree, TreeGroup, TreeNmrReaction,
+  TreeReaction, TreeSample, TreeSeries,
+} from "../types";
+import { SHEET_COLUMNS } from "../types";
+import { aggregate, sp } from "./progress";
+import { compile, parseName, treatedValue } from "./patterns";
+
+import inputsJ from "$fixtures/inputs.json";
+import labJ from "$fixtures/lab.json";
+import nmrJ from "$fixtures/nmr.json";
+import experimentsJ from "$fixtures/experiments.json";
+import resultsJ from "$fixtures/results.json";
+import tasksJ from "$fixtures/tasks.json";
+import reviewJ from "$fixtures/review.json";
+import eventsJ from "$fixtures/events.json";
+import draftJ from "$fixtures/draft.json";
+import uiJ from "$fixtures/ui.json";
+
+const PROBING = "EKC.07.00.001";
+const NMRP = "EKC.07.00.002";
+const T0 = Date.parse("2024-11-30T22:40:00Z"); // the fixtures' clock: just after the newest timestamp in them
+const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const median = (a: number[]) => { const s = a.filter(Number.isFinite).slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
+const ACTIVE = new Set(["queued", "running", "awaiting"]);
+
+type R = Result & { derived_from?: Id; notes?: Record<Id, string> };
+
+export interface MockOptions { me?: Id; speed?: number; background?: boolean }
+
+export class MockApi implements Api {
+  readonly kind = "mock" as const;
+  private meId: Id;
+  private speed: number;
+  private started = Date.now();
+  private people: Person[];
+  private registry_: Registry;
+  private experiments_: ExperimentSummary[];
+  private samples: Sample[];
+  private groups: Inputs["reaction_groups"];
+  private runs: SequencingRun[];
+  private nmr: NmrReaction[];
+  private results_: R[];
+  private tasks_: Task[];
+  private staged_: Staged[] = [];
+  private events_: HistoryEvent[];
+  private residuals_: Record<Id, Residuals>;
+  private kctx: any;
+  private draft_: Draft;
+  private draftInit: any;
+  private listeners = new Map<string, Set<(e: ServerEvent) => void>>();
+  private seq = 0;
+
+  constructor(opts: MockOptions = {}) {
+    const stored = typeof localStorage !== "undefined" ? localStorage.getItem("nerd.mock.as") : null;
+    this.meId = opts.me ?? stored ?? (uiJ as any).me;
+    this.speed = opts.speed ?? 1;
+    const lab = labJ as any;
+    this.people = lab.registry.people.map((p: Person) => (p.id === "ppl_ekc" ? { ...p, name: "Edric Choi" } : p));
+    this.registry_ = { ...lab.registry, people: this.people };
+    this.experiments_ = (experimentsJ as any).experiments.map((p: any) => ({ ...p, loaded: !!p.this_fixture }));
+    const inp = clone(inputsJ as any);
+    this.samples = inp.samples;
+    this.groups = inp.reaction_groups;
+    this.runs = inp.sequencing_runs;
+    this.nmr = clone((nmrJ as any).nmr_reactions);
+    this.results_ = [
+      ...clone((resultsJ as any).results).map((r: any) => ({ ...r, experiment: PROBING })),
+      ...clone((nmrJ as any).results).map((r: any) => ({ ...r, experiment: NMRP })),
+    ];
+    this.tasks_ = clone((tasksJ as any).tasks);
+    this.events_ = clone((eventsJ as any).events);
+    this.residuals_ = clone((reviewJ as any).residuals);
+    this.kctx = (reviewJ as any).kdeg_context;
+    this.draftInit = (draftJ as any).draft;
+    this.draft_ = this.freshDraft();
+    if (opts.background !== false) this.background();
+  }
+
+  // ------------------------------------------------------------ plumbing
+  private now() { return new Date(T0 + (Date.now() - this.started)).toISOString(); }
+  private id(kind: string) { return `${kind}_mock${Date.now().toString(36)}${(this.seq++).toString(36)}`; }
+  private emit(p: string, e: ServerEvent) { this.listeners.get(p)?.forEach((cb) => cb(e)); }
+  private wait(ms = 15) { return later(ms * this.speed); }
+  private experimentOfStep(step: Step) { return step === "nmr_kinetic_fit" ? NMRP : PROBING; }
+  private sample(id: Id) { return this.samples.find((s) => s.id === id)!; }
+  private group(id: Id) { return this.groups.find((g) => g.id === id || g.label === id)!; }
+  private resultsOf(subject: Id, step?: Step) {
+    return this.results_.filter((r) => r.subject.id === subject && (!step || r.step === step)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+  private latest(subject: Id, step?: Step) { return this.resultsOf(subject, step)[0] || null; }
+  private isAccepted(r: R) { return r.pick === "picked" || (r.step === "mut_count" && r.qc.status === "completed" && r.pick !== "rejected"); }
+  private log(experiment: string, kind: HistoryEvent["kind"], subject_kind: string, subject_id: Id, result_id: Id | null, detail: Record<string, unknown>) {
+    const ev: HistoryEvent = { id: this.id("evt"), experiment, owner: this.meId, at: this.now(), kind, subject_kind, subject_id, result_id, detail };
+    this.events_.push(ev);
+    this.emit(experiment, { type: "event", event: ev });
+  }
+  private summary(r: R): ResultSummary {
+    const { payload, derived_from, notes, ...rest } = r;
+    const latest = this.latest(r.subject.id, r.step);
+    const out: ResultSummary = { ...clone(rest), accepted: this.isAccepted(r), is_latest: latest?.id === r.id, fresh: latest?.id === r.id && !this.isAccepted(r) };
+    if (r.step === "mut_count") out.metrics = (payload as MutCountPayload).metrics;
+    return out;
+  }
+  private running(subject: Id) { return this.tasks_.find((t) => ACTIVE.has(t.state) && t.subjects.includes(subject)); }
+
+  /** The jdl mut count on 70_3 finishes a while after you open the app. */
+  private background() {
+    const t = this.tasks_.find((x) => x.state === "running");
+    if (!t) return;
+    t.progress = 0.57;
+    setTimeout(() => {
+      t.state = "awaiting"; t.progress = 0.95;
+      this.emit(t.experiment, { type: "task", task: clone(t) });
+      setTimeout(() => this.finishTask(t, t.subjects, "ppl_jdl"), 3000 * this.speed);
+    }, 25000 * this.speed);
+  }
+
+  // ------------------------------------------------------------ who and where
+  async me(): Promise<Me> {
+    await this.wait();
+    const lab = (labJ as any).lab;
+    return { person: this.people.find((p) => p.id === this.meId)!, lab, people: this.people, now: this.now() } as Me;
+  }
+  async experiments() { await this.wait(); return clone(this.experiments_.map((p) => ({ ...p, running_tasks: this.tasks_.filter((t) => t.experiment === p.id && ACTIVE.has(t.state)).length }))); }
+  async experiment(p: string): Promise<ExperimentHeader> {
+    await this.wait();
+    const x = this.experiments_.find((y) => y.id === p);
+    if (!x) throw new Error(`No experiment ${p}`);
+    return { ...clone(x), role: x.owner === this.meId ? "owner" : "collaborator" };
+  }
+
+  // ------------------------------------------------------------ tree (S7)
+  private seriesList(): { id: string; label: string; kind: TreeSeries["kind"]; members: Id[] }[] {
+    const time = this.groups.filter((g) => g.varies === "time");
+    const ep = this.groups.filter((g) => g.varies !== "time");
+    return [
+      { id: "4U_wt|pH6.5_A|dms|10-80C", label: "4U_wt · pH6.5_A · DMS", kind: "time", members: time.map((g) => g.id) },
+      { id: "4U_wt|pH6.5_A|dms|10-37C", label: "4U_wt · pH6.5_A · DMS · 10–37 °C", kind: "time", members: time.filter((g) => (g.fixed.temperature_c ?? 99) <= 37).map((g) => g.id) },
+      ...ep.map((g) => ({ id: "endpoint|" + g.label, label: `4U_wt · pH6.5_A · DMS · endpoint`, kind: "endpoint" as const, members: [g.id] })),
+    ];
+  }
+  private fitProgress(subject: Id, step: Step, label: string): StepProgress {
+    const run = this.running(subject);
+    if (run) return sp("running", "running");
+    const latest = this.latest(subject, step);
+    if (!latest) {
+      const failed = this.tasks_.find((t) => t.state === "failed" && t.subjects.includes(subject));
+      return sp("none", failed ? "not analysed yet (the last run failed)" : "not analysed yet");
+    }
+    const n = this.staged_.filter((s) => s.group_id === subject).length;
+    if (n) return sp("ran", `${n} drop${n > 1 ? "s" : ""} staged; re-fit, then review`);
+    const who = this.people.find((p) => p.id === latest.owner)?.netid ?? latest.owner;
+    const qcNote = latest.qc.status === "completed_with_warnings" ? ` · QC warning: ${latest.qc.checks.filter((c) => c.level !== "ok").map((c) => c.name).join(", ")}` : "";
+    return this.isAccepted(latest) ? sp("accepted", `reviewed and accepted · ${who} v${latest.version}`) : sp("ran", `${who} v${latest.version} · not reviewed yet${qcNote}`);
+    void label;
+  }
+  private droppedInfo(sampleId: Id): TreeSample["dropped"] {
+    const st = this.staged_.find((s) => s.sample_id === sampleId && s.kind === "sample" && s.from_step === "mut_count");
+    if (st) return { reason: st.reason, staged: true };
+    const g = this.groups.find((x) => x.sample_ids.includes(sampleId));
+    const r = g && this.latest(g.id, "timecourse");
+    const reason = r?.notes?.[sampleId];
+    return reason ? { reason, staged: false } : null;
+  }
+  private sampleProgress(s: Sample): Progress {
+    const run = this.running(s.id);
+    if (run) return { mut_count: sp("running", "running") };
+    const d = this.droppedInfo(s.reaction_of ?? s.id);
+    if (d && !s.reaction_of) return { mut_count: sp("excluded", `left out: ${d.reason}`) };
+    const r = this.latest(s.id, "mut_count");
+    if (!r) return { mut_count: sp("none", "imported, not counted yet") };
+    if (this.isAccepted(r)) return { mut_count: sp("accepted", r.qc.status === "completed" && r.pick !== "picked" ? "passed QC, accepted" : "reviewed and kept despite a QC warning") };
+    return { mut_count: sp("ran", `counted, not reviewed yet · QC warning: ${r.qc.checks.filter((c) => c.level !== "ok").map((c) => c.name).join(", ")}`) };
+  }
+
+  async tree(p: string): Promise<Tree> {
+    await this.wait();
+    if (p === NMRP) return this.nmrTree();
+    if (p !== PROBING) return { experiment: p, kind: "probing", groups: [], series: [], nmr_reactions: [] };
+    const series = this.seriesList();
+    const seriesProg = new Map(series.map((s) => [s.id, s.kind === "endpoint" ? sp("na", "endpoint group: no fit engine yet") : this.fitProgress(s.id, "tempgrad", s.label)]));
+    const runsById = new Map(this.runs.map((r) => [r.id, r]));
+    const groups: TreeGroup[] = this.groups.map((g) => {
+      const latest = this.latest(g.id, "timecourse");
+      const used = new Set(latest?.uses.map((u) => u.id) ?? []);
+      const ser = series.find((s) => s.kind === "time" && s.members.includes(g.id)) ?? series.find((s) => s.members.includes(g.id))!;
+      const fit = g.varies === "time" ? this.fitProgress(g.id, "timecourse", g.label) : sp("na", "no fit engine for endpoint groups yet");
+      const serP = ser.kind === "time" ? seriesProg.get(ser.id)! : sp("na", "not in a series");
+      const reactions: TreeReaction[] = g.sample_ids.map((sid) => {
+        const s = this.sample(sid);
+        const all = [s, ...this.samples.filter((x) => x.reaction_of === sid)];
+        const samples: TreeSample[] = all.map((x, i) => ({
+          id: x.id, key: String(i + 1), run: runsById.get(x.sequencing_run)!, topup: !!x.reaction_of, r1: x.r1, r2: x.r2,
+          latest_result: this.latest(x.id, "mut_count")?.id ?? null, progress: this.sampleProgress(x), dropped: this.droppedInfo(x.reaction_of ?? x.id),
+        }));
+        const counted = samples.filter((x) => x.latest_result).length;
+        let count = samples[0].progress.mut_count!;
+        if (count.state !== "running" && count.state !== "excluded" && counted && counted < samples.length) {
+          const ok = count.state === "accepted";
+          count = { state: "ran", note: `${counted} of ${samples.length} sequencing samples counted`, n_accepted: ok ? 1 : 0, n_ran: ok ? 0 : 1, n_total: samples.length, running: false };
+        }
+        const leftOut = !!latest && !!this.latest(sid, "mut_count") && !this.resultsOf(sid, "mut_count").some((m) => used.has(m.id));
+        const dropped = samples[0].dropped;
+        const fitP = g.varies !== "time" ? sp("na", "endpoint group: no fit engine yet")
+          : dropped?.staged ? sp("excluded", "dropped; the group needs a re-fit")
+          : leftOut && latest ? sp("excluded", `left out of ${this.who(latest.owner)} v${latest.version}`) : fit;
+        return {
+          id: sid, name: s.name, temperature_c: s.temperature_c, reaction_time_s: s.reaction_time_s, treated: s.treated, replicate: s.replicate,
+          group_id: g.id, samples, left_out: leftOut, progress: { mut_count: count, timecourse: fitP, tempgrad: serP },
+        };
+      });
+      const failed = this.tasks_.filter((t) => t.state === "failed" && t.subjects.includes(g.id)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+      return {
+        id: g.id, label: g.label, varies: g.varies, fixed: { temperature_c: g.fixed.temperature_c, reaction_time_s: g.fixed.reaction_time_s as number | undefined },
+        series_id: ser.kind === "time" ? ser.id : null, reactions, latest_result: latest?.id ?? null,
+        last_failure: failed ? { task_id: failed.id, owner: failed.owner, message: failed.message, at: failed.created_at } : null,
+        progress: { mut_count: aggregate(reactions.map((r) => r.progress.mut_count!)), timecourse: fit, tempgrad: serP },
+      };
+    });
+    return {
+      experiment: p, kind: "probing", groups, nmr_reactions: [],
+      series: series.map((s) => ({ id: s.id, label: s.label, kind: s.kind, member_ids: s.members, latest_result: this.latest(s.id, "tempgrad")?.id ?? null, progress: { tempgrad: seriesProg.get(s.id)! } })),
+    };
+  }
+  private nmrTree(): Tree {
+    const series: TreeSeries[] = (["deg", "add"] as const).map((t) => {
+      const id = `nmr|DMS ${t === "deg" ? "degradation" : "adduction"}`;
+      return { id, label: `NMR · DMS ${t === "deg" ? "degradation" : "adduction"}`, kind: "nmr", member_ids: this.nmr.filter((x) => x.reaction_type === t).map((x) => x.id), latest_result: this.latest(id, "tempgrad")?.id ?? null, progress: { tempgrad: this.fitProgress(id, "tempgrad", t) } };
+    });
+    const rx: TreeNmrReaction[] = this.nmr.map((x) => {
+      const s = series.find((y) => y.member_ids.includes(x.id))!;
+      return { id: x.id, reaction_type: x.reaction_type, temperature_c: x.temperature_c, replicate: x.replicate, substrate: x.substrate, series_id: s.id, latest_result: this.latest(x.id)?.id ?? null, progress: { nmr_kinetic_fit: this.fitProgress(x.id, "nmr_kinetic_fit", ""), tempgrad: s.progress.tempgrad } };
+    });
+    return { experiment: NMRP, kind: "nmr", groups: [], series, nmr_reactions: rx };
+  }
+  private who(id: Id) { return this.people.find((p) => p.id === id)?.netid ?? id; }
+
+  async inputs(p: string): Promise<Inputs> {
+    await this.wait();
+    const inp = inputsJ as any;
+    return clone({
+      experiment: p, owner: inp.owner, sequencing_runs: this.runs,
+      samples: p === PROBING ? this.samples : [], reaction_groups: p === PROBING ? this.groups : [],
+      nmr_reactions: p === NMRP ? this.nmr : [], registry: this.registry_,
+    });
+  }
+
+  // ------------------------------------------------------------ results
+  async results(p: string, q: ResultQuery = {}): Promise<ResultSummary[]> {
+    await this.wait();
+    let rs = this.results_.filter((r) => r.experiment === p && (!q.step || r.step === q.step) && (!q.subject || r.subject.id === q.subject) && (!q.owner || r.owner === q.owner));
+    rs = rs.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const out = rs.map((r) => this.summary(r));
+    return q.latest ? out.filter((r) => r.is_latest) : out;
+  }
+  async result(id: string): Promise<Result> {
+    await this.wait();
+    const r = this.results_.find((x) => x.id === id);
+    if (!r) throw new Error(`No result ${id}`);
+    return { ...this.summary(r), payload: clone(r.payload) };
+  }
+  async resultLog(id: string): Promise<string> {
+    await this.wait();
+    const r = this.results_.find((x) => x.id === id)!;
+    if (r.step !== "mut_count") return `${r.step} ${r.id}\nsettings: ${JSON.stringify(r.settings)}\nqc: ${r.qc.status}\n`;
+    const m = (r.payload as MutCountPayload).metrics;
+    const s = this.sample(r.subject.id);
+    return [
+      `# ${s.name} · ${r.id}`, `$ shapemapper --name ${s.name} --target 4U_wt.fa --amplicon --dms --min-depth 5000 --nproc 8`, "",
+      "[read merging]", `Pairs:               ${m.read_pairs.toLocaleString()}`, `Combined pairs:      ${(m.read_pairs - m.not_merged).toLocaleString()} (${m.merged_pct}%)`,
+      `Mean length:         ${m.merged_mean_len}`, `Too short:           ${m.too_short}%`, `Uncombined pairs:    ${m.not_merged.toLocaleString()}`, "",
+      "[alignment]", `${m.aligned_pct}% overall alignment rate`, `  aligned exactly 1 time: ${m.aligned_once_pct}%`, `  aligned >1 times:       ${m.aligned_multi_pct}%`, `  aligned 0 times:        ${m.not_aligned_pct}%`, "",
+      "[counting]", `Reads counted:       ${m.counted_reads.toLocaleString()}`, `Median depth:        ${Math.round(m.median_depth).toLocaleString()}`, `Median mutation rate: ${(m.median_mutation_rate * 100).toFixed(3)}%`, "", "done.",
+    ].join("\n");
+  }
+  private mine(id: string) {
+    const r = this.results_.find((x) => x.id === id);
+    if (!r) throw new Error(`No result ${id}`);
+    if (r.owner !== this.meId) throw new Error(`Only ${this.who(r.owner)} can give a verdict on this result.`);
+    return r;
+  }
+  private subjectKindOf(r: R) { return r.subject.kind; }
+  async accept(id: string) {
+    await this.wait();
+    const r = this.mine(id);
+    r.pick = "picked";
+    this.log(r.experiment, "accept", this.subjectKindOf(r), r.subject.id, r.id, { step: r.step, version: r.version });
+    this.emit(r.experiment, { type: "result", result: this.summary(r) });
+    this.emit(r.experiment, { type: "tree" });
+    return this.summary(r);
+  }
+  async unaccept(id: string) {
+    await this.wait();
+    const r = this.mine(id);
+    r.pick = null;
+    this.log(r.experiment, "unaccept", this.subjectKindOf(r), r.subject.id, r.id, { step: r.step, version: r.version });
+    this.emit(r.experiment, { type: "tree" });
+    return this.summary(r);
+  }
+  async reject(id: string) {
+    await this.wait();
+    const r = this.mine(id);
+    r.pick = "rejected";
+    this.emit(r.experiment, { type: "tree" });
+    return this.summary(r);
+  }
+
+  // ------------------------------------------------------------ review loop
+  async residuals(id: string): Promise<Residuals> {
+    await this.wait();
+    let key = id;
+    while (!this.residuals_[key]) {
+      const r = this.results_.find((x) => x.id === key);
+      if (!r?.derived_from) throw new Error(`No residuals for ${id}`);
+      key = r.derived_from;
+    }
+    return clone(this.residuals_[key]);
+  }
+  async kdegContext(id: string): Promise<KdegContext> {
+    await this.wait();
+    const groups = this.groups.filter((g) => g.varies === "time").map((g) => {
+      const r = id && this.results_.find((x) => x.id === id)?.subject.id === g.id ? this.results_.find((x) => x.id === id)! : this.latest(g.id, "timecourse");
+      return r ? { group_id: g.id, label: g.label, temperature_c: g.fixed.temperature_c!, kdeg_per_s: (r.payload as TimecoursePayload).kdeg.value_per_s, se: (r.payload as TimecoursePayload).kdeg.se_per_s, result_id: r.id } : null;
+    }).filter(Boolean) as KdegContext["groups"];
+    let key = id;
+    while (!this.kctx.free_round_kdeg[key]) {
+      const r = this.results_.find((x) => x.id === key);
+      if (!r?.derived_from) break;
+      key = r.derived_from;
+    }
+    return clone({ groups, nmr: this.kctx.nmr, nmr_fit: this.kctx.nmr_fit, free_round_kdeg: this.kctx.free_round_kdeg[key] ?? [], thresholds: this.kctx.thresholds });
+  }
+  async staged(p: string, group?: string) {
+    await this.wait();
+    void p;
+    return clone(this.staged_.filter((s) => s.owner === this.meId && (!group || s.group_id === group)));
+  }
+  async stage(p: string, body: StageRequest) {
+    await this.wait();
+    const groups = body.group_id ? [body.group_id] : this.groups.filter((g) => g.varies === "time" && g.sample_ids.includes(body.sample_id)).map((g) => g.id);
+    const made: Staged[] = [];
+    for (const g of groups) {
+      const dup = this.staged_.find((s) => s.group_id === g && s.sample_id === body.sample_id && s.kind === body.kind && (s.site ?? null) === (body.site ?? null));
+      if (dup) continue;
+      const st: Staged = { id: this.id("stg"), owner: this.meId, group_id: g, kind: body.kind, sample_id: body.sample_id, site: body.site ?? null, valtype: body.valtype ?? (body.kind === "point" ? "modrate" : null), reason: body.reason, created_at: this.now(), from_step: body.from_step ?? "timecourse" };
+      this.staged_.push(st);
+      made.push(st);
+    }
+    if (!body.group_id || body.from_step === "mut_count") this.log(p, "stage_drop", "sample", body.sample_id, null, { reason: body.reason, groups });
+    this.emit(p, { type: "staged" });
+    this.emit(p, { type: "tree" });
+    return clone(made);
+  }
+  async unstage(id: string) {
+    await this.wait();
+    const st = this.staged_.find((s) => s.id === id);
+    this.staged_ = this.staged_.filter((s) => s.id !== id);
+    if (st?.from_step === "mut_count") {
+      // a drop from the Mutation count page was staged in every group: undo all of it
+      this.staged_ = this.staged_.filter((s) => !(s.sample_id === st.sample_id && s.from_step === "mut_count"));
+      this.log(PROBING, "unstage_drop", "sample", st.sample_id, null, {});
+    }
+    this.emit(PROBING, { type: "staged" });
+    this.emit(PROBING, { type: "tree" });
+  }
+  async refit(p: string, groupId: string) {
+    await this.wait();
+    const g = this.group(groupId);
+    const st = this.staged_.filter((s) => s.group_id === g.id && s.owner === this.meId);
+    const r0 = this.latest(g.id, "timecourse")!;
+    const task: Task = { id: this.id("tsk"), experiment: p, step: "timecourse", owner: this.meId, executor: "local", state: "running", scope: g.label, subjects: [g.id], result_count: 0, message: "", created_at: this.now(), progress: 0.4 };
+    this.tasks_.push(task);
+    this.staged_ = this.staged_.filter((s) => !st.includes(s));
+    this.emit(p, { type: "task", task: clone(task) });
+    this.emit(p, { type: "staged" });
+    this.emit(p, { type: "tree" });
+    setTimeout(() => this.finishRefit(task, g, r0, st), 1400 * this.speed);
+    return { task_id: task.id };
+  }
+  private finishRefit(task: Task, g: Inputs["reaction_groups"][number], r0: R, st: Staged[]) {
+    const dropS = [...new Set(st.filter((s) => s.kind === "sample").map((s) => s.sample_id))];
+    const dropP = st.filter((s) => s.kind === "point");
+    const ids = new Set(dropS.flatMap((sid) => this.resultsOf(sid, "mut_count").map((m) => m.id)));
+    const v = Math.max(0, ...this.resultsOf(g.id, "timecourse").filter((x) => x.owner === this.meId).map((x) => x.version)) + 1;
+    const pay = clone(r0.payload) as TimecoursePayload;
+    let moved = 0;
+    pay.sites = pay.sites.map((s, i) => {
+      const m = (Math.sin((i + 1) * 12.9898 + v * 78.233) * 43758.5453) % 1;
+      const hit = Math.abs(m) > 0.92;
+      if (hit) moved++;
+      const k = s.kobs_per_s * (hit ? 0.62 : 1);
+      return { ...s, r2: +Math.min(0.995, (+s.r2 || 0.9) + 0.02 + (dropS.length ? 0.025 : 0)).toFixed(3), kobs_per_s: k, log_kobs: Math.log(k) };
+    });
+    const names = (sids: Id[]) => sids.map((sid) => this.sample(sid).name.slice(0, 3)).join(", ");
+    const desc = [dropS.length ? `${dropS.length} time point${dropS.length > 1 ? "s" : ""} (${names(dropS)})` : "", dropP.length ? `${dropP.length} single point${dropP.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ");
+    const notes = { ...(r0.notes ?? {}) };
+    st.filter((s) => s.kind === "sample" && s.from_step === "mut_count").forEach((s) => (notes[s.sample_id] = s.reason));
+    const settings = { ...r0.settings, exclude: [...new Set([...((r0.settings.exclude as Id[]) ?? []), ...dropS])], outliers: [...((r0.settings.outliers as string[]) ?? []), ...dropP.map((s) => `${g.label}:${this.sample(s.sample_id).name.slice(0, 3)}:${s.site}:${s.valtype}`)], notes };
+    const nr: R = {
+      ...clone(r0), id: this.id("res"), owner: this.meId, version: v, task: task.id, created_at: this.now(), pick: null, uses: r0.uses.filter((u) => !ids.has(u.id)),
+      settings, qc: { status: "completed", checks: r0.qc.checks.map((c) => ({ ...c, level: "ok" as const })) }, payload: pay, derived_from: r0.id, notes,
+      changes: { from_result: r0.id, dropped: desc, dropped_samples: dropS, dropped_points: dropP.length, median_r2_before: +median((r0.payload as TimecoursePayload).sites.map((s) => +s.r2)).toFixed(2), median_r2_after: +median(pay.sites.map((s) => +s.r2)).toFixed(2), n_sites_moved: moved },
+    };
+    const res = clone(this.residuals_[this.residualKey(r0.id)]);
+    res.result_id = nr.id;
+    res.left_out = [...new Set([...res.left_out, ...dropS])];
+    res.samples.forEach((sid, i) => { if (dropS.includes(sid)) res.cells[i] = res.cells[i].map(() => null); });
+    res.excluded_points = [...res.excluded_points, ...dropP.map((s) => `${s.site}|${s.sample_id}`)];
+    res.suggested = res.suggested.filter((x) => !dropS.includes(x.sample_id) && !dropP.some((d) => d.sample_id === x.sample_id && d.site === x.site));
+    this.residuals_[nr.id] = res;
+    this.results_.push(nr);
+    task.state = "completed"; task.result_count = 1; task.results = [nr.id]; task.progress = 1;
+    this.log(task.experiment, "refit", "reaction_group", g.id, nr.id, { dropped: desc, version: v });
+    this.emit(task.experiment, { type: "task", task: clone(task) });
+    this.emit(task.experiment, { type: "result", result: this.summary(nr) });
+    this.emit(task.experiment, { type: "tree" });
+  }
+  private residualKey(id: Id) {
+    let key = id;
+    while (!this.residuals_[key]) key = this.results_.find((x) => x.id === key)!.derived_from!;
+    return key;
+  }
+
+  // ------------------------------------------------------------ running steps
+  async spec(step: Step): Promise<StepSpec> { await this.wait(); return clone((uiJ as any).specs[step]); }
+  private command(body: RunRequest): string[] {
+    const flag = { mut_count: "--samples", timecourse: "--groups", tempgrad: "--series", nmr_kinetic_fit: "--reactions" }[body.step];
+    const set = Object.entries(body.set);
+    const label = (id: Id) => this.samples.find((s) => s.id === id)?.name.slice(0, 3) ?? this.groups.find((g) => g.id === id)?.label ?? id;
+    return [`nerd run ${body.step} ${flag} ${body.subjects.map(label).join(",")}${body.exclude.length ? " --exclude " + body.exclude.map(label).join(",") : ""}${set.length ? " --set " + set.map(([k, v]) => `${k}=${v}`).join(",") : ""} --on ${body.executor}`];
+  }
+  async dryRun(p: string, body: RunRequest): Promise<DryRun> { await this.wait(); void p; return { selection: body.subjects, commands: this.command(body), makes: body.subjects.length }; }
+  async run(p: string, body: RunRequest) {
+    await this.wait();
+    const label = (id: Id) => this.samples.find((s) => s.id === id)?.name.slice(0, 3) ?? this.groups.find((g) => g.id === id)?.label ?? this.nmr.find((x) => x.id === id)?.reaction_type ?? id;
+    const t: Task = { id: this.id("tsk"), experiment: p, step: body.step, owner: this.meId, executor: body.executor, state: "queued", scope: body.subjects.slice(0, 4).map(label).join(", ") + (body.subjects.length > 4 ? ` +${body.subjects.length - 4}` : ""), subjects: body.subjects, result_count: 0, message: "", created_at: this.now(), progress: 0.05 };
+    this.tasks_.push(t);
+    this.log(p, "run", "task", t.id, null, { step: t.step, state: "queued", scope: t.scope });
+    this.emit(p, { type: "task", task: clone(t) });
+    this.emit(p, { type: "tree" });
+    setTimeout(() => { t.state = "running"; t.progress = 0.2; this.emit(p, { type: "task", task: clone(t) }); this.emit(p, { type: "tree" }); }, 1500 * this.speed);
+    setTimeout(() => { t.progress = 0.7; this.emit(p, { type: "task", task: clone(t) }); }, 3800 * this.speed);
+    setTimeout(() => this.finishTask(t, body.subjects, this.meId), 6000 * this.speed);
+    return { task_id: t.id };
+  }
+  private finishTask(t: Task, subjects: Id[], owner: Id) {
+    const made: Id[] = [];
+    for (const sub of subjects) {
+      const s = this.samples.find((x) => x.id === sub);
+      const prev = this.latest(sub, t.step) ?? (s?.reaction_of ? this.latest(s.reaction_of, t.step) : null);
+      if (!prev) continue;
+      const v = Math.max(0, ...this.resultsOf(sub, t.step).filter((x) => x.owner === owner).map((x) => x.version)) + 1;
+      const nr: R = { ...clone(prev), id: this.id("res"), subject: { ...prev.subject, id: sub }, owner, version: v, task: t.id, created_at: this.now(), pick: null, derived_from: prev.id, changes: undefined };
+      if (nr.step === "mut_count") nr.qc = { status: "completed", checks: [] };
+      this.results_.push(nr);
+      made.push(nr.id);
+    }
+    t.state = "completed"; t.result_count = made.length; t.results = made; t.progress = 1;
+    this.emit(t.experiment, { type: "task", task: clone(t) });
+    this.emit(t.experiment, { type: "tree" });
+  }
+  async tasks(p: string) { await this.wait(); return clone(this.tasks_.filter((t) => t.experiment === p)); }
+  async task(id: string) { await this.wait(); return clone(this.tasks_.find((t) => t.id === id)!); }
+  async taskLogs(id: string) {
+    await this.wait();
+    const t = this.tasks_.find((x) => x.id === id)!;
+    return `${t.step} on ${t.scope} (${t.executor})\n${t.state === "failed" ? "ERROR " + t.message : t.state === "completed" ? `done: ${t.result_count} results` : "…"}`;
+  }
+  subscribe(p: string, cb: (e: ServerEvent) => void) {
+    if (!this.listeners.has(p)) this.listeners.set(p, new Set());
+    this.listeners.get(p)!.add(cb);
+    return () => this.listeners.get(p)?.delete(cb);
+  }
+  async checkExecutor(name: string): Promise<ExecutorCheck> {
+    await later(1100 * this.speed);
+    return { ok: true, host: name === "quest" ? "quest-login" : name, user: this.who(this.meId), message: "/projects/b1044 is readable", checked_at: this.now() };
+  }
+
+  // ------------------------------------------------------------ history
+  async history(p: string, opts: { before?: string; limit?: number } = {}) {
+    await this.wait();
+    return clone(this.events_.filter((e) => e.experiment === p && (!opts.before || e.at < opts.before)).sort((a, b) => b.at.localeCompare(a.at)).slice(0, opts.limit ?? 500));
+  }
+
+  // ------------------------------------------------------------ create (S10)
+  private freshDraft(): Draft {
+    const d = this.draftInit;
+    return {
+      experiment: PROBING, revision: d.revision, owner: d.owner, saved_at: d.saved_at, source: clone(d.source), summary: null, rows: [],
+      patterns: [...d.patterns], pattern_counts: [], unmatched: [], overwrite_hand_edits: false, fills: clone(d.fills), groups: null, created: false,
+    };
+  }
+  private touch(): Draft { this.draft_.revision++; this.draft_.saved_at = this.now(); return clone(this.draft_); }
+  private emptyRow(): DraftRow { return { cells: Object.fromEntries(SHEET_COLUMNS.map(([k]) => [k, { value: "", source: "" }])) as DraftRow["cells"], pattern: null }; }
+  private applyPatterns() {
+    const d = this.draft_;
+    const comp = d.patterns.map(compile);
+    const counts = d.patterns.map(() => 0);
+    const unmatched: string[] = [];
+    const known = this.draftInit.known_constructs as string[];
+    for (const row of d.rows) {
+      const name = row.cells.sample.value;
+      const hit = parseName(name, comp);
+      const set = (k: SheetColumn, v: string, src: DraftRow["cells"][SheetColumn]["source"]) => {
+        if (row.cells[k].source === "hand" && !d.overwrite_hand_edits) return;
+        row.cells[k] = { value: v, source: src };
+      };
+      if (!hit) { unmatched.push(name); row.pattern = null; continue; }
+      counts[hit.pattern]++;
+      row.pattern = hit.pattern;
+      const v = hit.values;
+      const con = v.construct ?? (v.construct_family && v.construct_name ? `${v.construct_family}_${v.construct_name}` : "");
+      if (row.cells.construct.source !== "bulk") set("construct", known.includes(con) ? this.draftInit.construct_display : con, known.includes(con) ? "name" : "bad");
+      if (v.temp) set("temperature", v.temp, "name");
+      set("replicate", v.replicate ?? "–", "name");
+      set("tp", v.tp_num ?? "–", "name");
+      if (v.treated) set("treated", treatedValue(v.treated), "name");
+    }
+    d.pattern_counts = counts;
+    d.unmatched = unmatched;
+  }
+  private applyGroups() {
+    const d = this.draft_;
+    if (!d.groups) return;
+    const ladders = this.draftInit.ladders as Ladder[];
+    for (const g of this.draftInit.groups as any[]) {
+      const dg = d.groups.find((x) => x.label === g.label)!;
+      for (const name of g.sample_names as string[]) {
+        const row = d.rows.find((r) => r.cells.sample.value === name);
+        if (!row) continue;
+        let val = "";
+        if (g.varies !== "time") val = "600";
+        else if (row.cells.treated.value === "0") val = "0";
+        else if (dg.ladder != null) val = String(ladders[dg.ladder].times_s[(+row.cells.tp.value || 1) - 1] ?? "");
+        row.cells.reaction_time = val ? { value: val, source: "group" } : { value: "", source: "" };
+      }
+    }
+  }
+  async draft(p: string) { await this.wait(); void p; return clone(this.draft_); }
+  async putDraft(p: string, d: Draft) {
+    await this.wait();
+    void p;
+    if (d.revision !== this.draft_.revision) throw new Error(`The draft changed elsewhere (revision ${this.draft_.revision}); reload it.`);
+    this.draft_ = clone(d);
+    if (this.draft_.rows.length) this.applyPatterns();
+    return this.touch();
+  }
+  async draftList(p: string, body: { source?: "local" | "quest"; dir?: string }) {
+    await this.wait(80);
+    void p;
+    if (body.source) this.draft_.source.kind = body.source;
+    if (body.dir) this.draft_.source.dirs[this.draft_.source.kind] = body.dir;
+    const listing = this.draftInit.listing as { name: string; r1: string; r2: string }[];
+    this.draft_.rows = listing.map((l) => {
+      const row = this.emptyRow();
+      row.cells.sample = { value: l.name, source: "fastq" };
+      row.cells.r1 = { value: l.r1, source: "fastq" };
+      row.cells.r2 = { value: l.r2, source: "fastq" };
+      return row;
+    });
+    this.draft_.summary = { files: listing.length * 2, pairs: listing.length, unpaired: 0 };
+    this.draft_.pattern_counts = [];
+    this.draft_.unmatched = [];
+    this.draft_.groups = null;
+    return this.touch();
+  }
+  async previewPatterns(p: string, patterns: string[]): Promise<PatternPreview> {
+    await this.wait();
+    void p;
+    const comp = patterns.map(compile);
+    const counts = patterns.map(() => 0);
+    const rows = this.draft_.rows.map((r) => {
+      const hit = parseName(r.cells.sample.value, comp);
+      if (hit) counts[hit.pattern]++;
+      return { name: r.cells.sample.value, pattern: hit?.pattern ?? null, values: hit?.values ?? {} };
+    });
+    return { pattern_counts: counts, unmatched: rows.filter((r) => r.pattern === null).map((r) => r.name), rows };
+  }
+  async suggestPattern(p: string, name: string) {
+    await this.wait();
+    void p;
+    const lib = this.draftInit.pattern_library as { pattern: string; note: string }[];
+    return lib.find((x) => !this.draft_.patterns.includes(x.pattern) && compile(x.pattern).re.test(name)) ?? null;
+  }
+  async tokens(): Promise<Token[]> { await this.wait(); return clone(this.draftInit.tokens); }
+  async fill(p: string, body: { column: SheetColumn; value: string; rows?: number[] }) {
+    await this.wait();
+    void p;
+    this.draft_.rows.forEach((r, i) => {
+      if (body.rows && !body.rows.includes(i)) return;
+      if (r.cells[body.column].source === "hand" && !this.draft_.overwrite_hand_edits && !body.rows) return;
+      r.cells[body.column] = { value: body.value, source: "bulk" };
+    });
+    return this.touch();
+  }
+  async findGroups(p: string) {
+    await this.wait(60);
+    void p;
+    this.draft_.groups = (this.draftInit.groups as any[]).map((g): DraftGroup => ({
+      label: g.label, varies: g.varies, n_samples: g.sample_names.length, n_time_points: g.n_time_points, ladder: null, suggested_ladder: g.suggested_ladder,
+      conditions: g.varies === "time" ? `${g.temperature_c} °C · ${this.draftInit.construct_display} · pH6.5_A · rep a` : "endpoint · varies temperature · 10 min",
+    }));
+    this.applyGroups();
+    return this.touch();
+  }
+  async setLadder(p: string, label: string, ladder: number | null) {
+    await this.wait();
+    void p;
+    const g = this.draft_.groups?.find((x) => x.label === label);
+    if (g) g.ladder = ladder;
+    if (label === "*") this.draft_.groups?.forEach((x) => { if (x.varies === "time") x.ladder = ladder ?? x.suggested_ladder; });
+    this.applyGroups();
+    return this.touch();
+  }
+  async ladders(): Promise<Ladder[]> { await this.wait(); return clone(this.draftInit.ladders); }
+  async checkDraft(p: string): Promise<CheckItem[]> {
+    await this.wait();
+    void p;
+    const d = this.draft_;
+    const out: CheckItem[] = [];
+    const src = d.source.kind === "quest" ? " on Quest" : "";
+    out.push(d.summary ? { step: "source", ok: true, message: `${d.summary.pairs} FASTQ pairs found${src}` } : { step: "source", ok: false, message: "No FASTQ folder listed yet" });
+    if (!d.pattern_counts.length) out.push({ step: "names", ok: false, message: "Names not read yet" });
+    else out.push(d.unmatched.length ? { step: "names", ok: false, message: `${d.unmatched.length} names don't match the pattern` } : { step: "names", ok: true, message: "Every name read" });
+    const bad = d.rows.some((r) => r.cells.construct.source === "bad");
+    const empty = d.fills.filter((f) => d.rows.some((r) => !r.cells[f.column].value)).length;
+    const det = [bad ? `Construct "EKC_WT" isn't in the experiment` : "", !d.pattern_counts.length ? "" : empty ? `${empty} column${empty > 1 ? "s" : ""} still empty` : ""].filter(Boolean);
+    out.push(det.length || !d.pattern_counts.length ? { step: "details", ok: false, message: det.join(" · ") || "Names not read yet" } : { step: "details", ok: true, message: "Every column filled, every value known" });
+    if (!d.groups) out.push({ step: "groups", ok: false, message: "Reaction groups not found yet" });
+    else {
+      const need = d.groups.filter((g) => g.varies === "time" && g.ladder == null).length;
+      out.push(need ? { step: "groups", ok: false, message: `${need} groups need reaction times` } : { step: "groups", ok: true, message: `${d.groups.length} reaction groups, every time point has a time` });
+    }
+    return out;
+  }
+  async importDraft(p: string): Promise<ImportOutcome> {
+    const checks = await this.checkDraft(p);
+    const bad = checks.filter((c) => !c.ok);
+    if (bad.length) return { ok: false, errors: bad.map((c) => c.message) };
+    this.draft_.created = true;
+    const counts = { samples: this.draft_.rows.length, reaction_groups: this.draft_.groups?.length ?? 0 };
+    this.log(p, "create", "experiment", p, null, counts);
+    this.touch();
+    return { ok: true, counts };
+  }
+  async writeConfig(p: string, csv: boolean) {
+    await this.wait();
+    void p;
+    return { paths: csv ? ["inputs/samples.csv", "inputs/reaction_groups.csv", "inputs/sequencing_runs.csv"] : ["configs/create_meta.yaml", "configs/samples.csv"] };
+  }
+
+  // ------------------------------------------------------------ interpret, settings, lab
+  async accepted(p: string, step?: Step) {
+    await this.wait();
+    const fits = this.results_.filter((r) => r.experiment === p && r.step !== "mut_count" && r.pick === "picked" && (!step || r.step === step));
+    const used = new Set(fits.flatMap((r) => r.uses.map((u) => u.id)));
+    const counts = step && step !== "mut_count" ? [] : this.results_.filter((r) => r.experiment === p && r.step === "mut_count" && used.has(r.id));
+    return [...fits, ...counts].map((r) => this.summary(r));
+  }
+  async externalAccepted(): Promise<ExternalAccepted[]> { await this.wait(); return clone((uiJ as any).external_accepted); }
+  async settings(): Promise<Settings> { await this.wait(); return clone((uiJ as any).settings); }
+  async registry(): Promise<Registry> { await this.wait(); return clone(this.registry_); }
+}

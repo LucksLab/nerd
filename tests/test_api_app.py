@@ -1,5 +1,7 @@
 """The API app's frame: OpenAPI, the error mapping and experiment resolution."""
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -21,6 +23,8 @@ def _client_with(route_errors, **kwargs):
 
     for path, exc in route_errors.items():
         router.add_api_route(path, raiser_for(exc), methods=["GET"])
+    # No built UI: its mount at "/" would answer the test routes added after it.
+    kwargs.setdefault("dist", Path(__file__).parent / "no-built-ui")
     app = api_app.create_app(**kwargs)
     app.include_router(router, prefix="/api/test")
     return TestClient(app)

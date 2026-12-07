@@ -32,7 +32,9 @@ FIXTURES = Path(__file__).resolve().parents[1] / "docs" / "design" / "fixtures"
 def _fixture_keys(name: str, key: str) -> set:
     data = json.loads((FIXTURES / name).read_text())
     # "synthetic" and "this_fixture" mark the fixtures' made-up rows; they are not API fields.
-    return set().union(*(set(item) for item in data[key])) - {"synthetic", "this_fixture"}
+    # "reaction_of" marks the fixtures' top-up sequencing samples, which the store has no
+    # column for: the web UI reads a re-sequenced reaction from the tree instead.
+    return set().union(*(set(item) for item in data[key])) - {"synthetic", "this_fixture", "reaction_of"}
 
 
 def _sse(text: str):
