@@ -2303,7 +2303,10 @@ brings its own Python. Run it once, in your Quest home directory:</p>
 </code></pre></div>
 
 <p>It installs uv and NERD under your home directory (<code>~/.local/bin</code> and
-<code>~/.local/share/uv</code>), where scratch cleanup does not reach.</p>
+<code>~/.local/share/uv</code>), where scratch cleanup does not reach. It takes under a
+minute. An older NERD you installed with pip or conda is replaced in
+<code>~/.local/bin</code>; stop activating its conda environment, or that environment's
+<code>nerd</code> comes first.</p>
 <h2 id="5-check-that-nerd-runs">5. Check that NERD runs</h2>
 <p>Log out and back in (or run <code>source ~/.bashrc</code>), then:</p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>--version
