@@ -159,7 +159,10 @@ class WriterLease:
         if self._acquired_at is None:
             self._acquired_at = _iso(now)
         info = LeaseInfo(self.host, self.pid, self.user, self._acquired_at, _iso(now))
-        temp = self.path.with_name("%s.%s.%d.tmp" % (self.path.name, self.host, self.pid))
+        # One temp file per thread: a task thread and a request thread of the same
+        # process may write the lease at the same moment.
+        temp = self.path.with_name("%s.%s.%d.%d.tmp" % (self.path.name, self.host, self.pid,
+                                                         threading.get_ident()))
         temp.write_text(json.dumps(asdict(info), sort_keys=True) + "\n", encoding="utf-8")
         os.replace(temp, self.path)
 
@@ -192,13 +195,15 @@ class WriterLease:
             self.took_over = current
         elif self._is_mine(current):
             self._acquired_at = current.acquired_at
-        self._write()
-        # Another computer may have written in the same moment; the last rename wins.
-        if not self._is_mine(read_lease(self.path)):
-            winner = read_lease(self.path)
-            raise LeaseError(self._holder_message(winner, 0.0) if winner else
-                             "%s: the writer lease vanished while taking it; retry." % self.store_path)
+        # Under the lock, so another thread of this process releasing its share
+        # cannot delete the file between this write and the check below.
         with _HOLDERS_LOCK:
+            self._write()
+            # Another computer may have written in the same moment; the last rename wins.
+            if not self._is_mine(read_lease(self.path)):
+                winner = read_lease(self.path)
+                raise LeaseError(self._holder_message(winner, 0.0) if winner else
+                                 "%s: the writer lease vanished while taking it; retry." % self.store_path)
             _HOLDERS[self._key()] = _HOLDERS.get(self._key(), 0) + 1
         self._held = True
         self._stop.clear()
@@ -242,8 +247,8 @@ class WriterLease:
                 _HOLDERS[self._key()] = remaining
             else:
                 _HOLDERS.pop(self._key(), None)
-        if remaining <= 0 and self._is_mine(read_lease(self.path)):
-            self.path.unlink(missing_ok=True)
+            if remaining <= 0 and self._is_mine(read_lease(self.path)):
+                self.path.unlink(missing_ok=True)
 
     def _beat(self) -> None:
         while not self._stop.wait(self.heartbeat_every):
