@@ -248,8 +248,11 @@ def from_database(path: Path, kinds: Sequence[str], skipped: List[str]) -> List[
             for row in conn.execute("SELECT * FROM %s ORDER BY family, name, version" % construct_table):
                 record = {key: row[key] for key in ("name", "disp_name", "family", "version", "sequence")
                           if key in row.keys()}
+                # 0.2 kept the rows in sequence order (by rowid), not by site: an inserted
+                # base could be numbered out of order (e.g. 99 between 25 and 26).
+                order = "rowid" if nt_table == "meta_nucleotides" else "site"
                 numbering = [(int(r["site"]), str(r["base"]), str(r["base_region"])) for r in conn.execute(
-                    "SELECT site, base, base_region FROM %s WHERE construct_id = ? ORDER BY site" % nt_table,
+                    "SELECT site, base, base_region FROM %s WHERE construct_id = ? ORDER BY %s" % (nt_table, order),
                     (row["id"],))] if nt_table in tables else []
                 done = _numbered(record, numbering, "construct %s" % record.get("disp_name"), skipped)
                 if done is not None:

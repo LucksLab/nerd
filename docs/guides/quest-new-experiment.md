@@ -194,13 +194,13 @@ on the Mac; nerd copies them to Quest when it submits a job.
    refused, and one registered identically is simply used. The Create step
    checks again, in case the lab changed meanwhile.
 
-   A name need not mean the same construct in every run. For a construct
-   value the lab does not know (or one you want to point elsewhere), **Use
-   an existing construct…** lists every construct nerd knows: the lab's,
-   this experiment's, those new in this import, and those in your other
-   recent experiments. Pick one and the samples naming that value name it
-   instead; one from another experiment is copied into this import with its
-   numbering. **⇪ From files…** adds the entries of `.construct`, `.buffer`
+   A name need not mean the same construct or buffer in every run. For a
+   construct or buffer value the lab does not know (or one you want to point
+   elsewhere), **Use an existing construct…** and **Use an existing
+   buffer…** list every one nerd knows: the lab's, this experiment's, those
+   new in this import, and those in your other recent experiments. Pick one
+   and the samples naming that value name it instead; one from another
+   experiment is copied into this import (a construct with its numbering). **⇪ From files…** adds the entries of `.construct`, `.buffer`
    and `.seqrun` files, such as those `nerd export entries --from-db
    OLD/nerd.sqlite` writes from a 0.2 database ([Entry files](../cli/entries.md)).
 4. **Reaction groups.** **Find time courses** groups the samples into

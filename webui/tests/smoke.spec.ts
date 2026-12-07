@@ -204,6 +204,28 @@ test("create wizard: assign an existing construct, and add entries from files", 
   await expect(view).toContainText("nt_info base 31 is G");
 });
 
+test("create wizard: use an existing buffer for a name the lab doesn't know", async ({ page }) => {
+  await open(page, `#/p/${P}/import?step=source`);
+  await page.getByRole("button", { name: "List folder and pair reads" }).click();
+  await page.getByRole("link", { name: /Extract from names/ }).first().click();
+  await page.getByRole("button", { name: "Apply to table" }).click();
+  const view = page.locator("#view");
+  await page.getByRole("link", { name: /Fill details/ }).first().click();
+  await view.locator(".fillbar select").selectOption("buffer");
+  await view.locator(".fillbar input").fill("pH6.4_old");
+  await page.getByRole("button", { name: "Set on all rows" }).click();
+  await page.getByRole("button", { name: "Use an existing buffer…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New buffer" });
+  await expect(dialog.getByRole("tab", { name: "Use an existing buffer" })).toHaveAttribute("aria-selected", "true");
+  await dialog.getByRole("button", { name: "Buffer HIV_pH6.4" }).click();
+  await expect(dialog).toContainText("150 mM bis-tris, 25 mM NaCl");
+  await dialog.screenshot({ path: "test-results/use-existing-buffer.png" });
+  await dialog.getByRole("button", { name: "Use HIV_pH6.4 for these samples" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(view).toContainText("New in this import:");
+  await expect(view.locator(".tag", { hasText: "HIV_pH6.4" })).toHaveCount(1);
+});
+
 test("lab registry: add a sequencing run", async ({ page }) => {
   await open(page, "#/lab?tab=registry&kind=seqruns");
   await page.getByRole("button", { name: "Add sequencing run…" }).click();

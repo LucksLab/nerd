@@ -526,31 +526,46 @@ class Draft:
         return kind, _construct_record(content)
 
     def known_constructs(self) -> List[Dict[str, Any]]:
-        """Every construct a sample may be assigned: staged, this experiment's, the lab's, your other experiments'.
+        """:meth:`known_entries` for constructs."""
+        return self.known_entries("construct")
 
-        One item per construct (a construct's ID comes from its sequence), with
-        ``sources`` saying where it is and ``ref``, the value samples will
-        name it by: its disp_name when only it has that name, else its ID. A
-        construct only another experiment has is staged (``copy``) when used.
+    def known_entries(self, entity_type: str) -> List[Dict[str, Any]]:
+        """Every construct or buffer samples may be assigned: staged, this experiment's, the lab's, your other
+        experiments'.
+
+        One item per entry (a construct's ID comes from its sequence, a
+        buffer's from its name), with ``sources`` saying where it is and
+        ``ref``, the value samples will name it by: its disp_name when only it
+        has that name, else its ID. An entry only another experiment has is
+        staged (``copy``) when used.
         """
         from nerd.inputs import nucleotides as nt
+        from nerd.inputs import registry as reg
 
+        if entity_type not in ASSIGNABLE:
+            raise NerdUserError("Only a construct or a buffer can be assigned this way.",
+                                hint="Type the sequencing run in its column.")
         items: Dict[str, Dict[str, Any]] = {}
 
         def add(key: str, content: Mapping[str, Any], source: Dict[str, Any], entry_id: Optional[str]) -> None:
             item = items.get(key)
             if item is None:
-                sequence = str(content.get("sequence") or "")
-                item = items[key] = {
-                    "key": key, "id": entry_id, "disp_name": content.get("disp_name") or content.get("name"),
-                    "name": content.get("name"), "family": content.get("family"),
-                    "version": content.get("version"), "sequence": sequence,
-                    "length": len(re.sub(r"\s+", "", sequence)), "sources": [],
-                    "sites": content.get("sites"), "regions": content.get("regions"),
-                }
+                item = items[key] = {"key": key, "id": entry_id, "type": entity_type,
+                                     "disp_name": content.get("disp_name") or content.get("name"),
+                                     "name": content.get("name"), "sources": []}
+                if entity_type == "construct":
+                    sequence = str(content.get("sequence") or "")
+                    item.update(family=content.get("family"), version=content.get("version"), sequence=sequence,
+                                length=len(re.sub(r"\s+", "", sequence)), sites=content.get("sites"),
+                                regions=content.get("regions"))
+                else:
+                    ph = content.get("ph", content.get("pH"))
+                    item.update(ph=float(ph) if ph not in (None, "") else None,
+                                composition=content.get("composition")
+                                or reg.composition_text(content.get("components") or []) or None)
             item["sources"].append(source)
 
-        for record in self.catalog.staged.get("construct", []):
+        for record in self.catalog.staged.get(entity_type, []):
             content = dict(record)
             rows = record.get("nt_rows") or []
             if rows:
@@ -560,9 +575,9 @@ class Draft:
                 except (KeyError, TypeError, ValueError):
                     pass
             add("staged:%s" % str(record.get("disp_name") or "").lower(), content, {"kind": "staged"}, None)
-        for entry, source in self._registry_constructs():
+        for entry, source in self._registry_entries(entity_type):
             add(entry.id, entry.content, source, entry.id)
-        # The value samples name each by: a disp_name only one construct has, else its ID.
+        # The value samples name each by: a disp_name only one entry has, else its ID.
         names: Dict[str, set] = {}
         for item in items.values():
             for value in {str(item.get("disp_name") or "").lower(), str(item.get("name") or "").lower()} - {""}:
@@ -576,8 +591,8 @@ class Draft:
         return sorted(items.values(), key=lambda item: (min(order[s["kind"]] for s in item["sources"]),
                                                         str(item.get("disp_name") or "").lower()))
 
-    def _registry_constructs(self) -> List[Tuple[Any, Dict[str, Any]]]:
-        """(entry, source) for the constructs of this experiment, the lab and your recent experiments."""
+    def _registry_entries(self, entity_type: str) -> List[Tuple[Any, Dict[str, Any]]]:
+        """(entry, source) for the constructs or buffers of this experiment, the lab and your recent experiments."""
         from nerd.inputs.issues import Issues
         from nerd.inputs.registry import lab_entries
         from nerd.settings.errors import SettingsError
@@ -586,7 +601,7 @@ class Draft:
 
         found: List[Tuple[Any, Dict[str, Any]]] = []
         own = Path(self.project_config.inputs_store) if self.project_config is not None else None
-        for entry in _store_constructs(own):
+        for entry in _store_registry(own, entity_type):
             found.append((entry, {"kind": "experiment"}))
         user = load_user_config()
         if user.lab_path is not None:
@@ -595,7 +610,7 @@ class Draft:
             except SettingsError:
                 lab_root = None
             for entry in lab_entries(lab_root, Issues()) if lab_root is not None else []:
-                if entry.kind == "construct":
+                if entry.kind == entity_type:
                     found.append((entry, {"kind": "lab"}))
         here = Path(self.root).resolve() if self.root is not None else None
         for recent in user.recent_projects:
@@ -605,35 +620,41 @@ class Draft:
                     continue
             except OSError:
                 continue
-            for entry in _store_constructs(root / ".nerd" / "inputs.sqlite"):
+            for entry in _store_registry(root / ".nerd" / "inputs.sqlite", entity_type):
                 found.append((entry, {"kind": "other", "experiment": recent.name or root.name, "path": str(root)}))
         return found
 
     def assign(self, entity_type: str, value: str, key: str) -> Dict[str, Any]:
-        """Point the samples that name ``value`` at a known construct (a ``key`` of :meth:`known_constructs`).
+        """Point the samples that name ``value`` at a known construct or buffer (a ``key`` of
+        :meth:`known_entries`).
 
-        A construct only another of your experiments has is staged first, with
-        its numbering, so the import copies it here (and into the lab).
+        One only another of your experiments has is staged first (a construct
+        with its numbering), so the import copies it here (and into the lab).
         """
-        if entity_type != "construct":
-            raise NerdUserError("Only a construct can be assigned this way.",
-                                hint="Type the buffer or sequencing run in its column.")
-        target = next((item for item in self.known_constructs() if item["key"] == key), None)
+        if entity_type not in ASSIGNABLE:
+            raise NerdUserError("Only a construct or a buffer can be assigned this way.",
+                                hint="Type the sequencing run in its column.")
+        label = entity_type.replace("_", " ")
+        target = next((item for item in self.known_entries(entity_type) if item["key"] == key), None)
         if target is None:
-            raise NotFoundError("No construct %r in the draft, this experiment, the lab or your other experiments."
-                                % key, hint="Reload the list of constructs.")
+            raise NotFoundError("No %s %r in the draft, this experiment, the lab or your other experiments."
+                                % (label, key), hint="Reload the list.")
+        column = ASSIGNABLE[entity_type]
         needle = str(value or "").strip().lower()
-        uids = [row.uid for row in self.sheet.rows
-                if str(row.get("construct") or "").strip().lower() == needle]
+        uids = [row.uid for row in self.sheet.rows if str(row.get(column) or "").strip().lower() == needle]
         if not uids:
-            raise NotFoundError("No sample names construct %r." % value)
+            raise NotFoundError("No sample names %s %r." % (label, value))
         staged = False
         if target["copy"]:
-            self.stage("construct", _construct_record(target))
+            record = _construct_record(target) if entity_type == "construct" else {
+                "disp_name": str(target.get("disp_name") or ""), "name": str(target.get("name") or ""),
+                "pH": target.get("ph"), "composition": str(target.get("composition") or "")}
+            self.stage(entity_type, record)
             staged = True
-        written = self.fill("construct", target["ref"], uids)["written"]
+        written = self.fill(column, target["ref"], uids)["written"]
+        picked = {k: target[k] for k in ("key", "id", "disp_name", "name", "sources")}
         return {"value": value, "ref": target["ref"], "rows": written, "staged": staged,
-                "construct": {k: target[k] for k in ("key", "id", "disp_name", "name", "sources")}}
+                "entity_type": entity_type, "entry": picked, entity_type: picked}
 
     def unstage(self, entity_type: str, value: str) -> Dict[str, Any]:
         """Drop a staged construct, buffer or sequencing run (by the name samples use)."""
@@ -1201,8 +1222,12 @@ def _construct_record(content: Mapping[str, Any]) -> Dict[str, Any]:
     return record
 
 
-def _store_constructs(store: Optional[Path]) -> List[Any]:
-    """The constructs of an inputs store, read only; none when it is missing or unreadable."""
+#: What :meth:`Draft.assign` takes, and the sheet column it fills.
+ASSIGNABLE: Dict[str, str] = {"construct": "construct", "buffer": "buffer"}
+
+
+def _store_registry(store: Optional[Path], entity_type: str) -> List[Any]:
+    """The constructs or buffers of an inputs store, read only; none when it is missing or unreadable."""
     from nerd.inputs.registry import store_entries
     from nerd.store.connect import open_store
 
@@ -1214,9 +1239,9 @@ def _store_constructs(store: Optional[Path]) -> List[Any]:
         log.debug("Could not read %s: %s", store, exc)
         return []
     try:
-        return [entry for entry in store_entries(conn) if entry.kind == "construct"]
+        return [entry for entry in store_entries(conn) if entry.kind == entity_type]
     except Exception as exc:
-        log.debug("Could not read constructs from %s: %s", store, exc)
+        log.debug("Could not read %ss from %s: %s", entity_type, store, exc)
         return []
     finally:
         conn.close()
@@ -1571,6 +1596,11 @@ def stage_files(project: ProjectLike = None, *, paths: Sequence[Any], revision: 
 def known_constructs(project: ProjectLike = None) -> Dict[str, Any]:
     """:meth:`Draft.known_constructs` (reads only)."""
     return {"constructs": open_draft(project).known_constructs()}
+
+
+def known_entries(project: ProjectLike = None, *, entity_type: str) -> Dict[str, Any]:
+    """:meth:`Draft.known_entries` (reads only)."""
+    return {"entries": open_draft(project).known_entries(entity_type)}
 
 
 def assign(project: ProjectLike = None, *, entity_type: str, value: str, key: str, revision: Optional[int],
