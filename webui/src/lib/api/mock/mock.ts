@@ -9,7 +9,7 @@
  */
 import type { Api } from "../api";
 import type {
-  CheckItem, Draft, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
+  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
   KdegContext, Ladder, Me, MutCountPayload, NmrReaction, PatternPreview, Person, Progress, ExperimentHeader, ExperimentSummary,
   Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest, Sample, SequencingRun, ServerEvent, Settings, SheetColumn,
   StageRequest, Staged, Step, StepProgress, StepSpec, Task, TimecoursePayload, Token, Tree, TreeGroup, TreeNmrReaction,
@@ -42,6 +42,26 @@ const ACTIVE = new Set(["queued", "running", "awaiting"]);
 type R = Result & { derived_from?: Id; notes?: Record<Id, string> };
 
 export interface MockOptions { me?: Id; speed?: number; background?: boolean }
+
+/** What GET /entity-fields answers (nerd/sheetbuilder/catalog.py). */
+const ENTITY_FIELDS: EntityFields = {
+  fields: {
+    construct: [
+      { name: "disp_name", label: "disp_name", required: true, help: "How samples refer to this construct." },
+      { name: "family", label: "family", required: true }, { name: "name", label: "name", required: true },
+      { name: "version", label: "version", required: true }, { name: "sequence", label: "sequence", required: true, type: "textarea" },
+    ],
+    buffer: [
+      { name: "disp_name", label: "disp_name", required: true }, { name: "name", label: "name", required: true },
+      { name: "pH", label: "pH", required: true, type: "number" }, { name: "composition", label: "composition", required: true },
+    ],
+    sequencing_run: [
+      { name: "run_name", label: "run_name", required: true }, { name: "date", label: "date (YYMMDD)", required: true },
+      { name: "sequencer", label: "sequencer", required: true }, { name: "run_manager", label: "run_manager", required: true },
+    ],
+  },
+  lookup: { construct: "disp_name", buffer: "disp_name", sequencing_run: "run_name" },
+};
 
 export class MockApi implements Api {
   readonly kind = "mock" as const;
@@ -504,9 +524,24 @@ export class MockApi implements Api {
     return {
       experiment: PROBING, revision: d.revision, owner: d.owner, saved_at: d.saved_at, source: clone(d.source), summary: null, rows: [],
       patterns: [...d.patterns], pattern_counts: [], unmatched: [], overwrite_hand_edits: false, fills: clone(d.fills), groups: null, created: false,
+      staged: { construct: [], buffer: [], sequencing_run: [] }, resolution: { construct: {}, buffer: {}, sequencing_run: {} },
     };
   }
-  private touch(): Draft { this.draft_.revision++; this.draft_.saved_at = this.now(); return clone(this.draft_); }
+  private touch(): Draft {
+    const d = this.draft_;
+    d.revision++; d.saved_at = this.now();
+    // what the server's resolution says: staged, unknown (a "bad" cell) or known
+    for (const t of ["construct", "buffer", "sequencing_run"] as EntityType[]) {
+      const key = ENTITY_FIELDS.lookup[t];
+      const staged = new Set(d.staged[t].map((r) => r[key]));
+      d.resolution[t] = {};
+      for (const r of d.rows) {
+        const v = r.cells[t].value;
+        if (v) d.resolution[t][v] = staged.has(v) ? "staged" : r.cells[t].source === "bad" ? "missing" : "db";
+      }
+    }
+    return clone(d);
+  }
   private emptyRow(): DraftRow { return { cells: Object.fromEntries(SHEET_COLUMNS.map(([k]) => [k, { value: "", source: "" }])) as DraftRow["cells"], pattern: null }; }
   private applyPatterns() {
     const d = this.draft_;
@@ -612,6 +647,40 @@ export class MockApi implements Api {
     });
     return this.touch();
   }
+  async entityFields(): Promise<EntityFields> {
+    await this.wait();
+    return clone(ENTITY_FIELDS);
+  }
+  async stageEntity(p: string, type: EntityType, record: Record<string, string>, ntRows?: NtRow[]) {
+    await this.wait();
+    void p;
+    const key = ENTITY_FIELDS.lookup[type];
+    const name = record[key] ?? "";
+    for (const f of ENTITY_FIELDS.fields[type]) if (f.required && !String(record[f.name] ?? "").trim()) throw new Error(`The new ${type.replace("_", " ")} needs ${f.name}.`);
+    const d = this.draft_;
+    d.staged[type] = [...d.staged[type].filter((r) => r[key] !== name), { ...record, ...(ntRows ? { nt_rows: ntRows } : {}) }];
+    for (const r of d.rows) if (r.cells[type].value === name && r.cells[type].source === "bad") r.cells[type].source = "hand";
+    return { draft: this.touch(), registry: (type === "sequencing_run" ? null : "added_to_lab") as RegistryStatus };
+  }
+  async unstageEntity(p: string, type: EntityType, value: string) {
+    await this.wait();
+    void p;
+    const key = ENTITY_FIELDS.lookup[type];
+    this.draft_.staged[type] = this.draft_.staged[type].filter((r) => r[key] !== value);
+    for (const r of this.draft_.rows) if (r.cells[type].value === value && r.cells[type].source === "hand") r.cells[type].source = "bad";
+    return this.touch();
+  }
+  async ntRows(p: string, sequence: string, copyFrom?: string) {
+    await this.wait();
+    void p;
+    const seq = sequence.replace(/\s+/g, "");
+    if (!seq) throw new Error("Enter the construct's sequence first.");
+    const first = seq.search(/[A-Z]/), last = seq.length - 1 - [...seq].reverse().join("").search(/[A-Z]/);
+    return {
+      source: copyFrom ? "staged" : "case",
+      nt_rows: [...seq].map((b, i) => ({ site: i + 1, base: b.toUpperCase().replace("T", "U"), base_region: first < 0 ? "1" : i < first ? "0" : i > last ? "2" : "1" })),
+    };
+  }
   async findGroups(p: string) {
     await this.wait(60);
     void p;
@@ -681,8 +750,10 @@ export class MockApi implements Api {
     this.draft_.created = true;
     const counts = { samples: this.draft_.rows.length, reaction_groups: this.draft_.groups?.length ?? 0 };
     this.log(p, "create", "experiment", p, null, counts);
+    const added_to_lab = [...this.draft_.staged.construct.map((r) => ({ kind: "construct", id: "", name: String(r.name) })),
+      ...this.draft_.staged.buffer.map((r) => ({ kind: "buffer", id: "", name: String(r.name) }))];
     this.touch();
-    return { ok: true, counts };
+    return { ok: true, counts, added_to_lab };
   }
   async writeConfig(p: string, csv: boolean) {
     await this.wait();

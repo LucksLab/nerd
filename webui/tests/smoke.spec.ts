@@ -127,7 +127,9 @@ test("create wizard: list, read names, fill, group, import", async ({ page }) =>
   await expect(view).toContainText("84 of 84 names read");
   await page.getByRole("link", { name: /Fill details/ }).first().click();
   await page.getByRole("button", { name: "Use all suggestions" }).click();
-  await page.getByRole("button", { name: /^Use 4U_wt/ }).click();
+  // each construct name the experiment doesn't know: use the one it does
+  const use = page.getByRole("button", { name: /^Use 4U_wt/ });
+  while (await use.count()) { const n = await use.count(); await use.first().click(); await expect(use).toHaveCount(n - 1); }
   await expect(page.locator("#view")).toContainText("nothing ✓");
   await page.getByRole("link", { name: /Reaction groups/ }).first().click();
   await page.getByRole("button", { name: "Find time courses" }).click();
@@ -146,6 +148,33 @@ test("create wizard: list, read names, fill, group, import", async ({ page }) =>
   await expect(page.locator(".checks7 a.bad")).toHaveCount(0);
   await page.getByRole("button", { name: `Import into ${P}` }).click();
   await expect(page.locator("#view")).toContainText("84 samples created in 12 reaction groups");
+});
+
+test("create wizard: create a construct and a sequencing run the sheet names", async ({ page }) => {
+  await open(page, `#/p/${P}/import?step=source`);
+  await page.getByRole("button", { name: "List folder and pair reads" }).click();
+  await page.getByRole("link", { name: /Extract from names/ }).first().click();
+  await page.getByRole("button", { name: "Apply to table" }).click();
+  const view = page.locator("#view");
+  await page.getByRole("link", { name: /Fill details/ }).first().click();
+  await expect(view).toContainText("Not in this experiment or the lab registry yet");
+  await page.getByRole("button", { name: /Create construct/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New construct" });
+  await dialog.getByLabel(/^family/).fill("EKC");
+  await dialog.getByLabel(/^version/).fill("1");
+  await dialog.getByLabel(/^sequence/).fill("ggaaACGUUCGAcgcuu");
+  await dialog.getByRole("button", { name: "Number from the sequence" }).click();
+  await expect(dialog).toContainText("17 bases · 4 5' primer · 8 target · 5 3' primer");
+  await dialog.screenshot({ path: "test-results/new-construct.png" });
+  await dialog.getByRole("button", { name: "Add construct" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(view).toContainText("New in this import:");
+  await page.getByRole("button", { name: "＋ Sequencing run" }).click();
+  const run = page.getByRole("dialog", { name: "New sequencing run" });
+  for (const [f, v] of [["run_name", "MiSeq_261207"], ["date", "261207"], ["sequencer", "MiSeq"], ["run_manager", "EKC"]]) await run.getByLabel(new RegExp(`^${f}`)).fill(v);
+  await run.getByRole("button", { name: "Add sequencing run" }).click();
+  await expect(view).toContainText("MiSeq_261207");
+  await page.screenshot({ path: "test-results/details-step.png", fullPage: true });
 });
 
 test("interpret compare: tick two, compare", async ({ page }) => {

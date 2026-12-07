@@ -349,8 +349,8 @@ def test_import_brings_in_the_whole_draft(root):
 
 
 def test_an_import_that_fails_its_checks_writes_nothing(root):
-    bad = dict(h.CONSTRUCT, sequence="aCGg")
-    h.ready_draft(root, construct=bad)
+    h.ready_draft(root)
+    h.spoil_construct(root, sequence="aCGg")
     before = svc.get(root)["revision"]
     refused = svc.import_samples(root, revision=before)
     assert (refused["ok"], refused["status"], refused["task_id"], refused["counts"]) == (False, "invalid", None, {})
@@ -408,3 +408,62 @@ def test_write_config_writes_the_files_create_samples_reads(root):
         svc.write_config(root, revision=None)
     assert "still need fixing" in str(refused.value)
     assert svc.write_config(root, revision=None, ignore_errors=True, csv=True)["mode"] == "csv"
+
+
+# ---------------------------------------------------------------- new entries and the lab registry
+
+def test_new_constructs_and_buffers_go_to_the_lab_registry_on_import(root, tmp_path):
+    import yaml
+
+    lab = h.join_lab(tmp_path)
+    h.ready_draft(root)
+    imported = svc.import_samples(root, revision=None)
+    assert imported["ok"] is True
+    assert sorted((item["kind"], item["name"]) for item in imported["added_to_lab"]) == [
+        ("buffer", "hepes"), ("construct", "WT")]
+    construct = yaml.safe_load(next((lab / "registry" / "constructs").glob("con_*.yaml")).read_text())
+    assert (construct["name"], construct["disp_name"], construct["sequence"]) == ("WT", "wt", "aCGu")
+    assert construct["added_by"] == h.OWNER
+    buffer = yaml.safe_load((lab / "registry" / "buffers" / "buf_hepes.yaml").read_text())
+    assert buffer["ph"] == 7.5 and buffer["components"] == [{"name": "HEPES", "concentration_m": 0.05}]
+    # Sequencing runs belong to the experiment: the lab registry has none.
+    assert not (lab / "registry" / "sequencing_runs").exists()
+
+
+def test_a_new_entry_that_clashes_with_the_lab_is_refused_when_staged(root, tmp_path):
+    from nerd.settings.services import lab_add
+
+    h.join_lab(tmp_path)
+    lab_add("buffer", name="hepes", ph=8.0)
+    lab_add("construct", name="Other", sequence="aCGu")
+    with pytest.raises(ConflictError, match=r"buffer buf_hepes is in the lab registry with different content: "
+                                            r"ph: 8.0 vs 7.5") as caught:
+        svc.stage(root, entity_type="buffer", record=h.BUFFER, revision=None)
+    assert "pick another name, or use the existing entry" in caught.value.hint
+    construct = {key: value for key, value in h.CONSTRUCT.items() if key != "nt_rows"}
+    with pytest.raises(ConflictError, match="name: 'Other' vs 'WT'") as caught:
+        svc.stage(root, entity_type="construct", record=construct, nt_rows=h.CONSTRUCT["nt_rows"], revision=None)
+    assert "this sequence is registered as 'Other'" in caught.value.hint
+    assert svc.get(root)["staged"] == {"construct": [], "buffer": [], "sequencing_run": []}
+
+    # The same content as the lab's is fine: the import uses the lab entry.
+    lab_add("buffer", name="tris", ph=8.0)
+    same = svc.stage(root, entity_type="buffer", revision=None,
+                     record={"name": "tris", "disp_name": "Tris_8", "pH": 8.0, "composition": "50 mM Tris"})
+    assert same["result"]["registry"] == "copied"
+    new = svc.stage(root, entity_type="buffer", revision=None,
+                    record={"name": "mops", "disp_name": "MOPS_7", "pH": 7.0, "composition": "50 mM MOPS"})
+    assert new["result"]["registry"] == "added_to_lab"
+
+
+def test_the_checklist_flags_a_staged_entry_the_lab_now_clashes_with(root, tmp_path):
+    from nerd.settings.services import lab_add
+
+    h.ready_draft(root)
+    h.join_lab(tmp_path)
+    assert svc.check(root)["ok"] is True
+    lab_add("buffer", name="hepes", ph=8.0)  # someone registers it differently meanwhile
+    checked = svc.check(root)
+    details = next(item for item in checked["checks"] if item["step"] == "details")
+    assert checked["ok"] is False and details["ok"] is False
+    assert "buffer buf_hepes is in the lab registry with different content: ph: 8.0 vs 7.5" in details["message"]

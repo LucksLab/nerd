@@ -25,9 +25,11 @@ module function (load, check the owner and revision, change, save):
 * names: :func:`preview_patterns` and :func:`apply_patterns` read each
   name with the first of several patterns that matches it, recording
   which one did; :func:`suggest_pattern` suggests one for a name none reads;
-* details: :func:`fill` sets a column on every row or on some, and
-  :func:`update` takes hand edits, staged constructs, buffers and
-  sequencing runs, and group labels;
+* details: :func:`fill` sets a column on every row or on some;
+  :func:`stage` and :func:`unstage` add or drop a new construct, buffer or
+  sequencing run (imported with the samples), :func:`nt_rows` seeds a new
+  construct's numbering and :func:`entity_fields` lists what each form asks;
+  :func:`update` takes hand edits, staged entities and group labels;
 * groups: :func:`find_groups` finds the time courses and
   :func:`set_ladder` gives a group its reaction times;
 * create: :func:`check` is the checklist, :func:`import_samples` imports
@@ -466,8 +468,83 @@ class Draft:
                 export_mod.validate_primer_annotations(record["nt_rows"])
             except ValueError as exc:
                 raise NerdUserError(str(exc)) from None
+        registry = None
+        if entity_type in ("construct", "buffer"):
+            checked = self.registry_plan({entity_type: [record]})
+            if checked["errors"]:
+                first = checked["errors"][0]
+                line = re.sub(r"^\w+ row \d+: ", "", str(first["line"]))
+                error = ConflictError if first.get("code") == "registry_conflict" else NerdUserError
+                raise error(line, hint=first.get("hint") or None)
+            registry = next((item["status"] for item in checked["entries"]), None)
         self.catalog.stage(entity_type, record)
-        return record
+        return dict(record, registry=registry)
+
+    def unstage(self, entity_type: str, value: str) -> Dict[str, Any]:
+        """Drop a staged construct, buffer or sequencing run (by the name samples use)."""
+        if entity_type not in ENTITY_FIELDS:
+            raise NerdUserError("Unknown entity type %r." % entity_type,
+                                hint="Unstage a construct, buffer or sequencing_run.")
+        if not self.catalog.unstage(entity_type, value):
+            raise NotFoundError("No new %s named %r in the draft." % (entity_type.replace("_", " "), value))
+        return {"entity_type": entity_type, "value": value}
+
+    def nt_rows(self, sequence: str, copy_from: Optional[str] = None) -> Dict[str, Any]:
+        """A construct's numbering for the form: from the sequence's case, or copied from another construct.
+
+        ``copy_from`` names a construct staged in the draft, in the
+        experiment or in the lab registry; its site numbers and primer-site
+        labels are kept and the bases come from ``sequence`` (same length).
+        """
+        from nerd.sheetbuilder import export as export_mod
+
+        sequence = re.sub(r"\s+", "", str(sequence or ""))
+        if not sequence:
+            raise NerdUserError("Enter the construct's sequence first.")
+        try:
+            if not copy_from:
+                return {"nt_rows": export_mod.default_nt_rows(sequence), "source": "case"}
+            template, source = self._template_rows(str(copy_from).strip())
+            return {"nt_rows": export_mod.copy_nt_row_annotations(sequence, template), "source": source}
+        except NerdUserError:
+            raise
+        except ValueError as exc:
+            raise NerdUserError(str(exc)) from None
+
+    def _template_rows(self, name: str) -> Tuple[List[Dict[str, Any]], str]:
+        from nerd.inputs import nucleotides as nt
+
+        needle = name.lower()
+        for record in self.catalog.staged.get("construct", []):
+            if needle in (str(record.get("disp_name", "")).lower(), str(record.get("name", "")).lower()):
+                if record.get("nt_rows"):
+                    return [dict(row) for row in record["nt_rows"]], "staged"
+        found = self.catalog.resolve("construct", name)
+        if found.status != "db" or not found.record:
+            raise NotFoundError("No construct named %r in the draft, the experiment or the lab registry." % name)
+        record = found.record
+        rows = self._stored_nt_rows(found.entity_id)
+        if rows:
+            return rows, "experiment"
+        # A lab registry entry: its own numbering (sites, regions), else the sequence's case.
+        own = bool(record.get("sites") or record.get("regions"))
+        expanded = nt.expand(str(record.get("sequence") or ""), record.get("sites"), record.get("regions"))
+        return ([{"site": site, "base": base, "base_region": region} for site, base, region in expanded],
+                "lab" if own else "case")
+
+    def _stored_nt_rows(self, construct_id: Any) -> List[Dict[str, Any]]:
+        from nerd.store.connect import open_store
+
+        store = Path(self.project_config.inputs_store) if self.project_config is not None else None
+        if construct_id is None or store is None or not store.is_file():
+            return []
+        conn = open_store(store, "inputs", read_only=True)
+        try:
+            return [{"site": row[0], "base": row[1], "base_region": row[2]} for row in conn.execute(
+                "SELECT site, base, base_region FROM nucleotides WHERE construct_id = ? ORDER BY site",
+                (str(construct_id),))]
+        finally:
+            conn.close()
 
     def update(self, *, label: Optional[str] = None, patterns: Optional[Sequence[str]] = None,
                label_template: Optional[str] = None, rows: Optional[Sequence[Mapping[str, Any]]] = None,
@@ -644,6 +721,14 @@ class Draft:
         """
         report = self.validation(limit=None)
         issues = [dict(item, step=_step_of(item)) for item in report["issues"]]
+        # New constructs and buffers that clash with the lab registry or the experiment.
+        try:
+            registry = self.registry_plan()
+        except NerdUserError:  # not the owner, or nothing to plan: the import will say
+            registry = {"errors": [], "entries": []}
+        issues += [{"severity": "error", "code": item.get("code") or "registry_conflict", "column": None,
+                    "row_uid": None, "message": re.sub(r"^\w+ row \d+: ", "", str(item["line"])),
+                    "hint": item.get("hint"), "step": "details"} for item in registry["errors"]]
         errors = [item for item in issues if item["severity"] == "error"]
         checks = [self._check_source(errors), self._check_names(), self._check_details(errors),
                   self._check_groups(errors)]
@@ -741,13 +826,16 @@ class Draft:
                     pass
         return sheet
 
-    def _staged_constructs(self) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _staged_constructs(self, records: Optional[Sequence[Mapping[str, Any]]] = None
+                           ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         """(the staged constructs as import rows, errors): nt_rows become sites and regions."""
         from nerd.inputs import nucleotides as nt
 
         rows: List[Dict[str, Any]] = []
         errors: List[Dict[str, Any]] = []
-        for index, record in enumerate(self.catalog.staged.get("construct", []), start=1):
+        if records is None:
+            records = self.catalog.staged.get("construct", [])
+        for index, record in enumerate(records, start=1):
             entry = {key: value for key, value in record.items() if key != "nt_rows"}
             numbering = record.get("nt_rows") or []
             if numbering:
@@ -796,6 +884,46 @@ class Draft:
         request = inputs_service._check("samples", config, self.root)
         request.task_kwargs = {"inputs": sections, "origin": sheet_path}
         return request, errors
+
+    def registry_plan(self, staged: Optional[Mapping[str, Sequence[Mapping[str, Any]]]] = None
+                      ) -> Dict[str, Any]:
+        """Check new constructs and buffers against the lab registry and the experiment.
+
+        A dry run of the import's registry part (the same check the import
+        makes, :class:`nerd.inputs.registry.RegistryView`): a construct's ID
+        comes from its sequence and a buffer's from its name, so one already
+        registered with other content (another name, pH, composition or site
+        numbering) is a conflict. ``staged`` defaults to the draft's.
+
+        Returns ``errors`` (each with a ``line`` and ``hint``) and ``entries``
+        (``{kind, id, name, status}``; status ``added_to_lab`` for a new
+        entry the import adds to the lab, ``copied`` for one the lab already
+        has identically, ``unchanged`` for one the experiment has, and
+        ``experiment_only`` when no lab is joined).
+        """
+        from nerd.services import inputs as inputs_service
+        from nerd.utils.config import LoadedConfig
+
+        staged = self.catalog.staged if staged is None else staged
+        sections: Dict[str, List[Dict[str, Any]]] = {}
+        constructs, errors = self._staged_constructs(staged.get("construct") or [])
+        if errors:
+            return {"errors": errors, "entries": []}
+        if constructs:
+            sections["constructs"] = constructs
+        buffers = [dict(record, row=index) for index, record in enumerate(staged.get("buffer") or [], start=1)]
+        if buffers:
+            sections["buffers"] = buffers
+        if not sections:
+            return {"errors": [], "entries": []}
+        data = {"run": {"label": self.label}, "create": copy.deepcopy(sections)}
+        config = LoadedConfig(data, Path(self.root) / ".nerd" / "sample-draft.yaml")
+        request = inputs_service._check("samples", config, self.root)
+        request.task_kwargs = {"inputs": sections, "origin": Path(self.root) / SAMPLES_SHEET}
+        planned = inputs_service.run_create(request, project=self.root, dry_run=True)
+        plan = planned.plan or {}
+        return {"errors": [item for item in _import_issues(plan) if item["severity"] == "error"],
+                "entries": list((plan.get("inputs") or {}).get("registry") or [])}
 
     def import_samples(self, *, person: Optional[str] = None, dry_run: bool = False) -> Dict[str, Any]:
         """Import the draft into the experiment, all or nothing (the owner only).
@@ -855,6 +983,9 @@ class Draft:
         counts = added_counts(report_dict.get("counts") or {}) if ok else {}
         result = _imported(ok, outcome.status, task_id=outcome.task_id, counts=counts, errors=errors,
                            warnings=warnings)
+        result["added_to_lab"] = [{"kind": item["kind"], "id": item["id"], "name": item["name"]}
+                                  for item in report_dict.get("registry") or []
+                                  if item.get("status") == "added_to_lab"] if ok else []
         if ok:
             from nerd.settings.user import utc_now
 
@@ -1228,6 +1359,33 @@ def fill(project: ProjectLike = None, *, column: str, value: Any, rows: Optional
          revision: Optional[int], person: Optional[str] = None) -> Dict[str, Any]:
     """:meth:`Draft.fill`, then save."""
     return _changed(project, revision, person, lambda draft: draft.fill(column, value, rows))
+
+
+def stage(project: ProjectLike = None, *, entity_type: str, record: Mapping[str, Any],
+          nt_rows: Optional[Sequence[Mapping[str, Any]]] = None, revision: Optional[int],
+          person: Optional[str] = None) -> Dict[str, Any]:
+    """:meth:`Draft.stage` (a new construct, buffer or sequencing run), then save."""
+    return _changed(project, revision, person, lambda draft: draft.stage(entity_type, record, nt_rows))
+
+
+def unstage(project: ProjectLike = None, *, entity_type: str, value: str, revision: Optional[int],
+            person: Optional[str] = None) -> Dict[str, Any]:
+    """:meth:`Draft.unstage`, then save."""
+    return _changed(project, revision, person, lambda draft: draft.unstage(entity_type, value))
+
+
+def nt_rows(project: ProjectLike = None, *, sequence: str, copy_from: Optional[str] = None) -> Dict[str, Any]:
+    """:meth:`Draft.nt_rows` (reads only)."""
+    return open_draft(project).nt_rows(sequence, copy_from)
+
+
+def entity_fields() -> Dict[str, Any]:
+    """The fields the New construct, buffer and sequencing run forms ask for, and which one samples name."""
+    from nerd.sheetbuilder.catalog import LOOKUP_FIELDS
+
+    return {"fields": copy.deepcopy(ENTITY_FIELDS),
+            "lookup": {kind: fields[0] for kind, fields in LOOKUP_FIELDS.items()},
+            "columns": {kind: column for column, kind in ENTITY_COLUMNS.items()}}
 
 
 def find_groups(project: ProjectLike = None, *, label_template: Optional[str] = None, relabel: bool = False,

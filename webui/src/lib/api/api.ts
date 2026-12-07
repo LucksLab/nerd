@@ -1,6 +1,6 @@
 /** One interface over §4 of docs/design/ui-handoff-v7.md, with two adapters: MockApi and HttpApi. */
 import type {
-  CheckItem, Draft, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
+  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
   PatternPreview, ExperimentHeader, ExperimentSummary, Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest,
   ServerEvent, Settings, Folder, NewExperiment, SheetImported, RegistryKind, SheetColumn, StageRequest, Staged, Step, StepSpec, Task, Token, Tree,
 } from "./types";
@@ -77,6 +77,14 @@ export interface Api {
   ladders(): Promise<Ladder[]>;
   /** Save a named time ladder (for the lab when you have one, else for you); answers the saved ladders. */
   saveLadder(name: string, text: string): Promise<Ladder[]>;
+  /** what the New construct, buffer and sequencing run forms ask */
+  entityFields(): Promise<EntityFields>;
+  /** add a new construct, buffer or sequencing run to the draft (created with the samples); a construct takes its numbering */
+  stageEntity(p: string, type: EntityType, record: Record<string, string>, ntRows?: NtRow[]): Promise<{ draft: Draft; registry: RegistryStatus }>;
+  /** drop one (by the name the samples use) */
+  unstageEntity(p: string, type: EntityType, value: string): Promise<Draft>;
+  /** a new construct's numbering: from the sequence's case, or copied from another construct */
+  ntRows(p: string, sequence: string, copyFrom?: string): Promise<{ nt_rows: NtRow[]; source: string }>;
   checkDraft(p: string): Promise<CheckItem[]>;
   importDraft(p: string): Promise<ImportOutcome>;
   writeConfig(p: string, csv: boolean): Promise<{ paths: string[] }>;

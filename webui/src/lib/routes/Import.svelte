@@ -5,7 +5,7 @@
    * the browser only shows the draft and sends edits.
    */
   import { untrack } from "svelte";
-  import { SHEET_COLUMNS, type CheckItem, type Draft, type DraftGroup, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
+  import { SHEET_COLUMNS, type CheckItem, type Draft, type DraftGroup, type EntityFields, type EntityType, type RegistryStatus, type ExecutorCheck, type Ladder, type SheetColumn, type Token } from "../api/types";
   import { fmtTime, parseTimes, timesText } from "../format";
   import { hrefOf, route } from "../router.svelte";
   import { ctx } from "../stores/ctx.svelte";
@@ -15,6 +15,7 @@
   import { tip } from "../components/charts/tip";
   import { toast, ui } from "../stores/ui.svelte";
   import Mark from "../components/Mark.svelte";
+  import EntityDialog from "../components/EntityDialog.svelte";
 
   const STEPS = [["source", "Source"], ["names", "Extract from names"], ["details", "Fill details"], ["groups", "Reaction groups"], ["create", "Create"]] as const;
   type StepKey = (typeof STEPS)[number][0];
@@ -197,10 +198,48 @@
     for (const f of empties) mutate(() => api().fill(p, { column: f.column, value: f.suggested }));
   }
   const badRows = $derived(draft ? draft.rows.flatMap((r, i) => (r.cells.construct.source === "bad" ? [i] : [])) : []);
-  const badConstruct = $derived(badRows.length && draft ? draft.rows[badRows[0]].cells.construct.value : "");
   /** the experiment's construct, offered for a name it doesn't know */
   const known = $derived(proj.inputs?.registry.constructs[0]?.disp_name ?? "");
-  const newEntry = (k: string) => toast({ icon: "＋", title: `New ${k}`, body: k === "construct" ? "A short form: a construct takes its sequence, and nerd labels the primer sites from the case (lowercase primers, UPPERCASE target)." : `A short form for the ${k}, saved in the experiment's inputs.` });
+
+  // new constructs, buffers and sequencing runs (0.2's "+ create"): staged in the draft, created with the samples
+  const ENT_LABEL: Record<EntityType, string> = { construct: "construct", buffer: "buffer", sequencing_run: "sequencing run" };
+  const ENT_TYPES: EntityType[] = ["construct", "buffer", "sequencing_run"];
+  let entFields = $state<EntityFields | null>(null);
+  let dialog = $state<{ type: EntityType; value: string } | null>(null);
+  /** Values the sheet names that are in neither the experiment, the lab registry nor this draft. */
+  const unknown = $derived(draft ? ENT_TYPES.flatMap((t) => Object.entries(draft!.resolution[t] ?? {})
+    .filter(([v, s]) => v && s === "missing")
+    .map(([v]) => ({ type: t, value: v, rows: draft!.rows.filter((r) => r.cells[t].value === v).length }))) : []);
+  const stagedList = $derived(draft ? ENT_TYPES.flatMap((t) => (draft!.staged[t] ?? []).map((r) => ({ type: t, value: String(r[entFields?.lookup[t] ?? (t === "sequencing_run" ? "run_name" : "disp_name")] ?? "") }))) : []);
+  const copyable = $derived(draft ? [...new Set([
+    ...(proj.inputs?.registry.constructs ?? []).map((c) => c.disp_name),
+    ...Object.entries(draft.resolution.construct ?? {}).filter(([, s]) => s !== "missing").map(([v]) => v),
+    ...(draft.staged.construct ?? []).map((r) => String(r.disp_name ?? "")),
+  ].filter(Boolean))] : []);
+  async function newEntry(type: EntityType, value = "") {
+    if (ro) return;
+    try { entFields ??= await api().entityFields(); dialog = { type, value }; }
+    catch (e) { toast({ icon: "✕", title: "Couldn't open the form", body: (e as Error).message }); }
+  }
+  /** Saved: take the draft, then open the next unknown value, as 0.2 did. */
+  const WHERE: Record<string, string> = {
+    added_to_lab: "It goes into this experiment and the lab registry when you import.",
+    copied: "The lab registry already has it, identical; the import uses that entry.",
+    unchanged: "This experiment already has it.",
+    experiment_only: "No lab is joined, so it stays in this experiment.",
+  };
+  function staged(d: Draft, registry: RegistryStatus) {
+    const was = dialog!;
+    dialog = null;
+    draft = d;
+    toast({ icon: "＋", title: `Added ${ENT_LABEL[was.type]}`, body: registry ? WHERE[registry] : "It goes into this experiment when you import." });
+    api().checkDraft(p).then((c) => (checks = c)).catch(() => {});
+    const next = unknown.find((u) => !(u.type === was.type && u.value === was.value));
+    if (next) setTimeout(() => newEntry(next.type, next.value), 200);
+  }
+  function unstage(type: EntityType, value: string) {
+    mutate(() => api().unstageEntity(p, type, value));
+  }
 
   // ---------------------------------------------------------------- groups
   const timeGroups = $derived(draft?.groups?.filter((g) => g.varies === "time") ?? []);
@@ -247,6 +286,7 @@
 
   // ---------------------------------------------------------------- create
   let created = $state<{ samples: number; reaction_groups: number } | null>(null);
+  let toLab = $state<{ kind: string; name: string }[]>([]);
   async function doImport() {
     if (ro || blocking.length) return;
     await chain;
@@ -255,6 +295,7 @@
       const r = await api().importDraft(p);
       if (!r.ok) { toast({ icon: "✕", title: "Not imported", body: (r.errors ?? []).join(" · ") }); checks = await api().checkDraft(p); return; }
       created = r.counts ?? null;
+      toLab = r.added_to_lab ?? [];
       draft = await api().draft(p);
     } catch (e) { toast({ icon: "✕", title: "Not imported", body: (e as Error).message }); }
     finally { pending--; }
@@ -451,21 +492,37 @@
         {/each}
         {#if empties.length > 1 && rows.length && !ro}<button class="btn ghost sm" onclick={fillAll}>Use all suggestions</button>{/if}
       </div>
-      {#if badRows.length}
+      {#if unknown.length}
         <div class="notice warn" style="margin-top:14px">
-          <b>Construct "{badConstruct}" isn't in this experiment</b> ({badRows.length} sample{badRows.length > 1 ? "s" : ""}).
-          {#if known}
-            <button class="btn sm" disabled={ro} onclick={() => fill("construct", known, badRows)}>Use {known}</button>
-          {/if}
-          <button class="btn sm" onclick={() => newEntry("construct")}>＋ New construct…</button>
+          <b>Not in this experiment or the lab registry yet</b>
+          <div class="col" style="gap:6px;margin-top:6px">
+            {#each unknown as u (u.type + u.value)}
+              <div class="row wrap" style="gap:6px">
+                <span>{ENT_LABEL[u.type]} <b class="mono">{u.value}</b> <span class="faint">({u.rows} sample{u.rows === 1 ? "" : "s"})</span></span>
+                <button class="btn sm primary" disabled={ro} onclick={() => newEntry(u.type, u.value)}>＋ Create {ENT_LABEL[u.type]}…</button>
+                {#if u.type === "construct" && known && known !== u.value}
+                  <button class="btn sm" disabled={ro} onclick={() => fill("construct", known, badRows.filter((i) => draft!.rows[i].cells.construct.value === u.value))}>Use {known}</button>
+                {/if}
+              </div>
+            {/each}
+          </div>
         </div>
       {/if}
       <div class="newents">
         <span class="faint">New entries:</span>
-        <button class="btn ghost sm" onclick={() => newEntry("construct")}>＋ Construct</button>
-        <button class="btn ghost sm" onclick={() => newEntry("buffer")}>＋ Buffer</button>
-        <button class="btn ghost sm" onclick={() => newEntry("sequencing run")}>＋ Sequencing run</button>
+        <button class="btn ghost sm" disabled={ro} onclick={() => newEntry("construct")}>＋ Construct</button>
+        <button class="btn ghost sm" disabled={ro} onclick={() => newEntry("buffer")}>＋ Buffer</button>
+        <button class="btn ghost sm" disabled={ro} onclick={() => newEntry("sequencing_run")}>＋ Sequencing run</button>
       </div>
+      {#if stagedList.length}
+        <div class="row wrap" style="gap:6px;margin-top:8px">
+          <span class="faint">New in this import:</span>
+          {#each stagedList as e (e.type + e.value)}
+            <span class="tag">{ENT_LABEL[e.type]} <b class="mono">{e.value}</b>
+              {#if !ro}<button class="btn ghost sm" style="padding:0 4px" aria-label="Remove {e.value}" onclick={() => unstage(e.type, e.value)}>✕</button>{/if}</span>
+          {/each}
+        </div>
+      {/if}
 
     {:else if step === "groups"}
       <h2>Group the reactions</h2>
@@ -560,6 +617,7 @@
         <div class="empty" style="text-align:left;padding:24px 0">
           <div style="font-size:24px;font-weight:600"><Mark s="completed" /> {created?.samples ?? rows.length} samples created in {created?.reaction_groups ?? draft.groups?.length ?? 0} reaction groups</div>
           <div class="muted" style="margin:6px 0 16px">They're in the sidebar, not counted yet.</div>
+          {#if toLab.length}<div class="muted" style="margin:-8px 0 16px">Added to the lab registry: {toLab.map((x) => `${x.kind} ${x.name}`).join(", ")}.</div>{/if}
           <a class="btn primary" href={hrefOf(`/p/${p}/count`, { f: "notrun" })}>Count them →</a>
         </div>
       {:else}
@@ -630,3 +688,9 @@
 {:else if !err}
   <div class="faint">Loading the draft…</div>
 {/if}
+
+{#if dialog && entFields && draft}
+  <EntityDialog experiment={p} type={dialog.type} value={dialog.value} fields={entFields} constructs={copyable}
+    onclose={() => (dialog = null)} onsaved={staged} />
+{/if}
+

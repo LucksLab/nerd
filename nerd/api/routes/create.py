@@ -12,6 +12,9 @@ UI (``nerd webui create``) and the terminal wizard share.
   or take a listing or plain names.
 * ``POST .../draft/patterns/preview`` and ``/suggest`` read only;
   ``/apply`` reads the names into their columns.
+* ``POST .../draft/stage`` and ``/unstage``: a new construct, buffer or
+  sequencing run, imported with the samples; ``/nt-rows`` (read only) seeds
+  a new construct's numbering; ``GET /entity-fields``: what each form asks.
 * ``POST .../draft/fill``, ``/groups/find``, ``/groups/{label}/ladder``.
 * ``POST .../draft/check`` (read only), ``/import`` (all or nothing) and
   ``/write-config``.
@@ -350,6 +353,62 @@ class Filled(BaseModel):
 class FillChanged(BaseModel):
     result: Filled
     draft: Draft
+
+
+class StageBody(BaseModel):
+    revision: int
+    entity_type: str = Field(description="construct, buffer or sequencing_run.")
+    record: Dict[str, Any] = Field(description="The form's fields (GET /entity-fields).")
+    nt_rows: Optional[List[Dict[str, Any]]] = Field(
+        None, description="A construct's numbering: site, base, base_region (0 5' primer, 1 target, 2 3' primer).")
+
+
+class UnstageBody(BaseModel):
+    revision: int
+    entity_type: str
+    value: str = Field(description="The name samples use (disp_name, or run_name).")
+
+
+class NtRowsBody(BaseModel):
+    sequence: str
+    copy_from: Optional[str] = Field(None, description="Copy numbering and primer-site labels from this construct.")
+
+
+class NtRows(BaseModel):
+    nt_rows: List[Dict[str, Any]]
+    source: str = Field(description="case (from the sequence's case), staged, experiment or lab.")
+
+
+class EntityFields(BaseModel):
+    fields: Dict[str, List[Dict[str, Any]]]
+    lookup: Dict[str, str] = Field(description="Per entity type, the field the sheet's column holds.")
+    columns: Dict[str, str] = Field(description="Per entity type, its sheet column.")
+
+
+@router.post("/experiments/{e}/draft/stage", response_model=DraftChanged)
+def stage(e: str, body: StageBody) -> Dict[str, Any]:
+    """Add a new construct, buffer or sequencing run to the draft; the import creates it with the samples."""
+    out = draft_service.stage(deps.experiment_root(e), entity_type=body.entity_type, record=body.record,
+                              nt_rows=body.nt_rows, revision=body.revision, person=_person())
+    return {"result": {"changed": ["staged"]}, "draft": out["draft"]}
+
+
+@router.post("/experiments/{e}/draft/unstage", response_model=DraftChanged)
+def unstage(e: str, body: UnstageBody) -> Dict[str, Any]:
+    out = draft_service.unstage(deps.experiment_root(e), entity_type=body.entity_type, value=body.value,
+                                revision=body.revision, person=_person())
+    return {"result": {"changed": ["staged"]}, "draft": out["draft"]}
+
+
+@router.post("/experiments/{e}/draft/nt-rows", response_model=NtRows)
+def nt_rows(e: str, body: NtRowsBody) -> Dict[str, Any]:
+    """A new construct's numbering: from the sequence's case, or copied from another construct (reads only)."""
+    return draft_service.nt_rows(deps.experiment_root(e), sequence=body.sequence, copy_from=body.copy_from)
+
+
+@router.get("/entity-fields", response_model=EntityFields)
+def entity_fields() -> Dict[str, Any]:
+    return draft_service.entity_fields()
 
 
 @router.post("/experiments/{e}/draft/fill", response_model=FillChanged)

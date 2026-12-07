@@ -50,7 +50,7 @@ describe("MockApi: the review loop", () => {
     const checks = await api.checkDraft(P);
     expect(checks.filter((c) => !c.ok)).toEqual([]);
     const out = await api.importDraft(P);
-    expect(out).toEqual({ ok: true, counts: { samples: 84, reaction_groups: 12 } });
+    expect(out).toEqual({ ok: true, counts: { samples: 84, reaction_groups: 12 }, added_to_lab: [] });
   });
 
   it("takes typed times for a group and saves a new ladder", async () => {
