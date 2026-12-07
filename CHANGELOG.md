@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.3.4 (2026-12-07)
+
+### Fixed
+
+- Setting up Quest left an executor nerd could not use when the lab did not
+  define `quest` yet: your SSH alias went to your user config, and `nerd run`
+  then failed with "Executor 'quest' is not defined by the experiment or the
+  lab". The web app's Quest step now adds `[executors.quest]` (preset quest,
+  account, partition) to the joined lab's `lab.toml` after a yes, and
+  `GET /setup/executor/{name}` says whether the lab defines it. In a
+  terminal, `nerd setup` asks "Add 'quest' to the shared lab file?" with yes
+  as the default, and says your settings are unused if you decline.
+
+### Added
+
+- Setup asks for the ShapeMapper image (`container_sif`) when neither the
+  experiment nor the lab sets one, offering the Lucks Lab's shared
+  `/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif`
+  (empty pulls an image instead). The web app's Quest step has the same
+  field, and `nerd executor add` takes `--container-sif PATH`.
+
 ## 0.3.3 (2026-12-07)
 
 ### Added

@@ -1,6 +1,6 @@
 /** One interface over §4 of docs/design/ui-handoff-v7.md, with two adapters: MockApi and HttpApi. */
 import type {
-  CheckItem, Draft, DryRun, ExecutorCheck, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
+  CheckItem, Draft, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
   PatternPreview, ExperimentHeader, ExperimentSummary, Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest,
   ServerEvent, Settings, Folder, NewExperiment, SheetImported, RegistryKind, SheetColumn, StageRequest, Staged, Step, StepSpec, Task, Token, Tree,
 } from "./types";
@@ -26,7 +26,11 @@ export interface Api {
   saveSetting(section: string, key: string, value: string, confirmLab?: boolean): Promise<void>;
   saveIdentity(name: string, netid: string): Promise<void>;
   joinLab(path: string): Promise<void>;
-  saveExecutorLogin(name: string, sshHost: string, netid?: string): Promise<void>;
+  /** whether the lab defines an executor yet (GET /setup/executor/NAME) */
+  executorSetupStatus(name: string): Promise<ExecutorSetupStatus>;
+  /** your SSH alias for an executor; when the lab does not define it yet, also adds it (preset, account,
+   *  partition) to lab.toml (with containerSif, the ShapeMapper image), which needs confirmLab (else the server refuses with LabWriteNotConfirmed) */
+  saveExecutorLogin(name: string, sshHost: string, netid?: string, lab?: { account?: string; partition?: string; containerSif?: string; confirmLab?: boolean }): Promise<void>;
   sshAliases(): Promise<string[]>;
   addRegistryEntry(kind: RegistryKind, fields: Record<string, string | number | string[]>): Promise<{ status: string; id: string }>;
   // tree and progress (S7)

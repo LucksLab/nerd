@@ -95,6 +95,10 @@ warn = 1000
 fail = 100"""
 
 
+#: The Lucks Lab's shared ShapeMapper image on Quest (the official v2.3 release, built with
+#: containers/shapemapper2/build-reference-sif.sh): what setup offers for ``container_sif``.
+LUCKSLAB_SHAPEMAPPER_SIF = "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif"
+
 #: Where the Lucks Lab folder sits inside each member's Dropbox.
 LUCKSLAB_IN_DROPBOX = Path("LucksLab") / "DataDrop" / "nerd_main"
 

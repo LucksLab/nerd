@@ -11,8 +11,8 @@ Call them only when :func:`nerd.prompts.interactive` is True; the commands
 check that and fall back to flags otherwise.
 
 * :func:`setup_wizard`: ``nerd setup`` in a terminal;
-* :func:`quest_branch`: SSH alias, connection test, allocation, module and
-  scratch folders, shared by ``nerd setup`` and ``nerd executor add``;
+* :func:`quest_branch`: SSH alias, connection test, allocation, module,
+  ShapeMapper image and scratch folders, shared by ``nerd setup`` and ``nerd executor add``;
 * :func:`executor_add_wizard`: ``nerd executor add`` in a terminal;
 * :func:`offer_personal_setup`: "This experiment runs jobs on Quest. Set up
   your Quest login?" on first use in a labmate's experiment (not wired into
@@ -206,6 +206,21 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
         else:
             answers.module = found["default"]
 
+    sif_owner = None
+    if defined:
+        resolved = settings.executor(name)
+        sif_owner = (resolved.fields["container_sif"].source
+                     if "container_sif" in resolved.fields else None)
+    if answers.container_sif is None and not personal_only and sif_owner in (None, "preset"):
+        from nerd.settings.lab import LUCKSLAB_SHAPEMAPPER_SIF
+
+        p.say("ShapeMapper runs from a container image. A prepared .sif on %s that everyone in "
+              "the allocation can read keeps results the same for the whole lab; with none, "
+              "nerd pulls an image into your container folder." % label)
+        answers.container_sif = p.text(
+            "ShapeMapper image on %s (a .sif path; empty to pull one)" % label,
+            default=current.get("container_sif") or LUCKSLAB_SHAPEMAPPER_SIF, allow_empty=True)
+
     def _filled(value: Any) -> Any:
         return fill(value, netid) if value and has_placeholder(value) else value
 
@@ -251,10 +266,18 @@ def quest_branch(name: str = "quest", *, settings: Settings, project: Any = None
         lab_path = settings.lab.path if settings.lab else "lab.toml"
         p.say("The shared part (%s) goes in %s, which everyone in the lab uses."
               % (", ".join(sorted(plan.shared)), lab_path))
-        confirmed = p.approve("Change the shared lab file?", yes=yes, default=False,
+        if plan.new:
+            # Without it nothing defines the executor, and the login saved below is ignored.
+            p.say("The lab does not define %r yet; until it does, nerd cannot use %s." % (name, label))
+        confirmed = p.approve("Add %r to the shared lab file?" % name if plan.new
+                              else "Change the shared lab file?", yes=yes, default=plan.new,
                               what="Changing the shared lab file")
         if not confirmed:
             plan.notes.append("Not written to the lab: %s." % ", ".join(sorted(plan.shared)))
+            if plan.new:
+                plan.notes.append("Nothing defines %r yet, so your settings for it are not used. "
+                                  "Run `nerd executor add %s --scope lab` (or inside an experiment, "
+                                  "`--scope experiment`) to add it." % (name, name))
             plan.shared = {}
             plan.scope = None
     result = save_executor(plan, project=project, settings=settings, environ=environ,

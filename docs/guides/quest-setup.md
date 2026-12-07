@@ -185,6 +185,13 @@ What each question does:
   ShapeMapper. nerd lists the modules Quest has and offers the newest.
   Choosing a different module than the lab's changes the shared `lab.toml`,
   so nerd asks before writing it (the default is no).
+- **ShapeMapper image.** Asked only when the lab's `lab.toml` (and the
+  experiment) set no `container_sif`, so it is not in the transcript above.
+  Press Enter for the Lucks Lab's shared image,
+  `/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif`
+  (see [The executor](#the-executor)); clear the line to have nerd pull an
+  image into your container folder instead. It goes in the shared
+  `lab.toml`, so nerd asks before writing it.
 - **Scratch folders.** One folder for task work and one for the ShapeMapper
   image, under `/scratch/abc123`. Quest's `/scratch` is not backed up and
   removes files after 30 days without use; nerd copies the results back to

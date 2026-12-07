@@ -127,8 +127,8 @@ def setup(
 
     In a terminal, run without --name or --netid, it asks for them, then
     for your lab folder and whether you run jobs on Quest (SSH alias,
-    connection test, allocation, Singularity module, scratch folders), and
-    ends with a short check and the next step. With --name and --netid, or
+    connection test, allocation, Singularity module, ShapeMapper image,
+    scratch folders), and ends with a short check and the next step. With --name and --netid, or
     without a terminal, it asks nothing.
     """
     from nerd.prompts import missing
@@ -491,6 +491,9 @@ def executor_add(
                                                   help="Your folder for task work on the cluster."),
     container_cache_dir: Optional[str] = typer.Option(None, "--container-cache-dir",
                                                       help="Your folder for container images."),
+    container_sif: Optional[str] = typer.Option(
+        None, "--container-sif",
+        help="A ShapeMapper image (.sif) on the cluster to use instead of pulling one (shared)."),
     scope: Optional[Scope] = typer.Option(None, "--scope",
                                           help="Where shared fields go: experiment (default in "
                                                "an experiment) or lab."),
@@ -503,11 +506,12 @@ def executor_add(
 ):
     """Add an executor, or your own settings for one the experiment or lab defines.
 
-    Shared fields (preset, type, partition, module) go to the experiment or the
+    Shared fields (preset, type, partition, module, ShapeMapper image) go to the experiment or the
     lab (--scope); personal ones (SSH alias, NetID, /scratch folders) go to
     your user config. In a terminal it asks for what is missing and, for
     Quest, finds or adds your SSH alias, tests the connection, offers the
-    newest Singularity module and creates your scratch folders. Without a
+    newest Singularity module, asks for the ShapeMapper image and creates your
+    scratch folders. Without a
     terminal it writes only what the flags say and connects to nothing:
 
         nerd executor add quest --preset quest --netid abc123 --ssh-host quest --no-input
@@ -517,7 +521,8 @@ def executor_add(
     answers = ExecutorAnswers(
         preset=preset, type=type_, ssh_host=ssh_host, netid=netid, account=account,
         partition=partition, module=module, cpus=cpus, memory=memory, time=time_limit,
-        remote_base_dir=remote_base_dir, container_cache_dir=container_cache_dir)
+        remote_base_dir=remote_base_dir, container_cache_dir=container_cache_dir,
+        container_sif=container_sif)
     scope_value = scope.value if scope else None
     try:
         selected = _project(ctx, project)

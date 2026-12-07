@@ -88,13 +88,49 @@ def test_save_to_the_lab_needs_confirmation(api_experiment, own_lab):
 def test_executor_personal_field_goes_to_the_user_config(api_experiment, own_lab):
     from nerd.settings.user import load_user_config
 
-    saved = api_experiment.client.post("/api/setup/executor", json={"name": "quest", "ssh_host": "quest-me", "netid": "ekc"})
+    saved = api_experiment.client.post("/api/setup/executor", json={"name": "quest", "ssh_host": "quest-me", "netid": "ekc", "confirm_lab": True})
     assert saved.status_code == 200, saved.text
     assert load_user_config().executors["quest"]["host"] == "quest-me"
+    # Defined now, so a second save writes only your user config and needs no confirmation.
+    assert api_experiment.client.post("/api/setup/executor", json={"name": "quest", "ssh_host": "quest-me2"}).status_code == 200
+    assert load_user_config().executors["quest"]["host"] == "quest-me2"
     again = api_experiment.client.post("/api/settings/value", params={"experiment": EXP},
                                        json={"section": "executor quest", "key": "host", "value": "quest2"})
     assert again.status_code == 200, again.text
     assert load_user_config().executors["quest"]["host"] == "quest2"
+
+
+def _drop_lab_executor(lab, name):
+    from nerd.settings.tomlio import read_toml, replace_table
+
+    path = lab / "lab.toml"
+    if name in (read_toml(path, "lab file").get("executors") or {}):
+        replace_table(path, ["executors", name], None)
+
+
+def test_setup_executor_adds_it_to_the_lab_when_nothing_defines_it(api_experiment, own_lab):
+    """The setup page's Quest step must leave a usable executor, not a login nerd ignores."""
+    from nerd.settings.tomlio import read_toml
+    from nerd.settings.user import load_user_config
+
+    _drop_lab_executor(own_lab, "quest")
+    client = api_experiment.client
+    status = client.get("/api/setup/executor/quest").json()
+    assert status["defined"] is False and status["lab"]
+    body = {"name": "quest", "ssh_host": "quest-me", "netid": "ekc", "account": "b1044", "partition": "buyin",
+            "container_sif": status["suggested_container_sif"]}
+    refused = client.post("/api/setup/executor", json=body)
+    assert refused.status_code == 400 and refused.json()["type"] == "LabWriteNotConfirmed"
+    assert "quest" not in load_user_config().executors
+    saved = client.post("/api/setup/executor", json=dict(body, confirm_lab=True))
+    assert saved.status_code == 200, saved.text
+    table = read_toml(own_lab / "lab.toml", "lab file")["executors"]["quest"]
+    assert table["preset"] == "quest" and table["account"] == "b1044" and table["partition"] == "buyin"
+    assert table["container_sif"].endswith("/shapemapper2-v2.3-release.sif")
+    assert load_user_config().executors["quest"]["host"] == "quest-me"
+    after = client.get("/api/setup/executor/quest").json()
+    assert after["defined"] is True and after["account"] == "b1044" and after["host"] == "quest-me"
+    assert after["container_sif"] == table["container_sif"]
 
 
 def test_setup_identity_and_lab(api_experiment, own_lab):

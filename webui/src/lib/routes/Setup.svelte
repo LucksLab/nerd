@@ -1,7 +1,8 @@
 <script lang="ts">
   /** First run: who you are, join the lab, Quest, done. Continue saves each step (nerd setup, nerd lab join, nerd executor add quest). */
   import { untrack } from "svelte";
-  import type { ExecutorCheck, Registry } from "../api/types";
+  import type { ApiError } from "../api/http";
+  import type { ExecutorCheck, ExecutorSetupStatus, Registry } from "../api/types";
   import { go, hrefOf, route } from "../router.svelte";
   import { api, session } from "../stores/session.svelte";
   import Mark from "../components/Mark.svelte";
@@ -21,6 +22,25 @@
   let labPath = $state(untrack(() => session.me?.lab?.path ?? "~/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"));
   let aliases = $state<string[]>([]), alias = $state("quest");
   let busy = $state(false), error = $state("");
+  /** Whether the lab defines quest yet; when it does not, Continue also adds it to lab.toml. */
+  let qs = $state<ExecutorSetupStatus | null>(null);
+  let account = $state("b1044"), partition = $state("buyin"), sif = $state("");
+  $effect(() => { if (s === 3) untrack(() => api().executorSetupStatus("quest").then((x) => {
+    qs = x; if (x.host && !aliases.length) alias = x.host;
+    sif = x.container_sif ?? x.suggested_container_sif ?? "";
+  }).catch(() => {})); });
+  const addsQuest = $derived(qs !== null && !qs.defined && qs.lab !== null);
+  /** Your alias, and (when the lab does not define quest yet) quest itself in lab.toml, after a yes. */
+  async function saveQuest() {
+    const login = (confirmLab: boolean) => api().saveExecutorLogin("quest", alias.trim(), nid.trim() || me?.netid,
+      addsQuest ? { account: account.trim(), partition: partition.trim(), containerSif: sif.trim(), confirmLab } : {});
+    try { await login(false); }
+    catch (e) {
+      if ((e as ApiError).type !== "LabWriteNotConfirmed") throw e;
+      if (!confirm(`${(e as Error).message}\n\nEveryone in the lab gets this executor. Add it?`)) throw new Error("Not saved: Quest was not added to the lab, so nerd cannot use it yet.");
+      await login(true);
+    }
+  }
   $effect(() => { untrack(() => api().sshAliases().then((a) => { aliases = a; if (a.length && !a.includes(alias)) alias = a[0]; }).catch(() => {})); });
   async function chooseLab() {
     error = "";
@@ -32,7 +52,7 @@
     try {
       if (s === 1) await api().saveIdentity(name.trim(), nid.trim());
       else if (s === 2) { await api().joinLab(labPath.trim()); reg = await api().registry().catch(() => reg); }
-      else if (s === 3) await api().saveExecutorLogin("quest", alias.trim(), nid.trim() || me?.netid);
+      else if (s === 3) await saveQuest();
       session.me = await api().me();
       go(hrefOf("/setup", { s: s + 1 }));
     } catch (e) { error = (e as Error).message; }
@@ -68,6 +88,16 @@
     {:else if s === 3}
       <h2>Quest connection</h2>
       <p class="muted">Heavy steps (ShapeMapper) run on Quest over SSH. You can skip this and do it later in Settings.</p>
+      {#if qs && !qs.defined && !qs.lab}
+        <div class="notice warn" style="margin-bottom:12px">No lab is joined, so nothing defines Quest yet: your alias is saved but not used. Go back and join the lab first.</div>
+      {:else if addsQuest}
+        <div class="notice" style="margin-bottom:12px">The lab doesn't define Quest yet. Continue adds it to <span class="mono">{qs?.lab}</span> for everyone in the lab, with this allocation and ShapeMapper image:</div>
+        <div class="row" style="margin-bottom:12px">
+          <label class="f grow"><span>Slurm account</span><input class="input mono" bind:value={account} /></label>
+          <label class="f grow"><span>Partition</span><input class="input mono" bind:value={partition} /></label>
+        </div>
+        <label class="f" style="margin-bottom:12px"><span>ShapeMapper image <span class="faint">a .sif on Quest everyone can read; empty to pull one</span></span><input class="input mono" bind:value={sif} /></label>
+      {/if}
       <label class="f"><span>SSH alias <span class="faint">found in ~/.ssh/config</span></span>{#if aliases.length}<select class="input mono" bind:value={alias}>{#each aliases as a (a)}<option>{a}</option>{/each}</select>{:else}<input class="input mono" bind:value={alias} />{/if}</label>
       <div class="row" style="margin-top:10px">
         <button class="btn" onclick={test} disabled={quest.state === "checking"}>Test connection</button>

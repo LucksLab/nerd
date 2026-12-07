@@ -128,6 +128,8 @@ class ExecutorAnswers:
     time: Optional[str] = None
     remote_base_dir: Optional[str] = None
     container_cache_dir: Optional[str] = None
+    #: A prepared ShapeMapper image on the cluster (shared); "" means pull one.
+    container_sif: Optional[str] = None
 
 
 @dataclass
@@ -218,6 +220,8 @@ def plan_executor(name: str, answers: ExecutorAnswers, *, settings: Settings, pr
             shared["type"] = executor_type(answers.type)
     if answers.partition and answers.partition != _first(current, "partition", "resources.partition"):
         shared["partition"] = answers.partition
+    if answers.container_sif and answers.container_sif != current.get("container_sif"):
+        shared["container_sif"] = answers.container_sif
     if answers.module and answers.module != preamble_module(current.get("preamble")):
         shared["preamble"] = _preamble_with(current.get("preamble"), answers.module)
 
