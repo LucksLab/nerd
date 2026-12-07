@@ -1,0 +1,2288 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+      
+        <link rel="prev" href="../task-scheduling/">
+      
+      
+        <link rel="next" href="../shapemapper-containers/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Experiments and Configuration - nerd Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="light-blue">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#experiments-and-analysis-configuration" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="nerd Documentation" class="md-header__button md-logo" aria-label="nerd Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            nerd Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Experiments and Configuration
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="light-blue"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/edr-choi/nerd" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nerd
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../quest-setup/" class="md-tabs__link">
+          
+  
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../cli/setup/" class="md-tabs__link">
+          
+  
+  
+  CLI Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/" class="md-tabs__link">
+          
+  
+  
+  Workflow Reference (generated)
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="nerd Documentation" class="md-nav__button md-logo" aria-label="nerd Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    nerd Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/edr-choi/nerd" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nerd
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quest-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quest from a Mac: setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quest-new-experiment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quest from a Mac: a new experiment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quest-local-user/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running NERD on Quest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../task-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Task Scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Experiments and Configuration
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Experiments and Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#three-levels-of-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Three levels of settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#set-up-once-per-computer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set up once per computer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#create-an-experiment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create an experiment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#experiment-file-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Experiment file schema
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#executors-shared-and-personal-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Executors: shared and personal fields
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#discovery-and-precedence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Discovery and precedence
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#yaml-paths-and-merge-behavior" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        YAML paths and merge behavior
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-a-step-with-flags" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run a step with flags
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validate-inspect-and-generate-configs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Validate, inspect, and generate configs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-the-web-interface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use the web interface
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#moving-a-02-project-to-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Moving a 0.2 project to 0.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../shapemapper-containers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Containerized ShapeMapper
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sample-organization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Create Samples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nmr-kinetics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NMR Kinetics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../probe-mutcount/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modification Counting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../probe-timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Probe Timecourses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tempgrad-fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Temperature Gradients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CLI Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    setup and experiments
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    lab
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    create
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/nmr_create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NMR reactions (nmr_create)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/nmr_kinetic_fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nmr_kinetic_fit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/mut_count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mut_count
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    timecourse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    tempgrad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/qc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QC checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/samples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    samples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/doctor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    doctor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ui (web app and API)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/db-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stores, status and queries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/output-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Output contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflow Reference (generated)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Workflow Reference (generated)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    create
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/mut_count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mut_count
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    timecourse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/nmr_kinetic_fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nmr_kinetic_fit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    tempgrad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/engines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Engines
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#three-levels-of-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Three levels of settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#set-up-once-per-computer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set up once per computer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#create-an-experiment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create an experiment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#experiment-file-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Experiment file schema
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#executors-shared-and-personal-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Executors: shared and personal fields
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#discovery-and-precedence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Discovery and precedence
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#yaml-paths-and-merge-behavior" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        YAML paths and merge behavior
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-a-step-with-flags" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run a step with flags
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validate-inspect-and-generate-configs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Validate, inspect, and generate configs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-the-web-interface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use the web interface
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#moving-a-02-project-to-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Moving a 0.2 project to 0.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="experiments-and-analysis-configuration">Experiments and analysis configuration</h1>
+<p>NERD separates stable context from scientific analysis choices:</p>
+<ul>
+<li><strong>Settings</strong> say who you are, where heavy jobs run, and which defaults and
+  QC thresholds apply. They live at three levels: the lab, you, and the
+  experiment.</li>
+<li><strong>YAML</strong> plus referenced CSV/TSV sheets says <strong>what scientific analysis
+  runs</strong>.</li>
+</ul>
+<p>Samples, reaction selections, fit parameters, outliers, run labels, and
+credentials never belong in a settings file.</p>
+<h2 id="three-levels-of-settings">Three levels of settings</h2>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>File</th>
+<th>Holds</th>
+<th>Written by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lab</td>
+<td><code>&lt;lab folder&gt;/lab.toml</code> (a folder everyone syncs, e.g. in Dropbox)</td>
+<td>shared executor fields (cluster type, Slurm account and partition, module lines, resources, container runtime), <code>[defaults.&lt;workflow&gt;]</code>, <code>[qc.&lt;workflow&gt;.&lt;check&gt;]</code> thresholds; plus the <code>registry/</code> and <code>saved/</code> folders</td>
+<td><code>nerd lab init</code>, then by hand</td>
+</tr>
+<tr>
+<td>User</td>
+<td><code>$NERD_CONFIG</code>, else <code>$XDG_CONFIG_HOME/nerd/config.toml</code>, else <code>~/.config/nerd/config.toml</code></td>
+<td>your name and NetID, the lab you joined, your personal executor fields (SSH alias, your own <code>/scratch</code> folders), recent experiments</td>
+<td><code>nerd setup</code>, <code>nerd lab join</code>, <code>nerd experiment new/open</code></td>
+</tr>
+<tr>
+<td>Experiment</td>
+<td><code>&lt;experiment&gt;/.nerd/experiment.toml</code></td>
+<td>name, owner, experiment ID, output path, experiment-only overrides</td>
+<td><code>nerd experiment new</code> (= <code>nerd init</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Precedence, most specific first:</strong> command-line flag, environment
+variable, experiment, user, lab, packaged preset. The exception is the executor
+fields that are yours (<code>host</code>, <code>netid</code>, <code>remote_base_dir</code>,
+<code>container_cache_dir</code>, <code>account</code>, <code>resources</code>): for those your user config
+comes before the experiment (flag, environment, user, experiment, lab, preset), so
+your SSH alias, <code>/scratch</code> and allocation apply in any experiment you open,
+including a labmate's. Ask nerd where any value came from:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>config<span class="w"> </span>where<span class="w"> </span>executors.quest.remote_base_dir
+nerd<span class="w"> </span>config<span class="w"> </span>where<span class="w"> </span>qc.mut_count.read_depth_median.warn
+nerd<span class="w"> </span>executor<span class="w"> </span>show<span class="w"> </span>quest
+</code></pre></div>
+
+<p>Each prints the value, its source (<code>flag</code>, <code>env</code>, <code>experiment</code>, <code>user</code>, <code>lab</code>
+or <code>preset</code>) and file, and the lower layers it overrode. Add <code>--json</code> for
+scripts.</p>
+<p>How each kind of setting combines:</p>
+<ul>
+<li><strong>Executors merge field by field.</strong> <code>executors.quest.host</code> can come from
+  your user config while <code>executors.quest.account</code> comes from the lab.
+  <code>resources</code> (and <code>env</code>) merge key by key. An executor exists when the
+  experiment or the lab defines it; an entry in your user config only sets your
+  personal fields of one of those.</li>
+<li><strong>QC thresholds replace per check.</strong> The lab's thresholds apply when the
+  experiment sets none. An experiment's <code>[qc.mut_count.read_depth_median]</code> replaces
+  the lab's whole entry for that check (both <code>warn</code> and <code>fail</code>); the lab's
+  other checks still apply. A <code>qc:</code> block in the analysis YAML then merges
+  level by level on top, as before.</li>
+<li><strong>Defaults merge key by key.</strong> <code>[defaults.&lt;workflow&gt;]</code> from the lab, then
+  the experiment, is merged under the workflow block of each analysis YAML for
+  that workflow; the YAML wins. Defaults are checked against the workflow
+  spec when loaded, are part of the scientific cache identity (as written),
+  and never add a workflow section to a config for another workflow.</li>
+<li>Everything else: the most specific layer that sets a key wins.</li>
+</ul>
+<h2 id="set-up-once-per-computer">Set up once per computer</h2>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup<span class="w"> </span>--name<span class="w"> </span><span class="s2">"Ada Lovelace"</span><span class="w"> </span>--netid<span class="w"> </span>abc123
+nerd<span class="w"> </span>lab<span class="w"> </span>join<span class="w">          </span><span class="c1"># LucksLab/DataDrop/nerd_main in your Dropbox</span>
+</code></pre></div>
+
+<p><code>nerd setup</code> writes <code>[user]</code> to your user config (pass <code>--lab PATH</code> to join a
+lab at the same time). <code>nerd lab join</code> checks that the folder has a valid
+<code>lab.toml</code>, records it, and adds you to the lab's <code>registry/people/</code>. Neither
+command prompts. See <a href="../../cli/setup/">setup</a> and <a href="../../cli/lab/">lab</a>.</p>
+<p>nerd works without either: a missing user config is empty, and with no lab
+joined the lab layer is empty. When the joined lab folder is missing or
+cannot be read (Dropbox has not synced it yet), loading an experiment prints one
+warning naming the path and goes on without the lab's executors, defaults
+and QC thresholds. A <code>lab.toml</code> that is there but invalid is an error.</p>
+<h2 id="create-an-experiment">Create an experiment</h2>
+<p>Experiment names may be any non-empty string. NERD uses the directory basename by
+default, so informal names such as <code>test</code> work without additional options.
+Lucks Lab members are encouraged to use uppercase three-letter researcher
+initials and exact numeric groups: <code>XXX.00.00.000</code>.</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>experiment<span class="w"> </span>new<span class="w"> </span>EKC.07.00.000
+<span class="nb">cd</span><span class="w"> </span>EKC.07.00.000
+</code></pre></div>
+
+<p><code>nerd experiment new</code> and <code>nerd init</code> are the same command, with the same
+options. Use <code>--name</code> to override the directory basename. For example:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>init<span class="w"> </span>analysis-root<span class="w"> </span>--name<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--existing
+</code></pre></div>
+
+<p><code>--existing</code> permits adding NERD assets to a non-empty directory but never
+permits overwriting an existing experiment. Creating an experiment writes only:</p>
+<ul>
+<li><code>.nerd/experiment.toml</code>, with <code>owner</code> (your NetID from <code>nerd setup</code>, or your
+  computer login when you have not run it) and <code>experiment_id</code> (a global
+  <code>exp_...</code> ID);</li>
+<li>the configured output directory;</li>
+<li><code>AGENTS.md</code>, when there is none; and</li>
+<li>the empty inputs store, <code>.nerd/inputs.sqlite</code>.</li>
+</ul>
+<p>The owner is the one person who imports inputs (<code>nerd create</code>). Everyone
+who runs an analysis in the experiment, the owner included, gets their own
+results file, <code>.nerd/results/&lt;netid&gt;.sqlite</code>, at their first run. See
+<a href="../../cli/db-and-query/">Stores, status and queries</a>.</p>
+<p>It also lists the experiment first in your recent experiments. Settings are read
+before anything is written, so a broken user config or lab stops creation
+with nothing left behind. Use <code>--json</code> for a machine-readable result.</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>experiment<span class="w"> </span>list<span class="w">         </span><span class="c1"># recent experiments, newest first; missing folders are flagged</span>
+nerd<span class="w"> </span>experiment<span class="w"> </span>open<span class="w"> </span>PATH<span class="w">    </span><span class="c1"># check an experiment, list it first, and summarize it</span>
+</code></pre></div>
+
+<h2 id="experiment-file-schema">Experiment file schema</h2>
+<p>The generated file is intentionally small:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">[experiment]</span>
+<span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"EKC.07.00.000"</span>
+<span class="n">owner</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"abc123"</span>
+<span class="n">experiment_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"exp_0193a5c2e1f07c3a9b5d2e4f6a8b0c1d"</span>
+<span class="n">default_executor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"local"</span>
+
+<span class="k">[paths]</span>
+<span class="n">output</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"outputs"</span>
+
+<span class="k">[executors.local]</span>
+<span class="n">type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"local"</span>
+</code></pre></div>
+
+<p>The store files are always under <code>.nerd/</code>; there is no database path to set.
+A <code>[paths].database</code> left from 0.2 is read only to find a 0.2 database to
+refuse: nerd 0.3 does not read or migrate one, so re-create the experiment with
+<code>nerd experiment new</code> and import its inputs again with <code>nerd create samples</code>. The
+experiment file may also hold <code>[containers]</code>, experiment-only
+<code>[qc.&lt;workflow&gt;.&lt;check&gt;]</code> thresholds and <code>[defaults.&lt;workflow&gt;]</code> tables.
+Ordinary commands never rewrite it.</p>
+<h2 id="executors-shared-and-personal-fields">Executors: shared and personal fields</h2>
+<p>An executor's fields split by who knows them:</p>
+<ul>
+<li><strong>Shared</strong> (the lab, or an experiment): <code>type</code>, <code>preset</code>, <code>account</code>,
+  <code>partition</code>, <code>qos</code>, <code>constraint</code>, <code>time</code>, <code>preamble</code>, <code>resources</code>,
+  <code>container_runtime</code>, <code>container_sif</code>, <code>env</code>, <code>stage_out</code>,
+  <code>shared_filesystem</code>, <code>ssh_options</code>, <code>port</code>.</li>
+<li><strong>Personal</strong> (your user config): <code>host</code> (your SSH alias), <code>netid</code>,
+  <code>remote_base_dir</code>, <code>container_cache_dir</code>, and optionally <code>account</code> and
+  <code>resources</code>.</li>
+</ul>
+<p><code>remote_base_dir</code>, <code>container_cache_dir</code> and <code>host</code> may also be set once for
+everyone in <code>lab.toml</code>. Write <code>{user}</code> where a path needs each person's NetID;
+nerd fills it in itself (remote paths are shell-quoted, so <code>$USER</code> would never
+expand). <code>{user}</code> comes from, in order: your user config's
+<code>[executors.NAME].netid</code>, its <code>[user].netid</code>, then the <code>User</code> that
+<code>ssh -G HOST</code> reports. A lab's Quest executor can then be:</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># lab.toml</span>
+<span class="k">[executors.quest]</span>
+<span class="n">preset</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"quest"</span>
+<span class="n">account</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"b1044"</span>
+<span class="n">partition</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"buyin"</span>
+</code></pre></div>
+
+<p>The packaged <code>quest</code> preset fills in the rest: <code>type = "ssh_slurm"</code>,
+<code>host = "quest"</code>, <code>remote_base_dir = "/scratch/{user}/nerd-runs"</code>,
+<code>container_runtime = "singularity"</code>,
+<code>container_cache_dir = "/scratch/{user}/nerd-container-cache"</code>, and the
+Singularity module line. A preset applies only when a layer names it. If your
+SSH alias is not <code>quest</code>, say so in your user config:</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># ~/.config/nerd/config.toml</span>
+<span class="k">[executors.quest]</span>
+<span class="n">host</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"quest-nerd"</span>
+</code></pre></div>
+
+<p>The executor name (<code>quest</code> above) is the stable name saved with samples and
+shared by the experiment. The SSH alias can differ from one computer to another.
+Besides the user config, a computer can override it with an environment
+variable, which wins over every file: convert the executor name to uppercase
+and replace punctuation with underscores.</p>
+<div class="codehilite"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">NERD_SSH_HOST_QUEST</span><span class="o">=</span>quest-login
+nerd<span class="w"> </span>webui<span class="w"> </span>create
+</code></pre></div>
+
+<p>That computer will use <code>ssh quest-login</code> everywhere the <code>quest</code> executor is
+used, including remote FASTQ listing and later analysis runs. A generic
+<code>NERD_SSH_HOST</code> override is also available when an experiment has only one remote
+executor; the profile-specific variable takes precedence when both are set.</p>
+<p>An experiment file may also define an executor completely, with literal
+personal values, as 0.2 project files did:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">[executors.quest]</span>
+<span class="n">type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"ssh_slurm"</span>
+<span class="n">host</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"quest"</span><span class="w">  </span><span class="c1"># an OpenSSH Host alias in ~/.ssh/config</span>
+<span class="n">remote_base_dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"/scratch/abc123/nerd-runs"</span>
+</code></pre></div>
+
+<p>These keep working, and nobody needs to edit them: personal fields in your
+user config beat the experiment's, so when you open a labmate's experiment your
+<code>[executors.quest]</code> <code>host</code>, <code>remote_base_dir</code> and <code>container_cache_dir</code> are
+used instead of theirs (<code>nerd executor show quest</code> shows each field's
+source). Fields your user config does not set keep the experiment's values.
+Replacing a literal NetID with <code>{user}</code>, or removing the personal keys, makes
+the experiment work for people who have no user config yet.</p>
+<p>Each <code>ssh_slurm</code> executor is also a FASTQ-location choice in the sample
+helper, for FASTQs already stored on Quest or another HPC. Test each alias
+first with
+<code>ssh -o BatchMode=yes -o RemoteCommand=none -T quest hostname</code> (substitute the
+alias). The
+sample helper does not store passwords or key paths; authentication remains in
+OpenSSH and <code>ssh-agent</code>. Restart/reconnect the helper after changing
+settings so the new location appears in the dropdown.</p>
+<p>NERD makes every SSH and rsync connection non-interactive: it disables remote
+commands configured by an interactive alias, does not allocate a terminal, and
+fails instead of displaying an authentication prompt. Therefore the executor
+does not need <code>ssh_options</code> for <code>BatchMode</code> or <code>RequestTTY</code>. Authentication must
+already work through <code>ssh-agent</code>, an unlocked key, or a reusable SSH control
+connection.</p>
+<p>Paths in <code>experiment.toml</code> are resolved relative to the experiment root; paths in
+<code>lab.toml</code> defaults relative to the lab folder. Executor profiles may use
+<code>local</code>, <code>slurm</code>, or <code>ssh_slurm</code>. SSH credentials and private keys are
+rejected in every settings file; use OpenSSH configuration and <code>ssh-agent</code>.
+Stable container runtime/cache options may be placed in <code>[containers]</code>, but
+scientific tool choices that affect a run should stay in YAML (or
+<code>[defaults]</code>) so provenance remains explicit.</p>
+<p><code>--experiment</code> accepts either the experiment root or the direct
+<code>.nerd/experiment.toml</code> path.</p>
+<h2 id="discovery-and-precedence">Discovery and precedence</h2>
+<p>The experiment resolves in this order:</p>
+<ol>
+<li>explicit <code>--experiment</code>;</li>
+<li>the experiment that contains the config file, when the command takes one;</li>
+<li>the nearest <code>.nerd/experiment.toml</code> from the current directory or its parents;</li>
+<li><code>NERD_EXPERIMENT</code>;</li>
+<li>otherwise, an actionable error. <code>nerd run</code> outside an experiment fails with
+   "No NERD experiment found. Run 'nerd init PATH --name NAME' or pass --experiment PATH."</li>
+</ol>
+<p>A config inside one experiment run from a directory inside another experiment is an
+error; pass <code>--experiment</code> to choose. 0.2's <code>--db</code> and <code>NERD_DB</code> are gone. Read-only
+commands such as <code>status</code>, <code>query</code>, <code>export</code>, <code>db info</code>, <code>task list</code>,
+<code>task show</code>, <code>task logs</code>, <code>config validate</code>, and <code>config show</code> do not create
+store files or output directories.</p>
+<p>Because discovery starts at the current directory, synchronous runs, detached
+runs, task inspection, logs, and collection all reach the same experiment's
+stores from nested directories.</p>
+<h2 id="yaml-paths-and-merge-behavior">YAML paths and merge behavior</h2>
+<p>A relative path resolves against the directory of the file it is written in:
+the analysis YAML for config values, and the CSV sheet for values inside a
+sheet (<code>fq_dir</code>, <code>nt_info</code>). There is no other base: not the working
+directory, the output directory, or <code>search_roots</code> (which is rejected). When a
+path does not exist, the error names the value as written, the file it came
+from, and the absolute path nerd tried. Explicit CLI paths keep their normal
+caller-supplied meaning.</p>
+<p>Configuration resolves as:</p>
+<ol>
+<li>stable settings from the lab, your user config and <code>experiment.toml</code>, merged
+   as described in <a href="#three-levels-of-settings">Three levels of settings</a>;</li>
+<li>analysis YAML overrides;</li>
+<li>explicit CLI overrides: <code>nerd run</code> flags (see
+   <a href="#run-a-step-with-flags">Run a step with flags</a>) and <code>--profile</code>.</li>
+</ol>
+<p>The inherited keys are <code>run.output_dir</code>, <code>run.executor</code>, named <code>executors</code>,
+stable <code>containers</code> settings, <code>qc</code> thresholds, and the <code>[defaults]</code> block for
+the workflow the YAML selects. YAML cannot redefine experiment identity. A YAML
+executor profile with the same name overrides that inherited executor field by
+field, and an explicit <code>--profile</code> selects the final executor.</p>
+<p>Experiment identity and root are excluded from the scientific config hash, so
+moving an experiment does not cause arbitrary cache misses. The
+selected effective executor profile, <code>[defaults]</code> and container runtime
+settings remain in the hash/provenance inputs, except the executor fields a
+person sets for themselves (<code>host</code>, <code>netid</code>, <code>remote_base_dir</code>,
+<code>container_cache_dir</code>, <code>account</code>, <code>resources</code>, and the
+<code>NERD_SSH_HOST_&lt;NAME&gt;</code> alias): they say where and on whose allocation a job
+runs, not what it computes, so two people running the same analysis get the
+same cache key. QC thresholds are not part of the hash either: they judge
+results without changing them. Detached
+submission writes a fully resolved YAML snapshot into the run directory, so
+retry and collection do not depend on the original working directory.</p>
+<h2 id="run-a-step-with-flags">Run a step with flags</h2>
+<p><code>nerd run STEP</code> takes a config file, flags, or both:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>run<span class="w"> </span>mut_count<span class="w"> </span>--missing<span class="w"> </span>--dry-run
+nerd<span class="w"> </span>run<span class="w"> </span>timecourse<span class="w"> </span>--groups<span class="w"> </span>70_3,75_3<span class="w"> </span>--set<span class="w"> </span><span class="nv">min_points</span><span class="o">=</span><span class="m">4</span>
+nerd<span class="w"> </span>run<span class="w"> </span>tempgrad<span class="w"> </span>configs/tempgrad.yaml<span class="w"> </span>--exclude<span class="w"> </span><span class="m">017</span>-fourU-WT-70c-a-5-p<span class="w"> </span>--force
+</code></pre></div>
+
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Sets in the step's block</th>
+<th>Steps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--missing</code></td>
+<td><code>missing_only: true</code></td>
+<td>mut_count, timecourse, nmr_kinetic_fit</td>
+</tr>
+<tr>
+<td><code>--groups A,B</code></td>
+<td><code>reaction_groups</code> (labels or <code>grp_</code> IDs)</td>
+<td>mut_count, timecourse, tempgrad</td>
+</tr>
+<tr>
+<td><code>--samples A,B</code></td>
+<td><code>samples</code> (names or <code>smp_</code> IDs)</td>
+<td>mut_count</td>
+</tr>
+<tr>
+<td><code>--exclude A,B</code></td>
+<td><code>exclude</code></td>
+<td>mut_count, timecourse, tempgrad</td>
+</tr>
+<tr>
+<td><code>--uses SUBJECT=RESULT_ID</code></td>
+<td><code>uses</code> (repeatable)</td>
+<td>timecourse, tempgrad</td>
+</tr>
+<tr>
+<td><code>--force</code></td>
+<td><code>force: true</code></td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>--set KEY=VALUE</code></td>
+<td>any key: dotted for nested keys (<code>params.n_proc=8</code>), <code>run.KEY</code> for the run block (<code>run.label=retry</code>)</td>
+<td>all</td>
+</tr>
+</tbody>
+</table>
+<p>A flag a step has no key for is an error (<code>--samples does not apply to
+timecourse</code>). <code>--set</code> values are read as YAML (<code>true</code>, <code>4</code>, <code>1e-3</code>,
+<code>[round1_free, round2_global]</code>); a value with an underscore between digits,
+such as the group label <code>70_3</code>, stays a string. A named flag wins over
+<code>--set</code> for the same key.</p>
+<p>The step's config is merged in this order, later winning:</p>
+<ol>
+<li><code>[defaults.&lt;step&gt;]</code> from the lab, then the experiment (with the experiment's
+   output folder and default executor);</li>
+<li>the config file, when there is one;</li>
+<li>the flags.</li>
+</ol>
+<p>The merged config is checked exactly like a YAML file: an unknown key, from
+the file or from <code>--set</code>, is an error with a did-you-mean. <code>--dry-run</code> prints
+each value with its source (<code>lab default</code>, <code>experiment default</code>, <code>experiment</code>,
+<code>file</code>, <code>flag</code> or <code>default</code>) before the selection; with <code>--json</code> they are
+under <code>config</code> and <code>sources</code>. Without a config file, <code>run.label</code> defaults to
+the step's name. Each real run writes its resolved config into the run
+directory (<code>.nerd-submitted-config.yaml</code>), so a flags-only run can be read
+back and repeated.</p>
+<p>With no config file, something must choose what to work on: <code>--missing</code>,
+<code>--groups</code>, <code>--samples</code>, a <code>--set</code> of a selection key, or an experiment default
+(<code>nerd defaults set timecourse missing_only=true</code>). Otherwise the run stops
+before anything is written; for mut_count the hint lists which reaction
+groups are counted and which are not.</p>
+<p><code>--detach</code> submits the run to the experiment's default executor (or
+<code>--profile NAME</code>); <code>--dry-run</code> and <code>--detach</code> do not go together.</p>
+<h2 id="validate-inspect-and-generate-configs">Validate, inspect, and generate configs</h2>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>config<span class="w"> </span>validate<span class="w"> </span>configs/create.yaml
+nerd<span class="w"> </span>config<span class="w"> </span>show<span class="w"> </span>configs/create.yaml<span class="w"> </span>--resolved
+nerd<span class="w"> </span>config<span class="w"> </span>show<span class="w"> </span>configs/create.yaml<span class="w"> </span>--resolved<span class="w"> </span>--json
+nerd<span class="w"> </span>config<span class="w"> </span>init<span class="w"> </span>mut_count<span class="w"> </span>--output<span class="w"> </span>configs/mut_count.yaml
+</code></pre></div>
+
+<p>Validation checks the root shape, known sections and keys, workflow selection,
+run label, executor references, bundled plugin/engine names, and direct input
+paths where appropriate. Unknown keys include a likely correction when one is
+available. Resolved output reports experiment ID/root, inputs store, output directory,
+config base, workflow and run label, executor, plugin/engine, resolved inputs,
+authored values, and inherited defaults. Secret-shaped values are redacted.</p>
+<p><code>nerd config init create</code> also produces a companion CSV because repeated sample
+records are clearer in a sheet than as hundreds of YAML entries. Other starter
+configs keep scientific selections and model parameters in YAML. Templates do
+not invent credentials or cluster allocations.</p>
+<h2 id="use-the-web-interface">Use the web interface</h2>
+<p>The web UI is part of every install. Launch the helper anywhere inside an
+initialized experiment:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>webui<span class="w"> </span>create
+</code></pre></div>
+
+<p>The Web UI has four focused workspaces:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>webui<span class="w"> </span>create<span class="w">  </span><span class="c1"># build sample sheets and import them into the experiment</span>
+nerd<span class="w"> </span>webui<span class="w"> </span>edit<span class="w">    </span><span class="c1"># browse the experiment's inputs (read-only for now)</span>
+nerd<span class="w"> </span>webui<span class="w"> </span>view<span class="w">    </span><span class="c1"># browse the experiment's inputs and results, read-only</span>
+nerd<span class="w"> </span>webui<span class="w"> </span>analyze<span class="w"> </span><span class="c1"># compare modification rates and inspect time courses</span>
+</code></pre></div>
+
+<p>Each workspace has its own default local address, so they can run at the same
+time: analyze uses port 8420, create 8421, edit 8422, and view 8423. Pass
+<code>--port PORT</code> to any command when you need a different address.</p>
+<p>Add <code>--experiment PATH</code> to any command when launching outside the experiment. Each
+workspace reads the experiment's store files and output directory from
+<code>.nerd/experiment.toml</code> and opens already connected; there is no database
+override. Create mode writes generated configs under <code>configs/</code>. Those configs
+inherit experiment output and executor defaults rather than copying them into
+YAML. After Generate, the <strong>Import into experiment</strong> button runs the create task
+on the generated configs (metadata first, then samples), as
+<code>nerd create samples CONFIG</code> would, and shows what each import added and
+any errors. Only the experiment owner can import; the same import runs from a
+terminal with <code>nerd create samples CONFIG</code>.</p>
+<p>Edit mode browses the experiment's inputs read-only. Editing inputs in place
+returns in a later release; until then, fix the sheet or config and import it
+again. View and Analyze modes are read-only at both the interface and API
+layers. View mode shows the inputs and everyone's results. Analyze mode
+compares up to three mut_count results in a scrollable nucleotide bar plot and
+shows one to three reaction-group time courses with their stored best fits.</p>
+<p>Draft sample-sheet state is stored in <code>.nerd/sample-draft.json</code>. Existing
+<code>.nerd_sample_draft.json</code> files are still loaded so an in-progress older draft
+is not lost. A 0.2 project is refused, as on the command line.</p>
+<h2 id="moving-a-02-project-to-03">Moving a 0.2 project to 0.3</h2>
+<p>nerd 0.3 does not read a 0.2 database and has no migration. To carry a 0.2
+analysis forward:</p>
+<ol>
+<li>create a new experiment: <code>nerd experiment new PATH --name EKC.07.00.000</code> (or
+   <code>--existing</code> to add it to a folder that has your configs and data but no
+   <code>.nerd/</code>);</li>
+<li>import the inputs again with <code>nerd create samples</code> (and <code>nerd create nmr</code>)
+   on the same create configs and sheets;</li>
+<li>update the analysis configs: <code>nerd config validate FILE</code> names each 0.2
+   key and workflow (<code>probe_timecourse</code>, <code>tempgrad_fit</code>, <code>overwrite</code>, ...)
+   with its replacement; see <code>CHANGELOG.md</code> for the full list;</li>
+<li>optionally move stable output/executor defaults from YAML into
+   <code>experiment.toml</code>, and shared executor fields into the lab's <code>lab.toml</code>; and</li>
+<li>run <code>nerd config show FILE --resolved</code> and <code>nerd executor show NAME</code> to
+   verify the result, then rerun the analyses.</li>
+</ol>
+<p>Config-driven <code>run.output_dir</code> and legacy <code>run.backend</code> remain compatible.
+<code>nerd run create</code> and <code>nerd run nmr_create</code> exit 2 and name <code>nerd create
+samples</code> and <code>nerd create nmr</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

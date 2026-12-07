@@ -1,0 +1,2257 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+      
+        <link rel="prev" href="../..">
+      
+      
+        <link rel="next" href="../quest-new-experiment/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Quest from a Mac: setup - nerd Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="light-blue">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#setting-up-nerd-on-a-mac-for-quest" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="nerd Documentation" class="md-header__button md-logo" aria-label="nerd Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            nerd Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Quest from a Mac: setup
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="light-blue"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/edr-choi/nerd" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nerd
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./" class="md-tabs__link">
+          
+  
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../cli/setup/" class="md-tabs__link">
+          
+  
+  
+  CLI Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/" class="md-tabs__link">
+          
+  
+  
+  Workflow Reference (generated)
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="nerd Documentation" class="md-nav__button md-logo" aria-label="nerd Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    nerd Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/edr-choi/nerd" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nerd
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quest from a Mac: setup
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quest from a Mac: setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#before-you-begin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Before you begin
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-install-nerd-on-your-mac" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Install nerd on your Mac
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-log-into-quest-once" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Log into Quest once
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-run-nerd-setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Run nerd setup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-join-the-lab" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Join the lab
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-check-the-web-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Check the web app
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setting-up-quest-by-hand" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting up Quest by hand
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Setting up Quest by hand">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-ssh-alias" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The SSH alias
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-executor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The executor
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Troubleshooting">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#nerd-cannot-connect-to-quest" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nerd cannot connect to Quest
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nerd-asks-for-the-quest-password-repeatedly" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nerd asks for the Quest password repeatedly
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#singularity-is-not-found" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Singularity is not found
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quest-rejects-the-job-account-or-partition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quest rejects the job account or partition
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quest-new-experiment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quest from a Mac: a new experiment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quest-local-user/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running NERD on Quest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../task-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Task Scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../experiments-and-config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Experiments and Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../shapemapper-containers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Containerized ShapeMapper
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sample-organization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Create Samples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nmr-kinetics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NMR Kinetics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../probe-mutcount/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modification Counting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../probe-timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Probe Timecourses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tempgrad-fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Temperature Gradients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CLI Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    setup and experiments
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    lab
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    create
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/nmr_create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NMR reactions (nmr_create)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/nmr_kinetic_fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nmr_kinetic_fit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/mut_count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mut_count
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    timecourse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    tempgrad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/qc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QC checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/samples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    samples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/doctor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    doctor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ui (web app and API)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/db-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stores, status and queries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/output-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Output contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflow Reference (generated)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Workflow Reference (generated)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    create
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/mut_count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mut_count
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    timecourse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/nmr_kinetic_fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nmr_kinetic_fit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    tempgrad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/engines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Engines
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#before-you-begin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Before you begin
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-install-nerd-on-your-mac" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Install nerd on your Mac
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-log-into-quest-once" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Log into Quest once
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-run-nerd-setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Run nerd setup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-join-the-lab" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Join the lab
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-check-the-web-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Check the web app
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setting-up-quest-by-hand" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting up Quest by hand
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Setting up Quest by hand">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-ssh-alias" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The SSH alias
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-executor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The executor
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Troubleshooting">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#nerd-cannot-connect-to-quest" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nerd cannot connect to Quest
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nerd-asks-for-the-quest-password-repeatedly" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nerd asks for the Quest password repeatedly
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#singularity-is-not-found" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Singularity is not found
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quest-rejects-the-job-account-or-partition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quest rejects the job account or partition
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="setting-up-nerd-on-a-mac-for-quest">Setting up nerd on a Mac for Quest</h1>
+<p>This guide is for a Mac user who already has access to Northwestern's Quest
+computing system and uses the Lucks Lab Quest allocation:</p>
+<div class="codehilite"><pre><span></span><code>account: b1044
+partition: buyin
+</code></pre></div>
+
+<p>You run nerd on your Mac. nerd sends the slow ShapeMapper work to Quest,
+checks on it, and brings the results back. You do not need ShapeMapper,
+Docker or Singularity on your Mac.</p>
+<p>You set up <strong>once per computer</strong>. After that, follow
+<a href="../quest-new-experiment/">Starting a new experiment</a> for each experiment.
+There you can work in the web app, in the Terminal, or both.</p>
+<p>The whole setup, in order:</p>
+<div class="codehilite"><pre><span></span><code>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
+ssh<span class="w"> </span>abc123@login.quest.northwestern.edu<span class="w">        </span><span class="c1"># log into Quest once, by hand</span>
+nerd<span class="w"> </span>setup<span class="w">                                     </span><span class="c1"># you, the lab, Quest</span>
+nerd<span class="w"> </span>lab<span class="w"> </span>join<span class="w">                                  </span><span class="c1"># only if you skipped the lab in setup</span>
+nerd<span class="w"> </span>ui<span class="w">                                        </span><span class="c1"># check that the web app opens</span>
+</code></pre></div>
+
+<p>Setup happens in the Terminal. The web app has first-run screens (user menu ›
+<strong>First-run setup</strong>) that show what nerd knows and test the Quest connection.
+They do not save anything yet.</p>
+<h2 id="before-you-begin">Before you begin</h2>
+<p>You need:</p>
+<ul>
+<li>your Northwestern NetID and password (and Duo);</li>
+<li>a Mac with the Terminal application (<code>Applications &gt; Utilities &gt; Terminal</code>).</li>
+</ul>
+<p>You do not need Python, git or a virtual environment: the installer brings
+its own.</p>
+<h2 id="1-install-nerd-on-your-mac">1. Install nerd on your Mac</h2>
+<p>Paste this line into Terminal:</p>
+<div class="codehilite"><pre><span></span><code>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
+</code></pre></div>
+
+<p>It asks nothing and takes about a minute. It installs
+<a href="https://docs.astral.sh/uv/">uv</a>, a small program that installs Python
+apps, if your Mac does not have it yet. uv then installs nerd, with its own
+copy of Python and everything nerd uses, kept apart from any other Python on
+your Mac. The <code>nerd</code> command goes in <code>~/.local/bin</code>. Open a new Terminal
+window, then check it:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>--version
+</code></pre></div>
+
+<p>The web app (<code>nerd ui</code>) is part of the install. You do not need Node.js, and
+there is no environment to activate.</p>
+<p><strong>Upgrading.</strong> <code>nerd upgrade --check</code> says whether a newer release is out;
+<code>nerd upgrade</code> installs it. To go back to an earlier release, run
+<code>nerd upgrade --to v0.3.0</code>; <code>nerd upgrade --to latest</code> follows the newest
+release again. The installer pins a release the same way:</p>
+<div class="codehilite"><pre><span></span><code>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span><span class="nv">NERD_VERSION</span><span class="o">=</span>v0.3.1<span class="w"> </span>sh
+</code></pre></div>
+
+<p>Running the installer again repairs a broken install. To remove nerd,
+<code>uv tool uninstall nerd</code> (your experiments and settings stay).</p>
+<p><strong>Working on nerd itself.</strong> If you change nerd's code, use a git checkout
+instead: <code>git clone https://github.com/LucksLab/nerd.git</code>, then
+<code>uv tool install --editable ./nerd</code> (or <code>pip install -e .</code> in a virtual
+environment). Update it with <code>git pull</code>; <code>nerd upgrade</code> leaves a checkout
+alone.</p>
+<h2 id="2-log-into-quest-once">2. Log into Quest once</h2>
+<p>Replace <code>abc123</code> with your lowercase NetID:</p>
+<div class="codehilite"><pre><span></span><code>ssh<span class="w"> </span>abc123@login.quest.northwestern.edu
+</code></pre></div>
+
+<p>The first connection asks whether you trust the Quest computer. Compare the
+message with Northwestern's
+<a href="https://rcdsdocs.it.northwestern.edu/systems/quest/user-guide/login/login-quest.html">Quest login instructions</a>,
+then enter <code>yes</code>. Enter your password (it does not appear while you type) and
+approve the Duo request. Then return to your Mac with <code>exit</code>.</p>
+<h2 id="3-run-nerd-setup">3. Run <code>nerd setup</code></h2>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup
+</code></pre></div>
+
+<p><code>nerd setup</code> asks a few questions. Press Enter to keep the value shown in a
+question; Ctrl-C stops at any point. A session looks like this:</p>
+<div class="codehilite"><pre><span></span><code>nerd setup: who you are, your lab, and Quest. Press Enter to keep a shown value.
+? Your full name (as labmates know you) Ada Lovelace
+? Your NetID abc123
+Found the lab folder in your Dropbox: /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
+? Lab folder (the shared Dropbox folder with lab.toml; empty to skip) /Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main
+Joining Lucks Lab: the quest executor (account b1044, partition buyin); a registry of ...
+? Do you run jobs on Quest? Yes
+
+Quest: nerd sends long jobs to Quest over SSH, as you, with your own ssh. It never asks for or stores your password.
+No Host in /Users/ada/.ssh/config reaches login.quest.northwestern.edu. nerd can add this one:
+
+Host quest
+    HostName login.quest.northwestern.edu
+    User abc123
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+    ControlMaster auto
+    ControlPath ~/.ssh/nerd-%C
+    ControlPersist 15m
+
+It holds no password. You log in yourself, once; ControlMaster then reuses that login for 15 minutes, so nerd's own connections need no password.
+? Add this block to /Users/ada/.ssh/config? Yes
+nerd could not connect to quest without a prompt: abc123@login.quest.northwestern.edu: Permission denied (...)
+Open another Terminal window and run `ssh quest` once: log in with your password (and Duo). ...
+? Try the connection again? Yes
+nerd connected to quest.
+? Use the allocation account b1044, partition buyin? Yes
+? CPUs per job 8
+? Memory per job (e.g. 32G) 32G
+? Time limit per job (HH:MM:SS) 04:00:00
+quest offers singularityce/4.3.1-gcc-8.5.0, singularity/3.8.1, apptainer/1.1.9; the newest is singularityce/4.3.1-gcc-8.5.0.
+? Singularity module to load before each job singularityce/4.3.1-gcc-8.5.0
+nerd keeps each task's work in one folder on Quest, and the ShapeMapper image in another. /scratch is not backed up; nerd copies results back.
+? Folder for task work on Quest /scratch/abc123/nerd-runs
+? Folder for container images on Quest /scratch/abc123/nerd-container-cache
+? Create these folders on Quest now (mkdir -p)? Yes
+Created (or found) /scratch/abc123/nerd-runs, /scratch/abc123/nerd-container-cache on quest.
+
+Saved to /Users/ada/.config/nerd/config.toml.
+  You: Ada Lovelace (abc123)
+  Lab: Lucks Lab (/Users/ada/LucksLab Dropbox/LucksLab/DataDrop/nerd_main)
+  Jobs: connected to quest; sbatch, squeue, sacct and scancel are available
+  Folders: /scratch/abc123/nerd-runs exists and is writable; ...
+  Containers: the ShapeMapper image is not prepared yet (hint: Run `nerd image prepare shapemapper CONFIG --profile quest` once (a large download).)
+next: nerd experiment new PATH
+</code></pre></div>
+
+<p>The ShapeMapper image is prepared with your first experiment (step 2 of
+<a href="../quest-new-experiment/">Starting a new experiment</a>). In the Lucks Lab there
+is nothing to prepare: <code>lab.toml</code> points every run at the lab's shared copy
+(see <a href="#the-executor">The executor</a>), and this line reads <code>the ShapeMapper
+image ... is readable</code>.</p>
+<p>What each question does:</p>
+<ul>
+<li><strong>Lab folder.</strong> The lab's shared folder in Dropbox, with <code>lab.toml</code>:
+  <code>LucksLab/DataDrop/nerd_main</code> inside your Dropbox folder. When Dropbox
+  syncs it, nerd finds it and offers it; press Enter. It brings the Quest
+  allocation, analysis defaults, QC thresholds and the registry of
+  constructs, buffers and probes. Leave it empty to skip (a lab is optional;
+  see step 4).</li>
+<li><strong>SSH alias.</strong> nerd connects to Quest with your Mac's own <code>ssh</code>, through a
+  <code>Host</code> alias in <code>~/.ssh/config</code>. If you already have one that reaches
+  <code>login.quest.northwestern.edu</code>, nerd lists it. Otherwise it shows the block
+  above and adds it only when you say yes. The <code>ControlMaster</code> lines let one
+  login (with your password and Duo) cover every nerd connection for 15
+  minutes. Never put your password in <code>~/.ssh/config</code> or in a nerd file.</li>
+<li><strong>Connection test.</strong> nerd runs <code>ssh -o BatchMode=yes quest true</code>, which
+  fails rather than asks for a password. When it fails, open another Terminal
+  window, run <code>ssh quest</code>, log in, and answer yes to "Try the connection
+  again?". You can also skip and run <code>nerd executor test quest</code> later.</li>
+<li><strong>Allocation and resources.</strong> The lab's account and partition, and the
+  CPUs, memory and time limit each job asks Slurm for. The starting values
+  are fine for a first run.</li>
+<li><strong>Singularity module.</strong> Singularity is how Quest runs the packaged
+  ShapeMapper. nerd lists the modules Quest has and offers the newest.
+  Choosing a different module than the lab's changes the shared <code>lab.toml</code>,
+  so nerd asks before writing it (the default is no).</li>
+<li><strong>Scratch folders.</strong> One folder for task work and one for the ShapeMapper
+  image, under <code>/scratch/abc123</code>. Quest's <code>/scratch</code> is not backed up and
+  removes files after 30 days without use; nerd copies the results back to
+  your Mac.</li>
+</ul>
+<p>Your answers go to your user config (<code>~/.config/nerd/config.toml</code>): your
+name, NetID, lab, SSH alias and folders. Nothing in it is a password. Run
+<code>nerd setup</code> again at any time: it shows your saved answers and asks whether
+to go through Quest again.</p>
+<p>Without a terminal (in a script), <code>nerd setup</code> asks nothing; give the answers
+as flags:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup<span class="w"> </span>--name<span class="w"> </span><span class="s2">"Ada Lovelace"</span><span class="w"> </span>--netid<span class="w"> </span>abc123<span class="w"> </span>--lab<span class="w"> </span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"</span>
+nerd<span class="w"> </span>executor<span class="w"> </span>add<span class="w"> </span>quest<span class="w"> </span>--preset<span class="w"> </span>quest<span class="w"> </span>--netid<span class="w"> </span>abc123<span class="w"> </span>--ssh-host<span class="w"> </span>quest<span class="w"> </span>--no-input
+</code></pre></div>
+
+<h2 id="4-join-the-lab">4. Join the lab</h2>
+<p>If you skipped the lab folder in <code>nerd setup</code>, join it now:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>lab<span class="w"> </span>join
+</code></pre></div>
+
+<p>The Lucks Lab folder is <code>LucksLab/DataDrop/nerd_main</code> inside your Dropbox
+folder (usually <code>~/LucksLab Dropbox</code>). nerd finds it there; if it does not,
+check that Dropbox syncs <code>LucksLab/DataDrop</code>, or give the folder:
+<code>nerd lab join "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"</code>.</p>
+<p>If the lab defines the Quest executor and you have not answered the Quest
+questions yet, run <code>nerd executor add quest</code>: it asks only for your own
+part (SSH alias, connection test, folders) and never changes the lab.</p>
+<p>A lab is optional: the probes <code>dms</code> and <code>etoh</code> are built in. Without a lab,
+the Quest settings go into each experiment (see
+<a href="../quest-new-experiment/">Starting a new experiment</a>). A lab maintainer creates
+the lab once with <code>nerd lab init PATH --name "Lucks Lab"</code> (see
+<a href="../../cli/lab/">lab</a>).</p>
+<h2 id="5-check-the-web-app">5. Check the web app</h2>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>ui
+</code></pre></div>
+
+<p><code>nerd ui</code> starts a small server on your Mac and opens the web app at
+<code>http://127.0.0.1:8424/</code>. The server runs only on your Mac, as you; other
+computers cannot reach it. Its Home page lists the experiments you have
+opened; it is empty until you make your first experiment. Stop the server with
+Ctrl-C in its Terminal window.</p>
+<p>In the web app:</p>
+<ul>
+<li>your name in the lower left opens a menu with <strong>Settings</strong>, which lists
+  every step default and Quest setting and where each one comes from (the
+  same as <code>nerd defaults show</code> and <code>nerd executor show quest</code>);</li>
+<li><strong>Settings › Test Quest</strong> runs the same connection check as
+  <code>nerd executor test quest</code>.</li>
+</ul>
+<p>If the port is busy, choose another with <code>nerd ui --port 8431</code>.</p>
+<p>Setup is done. Next: <a href="../quest-new-experiment/">Starting a new experiment</a>.</p>
+<h2 id="setting-up-quest-by-hand">Setting up Quest by hand</h2>
+<p><code>nerd setup</code> does all of this for you; this section explains what it writes,
+for when you prefer to do it yourself.</p>
+<h3 id="the-ssh-alias">The SSH alias</h3>
+<p>The block in <code>~/.ssh/config</code> (the folder <code>~/.ssh</code> should be <code>chmod 700</code> and
+the file <code>chmod 600</code>):</p>
+<div class="codehilite"><pre><span></span><code>Host quest
+    HostName login.quest.northwestern.edu
+    User abc123
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+    ControlMaster auto
+    ControlPath ~/.ssh/nerd-%C
+    ControlPersist 15m
+</code></pre></div>
+
+<p><code>quest</code> here is a local name. nerd's executor field <code>host</code> names it:</p>
+<div class="codehilite"><pre><span></span><code>nerd executor host: quest
+        -&gt; ~/.ssh/config: Host quest
+        -&gt; abc123@login.quest.northwestern.edu
+</code></pre></div>
+
+<p>Any name works (for example <code>quest-nerd</code>, when you already use <code>quest</code> for
+something else); tell nerd yours with <code>nerd executor add quest --ssh-host
+quest-nerd</code>. Your alias goes in your user config, so it applies in every
+experiment, including labmates' experiments, without changing them. On one
+computer, <code>NERD_SSH_HOST_QUEST=quest-login</code> overrides it for the executor
+named <code>quest</code>.</p>
+<p>Test an alias the way nerd uses it:</p>
+<div class="codehilite"><pre><span></span><code>ssh<span class="w"> </span>-o<span class="w"> </span><span class="nv">BatchMode</span><span class="o">=</span>yes<span class="w"> </span>-o<span class="w"> </span><span class="nv">RemoteCommand</span><span class="o">=</span>none<span class="w"> </span>-T<span class="w"> </span>quest<span class="w"> </span>hostname
+</code></pre></div>
+
+<p>It should print the name of a Quest login node. nerd turns off configured
+remote commands and terminal allocation for its own SSH and rsync calls, and
+never prompts for a password, so log in once first (or load a key into
+<code>ssh-agent</code>). nerd rejects passwords and key paths in its files: SSH logins
+stay in <code>~/.ssh/config</code>.</p>
+<h3 id="the-executor">The executor</h3>
+<p>The <code>quest</code> preset holds what is true for everyone on Quest (an <code>ssh_slurm</code>
+executor, the alias <code>quest</code>, Singularity, <code>/scratch/{user}/...</code> folders, where
+<code>{user}</code> becomes each person's NetID). The lab's <code>lab.toml</code> adds the
+allocation:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">[executors.quest]</span>
+<span class="n">preset</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"quest"</span>
+<span class="n">account</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"b1044"</span>
+<span class="n">partition</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"buyin"</span>
+<span class="n">container_sif</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif"</span>
+</code></pre></div>
+
+<p><code>container_sif</code> is the lab's shared ShapeMapper image on Quest: the official
+ShapeMapper2 v2.3 release, unmodified, with its own Bowtie2 and BBMerge, so its
+results match the native install in <code>/projects/b1044/Software/shapemapper2-2.3</code>
+file for file. Anyone in the <code>b1044</code> group can read it, so nobody needs
+registry access or a copy of their own. Each run records the file and its
+SHA-256 (<code>.nerd-container-provenance.json</code> and <code>core_container_provenance</code>).
+The image is for use inside the lab only (see
+<code>containers/shapemapper2/COMPLIANCE.md</code>).</p>
+<p>To rebuild it (no root needed), on a Quest login node:</p>
+<div class="codehilite"><pre><span></span><code>module<span class="w"> </span>load<span class="w"> </span>singularityce/4.3.1-gcc-8.5.0
+containers/shapemapper2/build-reference-sif.sh<span class="w"> </span>/scratch/<span class="nv">$USER</span>/shapemapper2-v2.3-release.sif
+</code></pre></div>
+
+<p>then copy the file into <code>/projects/b1044/Software/nerd-containers/shapemapper2/</code>
+under a new name (read-only), update the <code>README.txt</code> there, and change this
+line. Leave the old file for the runs that recorded it.</p>
+<p><code>nerd executor show quest</code> lists every field with where it comes from, and
+<code>nerd config where executors.quest.account</code> explains one. To set fields
+yourself:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>executor<span class="w"> </span>add<span class="w"> </span>quest<span class="w"> </span>--ssh-host<span class="w"> </span>quest-nerd<span class="w"> </span>--no-input<span class="w">           </span><span class="c1"># your alias</span>
+nerd<span class="w"> </span>executor<span class="w"> </span>add<span class="w"> </span>quest<span class="w"> </span>--module<span class="w"> </span>singularity/3.8.1<span class="w"> </span>--scope<span class="w"> </span>experiment<span class="w"> </span>--no-input
+ssh<span class="w"> </span>quest<span class="w"> </span><span class="s1">'mkdir -p /scratch/$USER/nerd-runs /scratch/$USER/nerd-container-cache'</span>
+</code></pre></div>
+
+<p>Find the available Singularity modules with <code>ssh quest module spider
+singularity</code>.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<h3 id="nerd-cannot-connect-to-quest">nerd cannot connect to Quest</h3>
+<p><code>nerd executor test quest</code> (or <strong>Test Quest</strong> in the web app) says <code>cannot
+connect</code>. nerd never types a password, so log in once yourself, in another
+Terminal window:</p>
+<div class="codehilite"><pre><span></span><code>ssh<span class="w"> </span>quest
+</code></pre></div>
+
+<p>then test again. If <code>ssh quest</code> itself fails, try the full address,
+<code>ssh abc123@login.quest.northwestern.edu</code>, and check that the NetID is
+lowercase and the <code>Host quest</code> block is in <code>~/.ssh/config</code>.
+<code>nerd executor show quest</code> shows which alias nerd uses and where it was set.
+For account or password problems, contact Quest support at
+<code>quest-help@northwestern.edu</code>.</p>
+<h3 id="nerd-asks-for-the-quest-password-repeatedly">nerd asks for the Quest password repeatedly</h3>
+<p>nerd itself never asks; your <code>ssh</code> does. Check that the <code>ControlMaster</code>,
+<code>ControlPath</code> and <code>ControlPersist</code> lines are in the <code>Host</code> block. A new login
+after the 15-minute reuse period is expected.</p>
+<h3 id="singularity-is-not-found">Singularity is not found</h3>
+<p><code>nerd executor test quest</code> fails on <code>runtime</code>. Run <code>nerd executor add quest</code>
+again: it lists the modules Quest has now. Or set one yourself, for one
+experiment:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>executor<span class="w"> </span>add<span class="w"> </span>quest<span class="w"> </span>--module<span class="w"> </span>singularityce/4.3.1-gcc-8.5.0<span class="w"> </span>--scope<span class="w"> </span>experiment<span class="w"> </span>--no-input
+</code></pre></div>
+
+<h3 id="quest-rejects-the-job-account-or-partition">Quest rejects the job account or partition</h3>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>config<span class="w"> </span>where<span class="w"> </span>executors.quest.account
+nerd<span class="w"> </span>config<span class="w"> </span>where<span class="w"> </span>executors.quest.partition
+</code></pre></div>
+
+<p>show the values and where they come from. If they read <code>b1044</code> and <code>buyin</code>,
+ask a lab member to confirm that your Quest user has access to the Lucks Lab
+allocation. To use an allocation of your own, <code>nerd executor add quest
+--account bXXXX --no-input</code> (it goes in your user config).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

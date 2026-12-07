@@ -1,0 +1,2264 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+      
+        <link rel="prev" href="../export/">
+      
+      
+        <link rel="next" href="../samples/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>QC checks - nerd Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="light-blue">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#qc-checks" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="nerd Documentation" class="md-header__button md-logo" aria-label="nerd Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            nerd Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              QC checks
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="light-blue"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/edr-choi/nerd" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nerd
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guides/quest-setup/" class="md-tabs__link">
+          
+  
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../setup/" class="md-tabs__link">
+          
+  
+  
+  CLI Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/" class="md-tabs__link">
+          
+  
+  
+  Workflow Reference (generated)
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="nerd Documentation" class="md-nav__button md-logo" aria-label="nerd Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    nerd Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/edr-choi/nerd" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nerd
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/quest-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quest from a Mac: setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/quest-new-experiment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quest from a Mac: a new experiment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/quest-local-user/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running NERD on Quest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/task-scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Task Scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/experiments-and-config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Experiments and Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/shapemapper-containers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Containerized ShapeMapper
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/sample-organization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Create Samples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/nmr-kinetics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NMR Kinetics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/probe-mutcount/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modification Counting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/probe-timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Probe Timecourses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/tempgrad-fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Temperature Gradients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CLI Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    setup and experiments
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    lab
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    create
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nmr_create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NMR reactions (nmr_create)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nmr_kinetic_fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nmr_kinetic_fit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mut_count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mut_count
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    timecourse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    tempgrad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QC checks
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QC checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#statuses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Statuses
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setting-thresholds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting thresholds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-thresholds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review thresholds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#per-run-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Per-run files
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#nerd-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nerd status
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check catalog
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Check catalog">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#create" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        create
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#mut_count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        mut_count
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#timecourse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        timecourse
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nmr_kinetic_fit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nmr_kinetic_fit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tempgrad" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        tempgrad
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../samples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    samples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../doctor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    doctor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ui (web app and API)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../db-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stores, status and queries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../output-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Output contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflow Reference (generated)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Workflow Reference (generated)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    create
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/mut_count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mut_count
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    timecourse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/nmr_kinetic_fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nmr_kinetic_fit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    tempgrad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/engines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Engines
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#statuses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Statuses
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setting-thresholds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting thresholds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-thresholds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review thresholds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#per-run-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Per-run files
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#nerd-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nerd status
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check catalog
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Check catalog">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#create" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        create
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#mut_count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        mut_count
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#timecourse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        timecourse
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nmr_kinetic_fit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nmr_kinetic_fit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tempgrad" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        tempgrad
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="qc-checks">QC checks</h1>
+<p>Every run reports named quality checks, so "completed" means the results can
+be trusted, not only that the code finished. Each check records what nerd
+observed, the item it describes (a reaction group and round, a sample, an NMR
+reaction, a tempgrad series) and, when you set one, the threshold.</p>
+<p><strong>No check a run observes ships with a threshold.</strong> Until you configure one,
+a check reports its observed value with status <code>not_configured</code> and never
+changes the run's status. Selection options such as
+<code>global_filters.r2_threshold</code> or <code>min_points</code> choose which data are fitted;
+they are not QC thresholds. The exception is the five
+<a href="#review-thresholds">review thresholds</a>, which the web review uses and no run
+observes.</p>
+<h2 id="statuses">Statuses</h2>
+<table>
+<thead>
+<tr>
+<th>Check status</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>not_configured</code></td>
+<td>No threshold is set; the observed value is reported only.</td>
+</tr>
+<tr>
+<td><code>pass</code></td>
+<td>The observed value meets every configured level.</td>
+</tr>
+<tr>
+<td><code>warn</code></td>
+<td>The value is past the <code>warn</code> level (or nothing could be observed). The run becomes <code>completed_with_warnings</code> (exit 3).</td>
+</tr>
+<tr>
+<td><code>fail</code></td>
+<td>The value is past the <code>fail</code> level. The run becomes <code>failed_qc</code> (exit 1); its results are kept in your results file with status <code>failed_qc</code>, and reads skip them.</td>
+</tr>
+</tbody>
+</table>
+<p>Each check has a fixed direction, shown as <code>comparator</code>: <code>&gt;=</code> means higher
+values pass (for example <code>r2_median</code>), <code>&lt;=</code> means lower values pass (for
+example <code>kdeg_max</code>). See <a href="../output-contract/">the output contract</a> for the
+full status and exit-code table.</p>
+<h2 id="setting-thresholds">Setting thresholds</h2>
+<p>Thresholds can be set lab-wide in <code>lab.toml</code>, experiment-wide in
+<code>.nerd/experiment.toml</code>, and per config in the workflow block's <code>qc:</code> mapping.
+Each check takes <code>warn</code> and/or <code>fail</code>; a few also take a parameter that
+defines what they observe (<code>floor</code>). An experiment's entry for a check replaces
+the lab's; a per-config value replaces the experiment value for the same check
+and level. Unknown check names or keys are rejected with a suggestion, and
+the 0.2 workflow names (<code>[qc.probe_timecourse]</code>, <code>[qc.tempgrad_fit]</code>) are
+errors that name <code>timecourse</code> and <code>tempgrad</code>.</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># .nerd/experiment.toml -- the numbers below are PLACEHOLDERS, not recommendations.</span>
+<span class="k">[qc.timecourse.r2_median]</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.0</span><span class="w">   </span><span class="c1"># PLACEHOLDER</span>
+<span class="n">fail</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.0</span><span class="w">   </span><span class="c1"># PLACEHOLDER</span>
+
+<span class="k">[qc.timecourse.r2_floor_fraction]</span>
+<span class="n">floor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.0</span><span class="w">  </span><span class="c1"># PLACEHOLDER: the R^2 a site must reach to count</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.0</span><span class="w">   </span><span class="c1"># PLACEHOLDER: minimum fraction of sites at or above floor</span>
+
+<span class="k">[qc.timecourse.sites_best_before_constrained]</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w">     </span><span class="c1"># PLACEHOLDER</span>
+
+<span class="k">[qc.mut_count.read_depth_median]</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w">     </span><span class="c1"># PLACEHOLDER</span>
+
+<span class="k">[qc.mut_count.below_depth_floor_fraction]</span>
+<span class="n">floor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w">    </span><span class="c1"># PLACEHOLDER: the read depth a nucleotide must reach</span>
+<span class="n">fail</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.0</span><span class="w">   </span><span class="c1"># PLACEHOLDER</span>
+</code></pre></div>
+
+<div class="codehilite"><pre><span></span><code><span class="c1"># In a workflow config -- PLACEHOLDER values.</span>
+<span class="nt">timecourse</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">reaction_groups</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"70_3"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"75_3"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"80_3"</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">qc</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">kdeg_max</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">fail</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.0</span><span class="w">   </span><span class="c1"># PLACEHOLDER</span>
+</code></pre></div>
+
+<p>QC thresholds are not part of the cache identity: changing one does not rerun
+an identical config with identical inputs. That holds for a <code>failed_qc</code>
+result too: rerunning the same config is a cache hit (<code>cached</code>). To re-judge
+a result under a new threshold, stricter or relaxed, set <code>force: true</code>; the
+run makes a new version.</p>
+<h2 id="review-thresholds">Review thresholds</h2>
+<p>The web review (<code>nerd ui</code>) judges a timecourse result with five checks that
+no run observes, so they never change a result's status; they colour the
+k_deg card and choose the suggested outliers. They are the only checks with
+packaged defaults (D4), and <code>nerd lab init</code> writes them into <code>lab.toml</code>:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">[qc.timecourse.residual_outlier_sd]</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">3.0</span><span class="w">    </span><span class="c1"># PLACEHOLDER until Edric supplies the outlier threshold</span>
+
+<span class="k">[qc.timecourse.kdeg_ci95_rel]</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.3</span><span class="w">    </span><span class="c1"># 95% interval of the global k_deg wider than +-30 %</span>
+
+<span class="k">[qc.timecourse.global_sites_fraction]</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.5</span><span class="w">    </span><span class="c1"># fewer than half of the group's sites in the global fit</span>
+
+<span class="k">[qc.timecourse.global_chi2_red]</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1.5</span><span class="w">    </span><span class="c1"># reduced chi-squared of the global fit above 1.5</span>
+
+<span class="k">[qc.timecourse.kdeg_reference_fold]</span>
+<span class="n">warn</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">2.0</span><span class="w">    </span><span class="c1"># global k_deg outside 0.5-2x of the chosen k_deg reference</span>
+</code></pre></div>
+
+<p>Each threshold the review shows says where it came from: <code>experiment</code>
+(<code>.nerd/experiment.toml</code>), <code>lab</code> (<code>lab.toml</code>) or <code>default</code> (nerd's packaged
+number, when neither sets the check). As with every check, an experiment's
+table replaces the lab's for that check. <code>nerd settings where
+qc.timecourse.kdeg_ci95_rel.warn</code> reports the same source.</p>
+<ul>
+<li><code>residual_outlier_sd</code> is a <strong>placeholder</strong>: 3 residual SDs stands in until
+  Edric revises it. A point whose residual is larger is suggested, never
+  dropped on its own.</li>
+<li><code>global_chi2_red</code> reads <code>qc:chi2_red</code>, which the global rounds record: the
+  round's residual variance divided by the free round's pooled residual
+  variance over the same sites. The fits are unweighted, so a plain
+  SSE/dof would be in fmod units; this ratio is about 1 when one k_deg fits
+  as well as a k_deg per site.</li>
+<li><code>kdeg_reference_fold</code> is only observed once the person has chosen a k_deg
+  reference (a <code>kdeg_seed</code> use); nerd never picks one.</li>
+</ul>
+<h2 id="per-run-files">Per-run files</h2>
+<p>Every finished run writes two files into its run directory
+(<code>outputs/&lt;label&gt;/&lt;workflow&gt;/&lt;workflow&gt;_&lt;time&gt;__cfg-&lt;hash7&gt;/</code>), and lists
+them under <code>artifacts</code> as <code>qc_json</code> and <code>report_html</code>:</p>
+<ul>
+<li><code>qc.json</code>: the task ID, the checks, the thresholds in force, the counts,
+  observed distributions and a per-entity status (<code>entities.reaction_group</code>,
+  <code>entities.sample</code>, <code>entities.nmr_reaction</code>, <code>entities.series</code>), each with
+  its <code>result_id</code>, result <code>status</code>, <code>qc_status</code> and whether it was <code>cached</code>.</li>
+<li><code>report.html</code>: one self-contained page with the check table and plots drawn
+  as inline SVG: fits over data and residuals for the lowest-R^2 sites of each
+  reaction group (<code>timecourse</code>), read depth along the construct for each
+  sample (<code>mut_count</code>), Arrhenius lines or two-state melt curves
+  (<code>tempgrad</code>) and fitted rate constants by temperature
+  (<code>nmr_kinetic_fit</code>).</li>
+</ul>
+<p>Each result also keeps its own checks, so <code>v_results</code> shows <code>qc_warn</code> and
+<code>qc_fail</code> per result.</p>
+<p><code>nerd task show</code> reads <code>qc.json</code> and lists flagged checks; <code>--json</code> includes
+all checks.</p>
+<h2 id="nerd-status"><code>nerd status</code></h2>
+<p><code>nerd status</code> prints a matrix of reaction groups by <code>mut_count</code>,
+<code>timecourse</code> and <code>tempgrad</code>, followed by the NMR reactions with their fit.
+Each cell shows its review progress: <code>✓</code> (accepted), <code>●</code> (ran, waiting for a
+verdict), <code>⚠</code> (ran with warnings), <code>◐</code> (partial), <code>…</code> (running), <code>✗</code>
+(failed, nothing usable), <code>·</code> (not run) or <code>⊘</code> (excluded). A mut_count result
+that completed with no QC warning counts as accepted; a warning needs someone
+to accept it. A <code>timecourse</code> cell also shows the most advanced round its fits
+reached: <code>C</code> (constrained), <code>G</code> (global or global profiled) or <code>F</code> (free), for
+example <code>●C</code> or <code>✓G</code>, and <code>*</code> when it is stale. <code>--json</code> returns the same
+data. See <a href="../db-and-query/">Stores, status and queries</a> for the full legend.</p>
+<div class="codehilite"><pre><span></span><code>Reaction groups
+group ┃ varies ┃ temp °C ┃ mut_count ┃ timecourse ┃ tempgrad ┃ latest
+70_3  │ time   │ 70      │ ✓ 7/7     │ ✓C         │ ●        │ abc123 v1
+75_3  │ time   │ 75      │ ✓ 7/7     │ ●C         │ ●        │ abc123 v1
+
+NMR reactions
+reaction      ┃ type ┃ temp °C ┃ fit ┃ k         ┃ units   ┃ r2     ┃ tempgrad ┃ latest
+ATP_20C_rep1  │ add  │ 20      │ ●   │ 0.0008566 │ 1/(M·s) │ 0.9937 │ ●        │ abc123 v1
+</code></pre></div>
+
+<h2 id="check-catalog">Check catalog</h2>
+<h3 id="create">create</h3>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Passes when</th>
+<th>Observes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>group_time_points</code></td>
+<td>observed &gt;= threshold</td>
+<td>Distinct treated reaction times in each reaction group touched by the import.</td>
+</tr>
+<tr>
+<td><code>group_untreated_controls</code></td>
+<td>observed &gt;= threshold</td>
+<td>Untreated (treated = 0) reactions in each reaction group touched by the import.</td>
+</tr>
+<tr>
+<td><code>fastq_missing_or_empty</code></td>
+<td>observed &lt;= threshold</td>
+<td>Local FASTQ files in the import that are missing or 0 bytes.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="mut_count">mut_count</h3>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Passes when</th>
+<th>Observes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>read_depth_median</code></td>
+<td>observed &gt;= threshold</td>
+<td>Median per-site read depth of each sample (mut_count_values.read_depth).</td>
+</tr>
+<tr>
+<td><code>read_depth_min</code></td>
+<td>observed &gt;= threshold</td>
+<td>Minimum per-nucleotide read depth of each sample.</td>
+</tr>
+<tr>
+<td><code>zero_depth_fraction</code></td>
+<td>observed &lt;= threshold</td>
+<td>Fraction of a sample's nucleotides with read depth 0.</td>
+</tr>
+<tr>
+<td><code>below_depth_floor_fraction</code></td>
+<td>observed &lt;= threshold</td>
+<td>Fraction of a sample's nucleotides with read depth below <code>floor</code> (set <code>floor</code>; without it nothing is observed). Parameter: <code>floor</code>.</td>
+</tr>
+<tr>
+<td><code>untreated_to_treated_rate_ratio</code></td>
+<td>observed &lt;= threshold</td>
+<td>Median untreated mutation rate divided by median treated mutation rate in each reaction group (modrate, latest run per sample).</td>
+</tr>
+<tr>
+<td><code>sequence_mismatches</code></td>
+<td>observed &lt;= threshold</td>
+<td>Profiles skipped because their sequence did not match the construct.</td>
+</tr>
+<tr>
+<td><code>samples_skipped</code></td>
+<td>observed &lt;= threshold</td>
+<td>Requested samples whose results were not ingested.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="timecourse">timecourse</h3>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Passes when</th>
+<th>Observes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>round_success_rate</code></td>
+<td>observed &gt;= threshold</td>
+<td>Fraction of a group's sites fitted successfully in a per-site round.</td>
+</tr>
+<tr>
+<td><code>r2_median</code></td>
+<td>observed &gt;= threshold</td>
+<td>Median per-site R^2 in a per-site round.</td>
+</tr>
+<tr>
+<td><code>r2_floor_fraction</code></td>
+<td>observed &gt;= threshold</td>
+<td>Fraction of a round's sites with R^2 &gt;= <code>floor</code> (set <code>floor</code>; without it nothing is observed). Parameter: <code>floor</code>.</td>
+</tr>
+<tr>
+<td><code>global_fit_r2</code></td>
+<td>observed &gt;= threshold</td>
+<td>R^2 of a round's global fit (qc:r2).</td>
+</tr>
+<tr>
+<td><code>kdeg_rel_error</code></td>
+<td>observed &lt;= threshold</td>
+<td>Relative error of the round's global kdeg (log_kdeg_err, the first-order relative error of kdeg).</td>
+</tr>
+<tr>
+<td><code>kdeg_error_missing</code></td>
+<td>observed &lt;= threshold</td>
+<td>1 when a round produced a global kdeg without a finite error, else 0.</td>
+</tr>
+<tr>
+<td><code>kdeg_max</code></td>
+<td>observed &lt;= threshold</td>
+<td>Largest kdeg (global or per site) produced by a round.</td>
+</tr>
+<tr>
+<td><code>kobs_max</code></td>
+<td>observed &lt;= threshold</td>
+<td>Largest per-site kobs produced by a round.</td>
+</tr>
+<tr>
+<td><code>profiled_kdeg_at_bound</code></td>
+<td>observed &lt;= threshold</td>
+<td>1 when the profiled round's log_kdeg landed on its search bound, else 0.</td>
+</tr>
+<tr>
+<td><code>sites_skipped_min_points</code></td>
+<td>observed &lt;= threshold</td>
+<td>Sites of a group skipped because they had fewer than min_points time points.</td>
+</tr>
+<tr>
+<td><code>sites_best_before_constrained</code></td>
+<td>observed &lt;= threshold</td>
+<td>Sites of a group whose most advanced finite-kobs fit is not the constrained round (free or global only, or no finite kobs).</td>
+</tr>
+<tr>
+<td><code>engine_failures</code></td>
+<td>observed &lt;= threshold</td>
+<td>Reaction groups whose engine run raised an error.</td>
+</tr>
+<tr>
+<td><code>residual_outlier_sd</code></td>
+<td>observed &lt;= threshold</td>
+<td>Review: absolute residual of one point, in residual SDs of its group's fit; a point past <code>warn</code> is suggested as an outlier (S4). Default: warn 3 (placeholder).</td>
+</tr>
+<tr>
+<td><code>kdeg_ci95_rel</code></td>
+<td>observed &lt;= threshold</td>
+<td>Review: half-width of the global kdeg's 95% interval relative to kdeg (1.96 x log_kdeg_err). Default: warn 0.3.</td>
+</tr>
+<tr>
+<td><code>global_sites_fraction</code></td>
+<td>observed &gt;= threshold</td>
+<td>Review: fraction of the group's sites the global round fitted (qc:n_sites / qc:n_sites_total). Default: warn 0.5.</td>
+</tr>
+<tr>
+<td><code>global_chi2_red</code></td>
+<td>observed &lt;= threshold</td>
+<td>Review: reduced chi-squared of the global round over the free round's pooled residual variance (qc:chi2_red; ~1 when one kdeg fits every site). Default: warn 1.5.</td>
+</tr>
+<tr>
+<td><code>kdeg_reference_fold</code></td>
+<td>observed &lt;= threshold</td>
+<td>Review: fold difference between the global kdeg and the reference chosen as its kdeg_seed (max(r, 1/r); 2 means outside 0.5-2x). Default: warn 2.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="nmr_kinetic_fit">nmr_kinetic_fit</h3>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Passes when</th>
+<th>Observes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fit_r2</code></td>
+<td>observed &gt;= threshold</td>
+<td>R^2 of each reaction's kinetic fit.</td>
+</tr>
+<tr>
+<td><code>k_rel_error</code></td>
+<td>observed &lt;= threshold</td>
+<td>k_error /</td>
+</tr>
+<tr>
+<td><code>fit_failures</code></td>
+<td>observed &lt;= threshold</td>
+<td>Reactions whose fit raised an error.</td>
+</tr>
+<tr>
+<td><code>missing_trace_failures</code></td>
+<td>observed &lt;= threshold</td>
+<td>Reactions that could not be fitted because a trace file was missing.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="tempgrad">tempgrad</h3>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Passes when</th>
+<th>Observes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fit_r2</code></td>
+<td>observed &gt;= threshold</td>
+<td>R^2 of each series' fit (for two-state melts, on log k).</td>
+</tr>
+<tr>
+<td><code>ea_rel_error</code></td>
+<td>observed &lt;= threshold</td>
+<td>Activation-energy error /</td>
+</tr>
+<tr>
+<td><code>tm_outside_range_c</code></td>
+<td>observed &lt;= threshold</td>
+<td>Degrees C by which a two-state Tm lies outside the series' measured temperatures (0 when inside).</td>
+</tr>
+<tr>
+<td><code>series_dropped</code></td>
+<td>observed &lt;= threshold</td>
+<td>Series dropped before fitting (too few points or malformed input).</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
