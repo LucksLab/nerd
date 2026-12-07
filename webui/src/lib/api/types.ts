@@ -388,6 +388,10 @@ export interface Task {
   results?: Id[];
 }
 export interface ExecutorCheck { ok: boolean; host: string; user: string; message: string; checked_at: string }
+/** GET /setup/executor/NAME: defined is false until a lab (or experiment) defines the executor; lab is null with no lab joined */
+export interface ExecutorSetupStatus { name: string; defined: boolean; lab: string | null; account: string | null; partition: string | null;
+  /** the ShapeMapper image it uses (null: nerd pulls one); suggested_container_sif is the Lucks Lab's shared .sif */
+  container_sif: string | null; suggested_container_sif: string | null; host: string | null }
 
 /** What the SSE stream carries. */
 export type ServerEvent =

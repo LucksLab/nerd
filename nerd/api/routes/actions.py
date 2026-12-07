@@ -7,7 +7,9 @@
   (``nerd defaults set`` or ``nerd executor add``)
 * ``POST /setup/identity``: ``nerd setup --name --netid``
 * ``POST /setup/lab``: ``nerd lab join PATH``
-* ``POST /setup/executor``: your SSH alias and NetID for an executor
+* ``GET /setup/executor/{name}``: whether the lab defines that executor yet
+* ``POST /setup/executor``: your SSH alias and NetID for an executor (and, when
+  the lab does not define it yet, its shared part in lab.toml)
 * ``GET /setup/ssh-aliases``: the Host aliases in ~/.ssh/config
 * ``POST /lab/registry``: ``nerd lab add KIND``
 
@@ -77,6 +79,21 @@ class ExecutorLoginBody(BaseModel):
     name: str = "quest"
     ssh_host: str
     netid: Optional[str] = None
+    account: Optional[str] = Field(None, description="Slurm account, written to lab.toml when the lab does not define the executor yet.")
+    partition: Optional[str] = Field(None, description="Slurm partition, likewise.")
+    container_sif: Optional[str] = Field(None, description="ShapeMapper image (.sif) on the cluster, likewise; empty to pull one.")
+    confirm_lab: bool = Field(False, description="Allow adding the executor to the shared lab file (the CLI's --yes).")
+
+
+class ExecutorSetupStatus(BaseModel):
+    name: str
+    defined: bool = Field(description="False until a lab (or experiment) defines the executor.")
+    lab: Optional[str] = Field(None, description="The joined lab's lab.toml; null when no lab is joined.")
+    account: Optional[str] = None
+    partition: Optional[str] = None
+    container_sif: Optional[str] = Field(None, description="The ShapeMapper image (.sif) it uses; null when nerd pulls one.")
+    suggested_container_sif: Optional[str] = Field(None, description="The Lucks Lab's shared .sif on Quest, offered when the lab sets none.")
+    host: Optional[str] = Field(None, description="Your SSH alias for it, from your user config.")
 
 
 class Aliases(BaseModel):
@@ -144,11 +161,21 @@ def join_lab(body: PathBody) -> Dict[str, Any]:
     return actions.join_lab(body.path)
 
 
+@router.get("/setup/executor/{name}", response_model=ExecutorSetupStatus)
+def executor_setup_status(name: str) -> Dict[str, Any]:
+    from nerd.services import actions
+
+    return actions.executor_setup_status(name)
+
+
 @router.post("/setup/executor", response_model=Saved)
 def save_executor_login(body: ExecutorLoginBody) -> Dict[str, Any]:
     from nerd.services import actions
 
-    return actions.save_executor_login(body.name, ssh_host=body.ssh_host, netid=body.netid)
+    return actions.save_executor_login(body.name, ssh_host=body.ssh_host, netid=body.netid,
+                                       account=body.account, partition=body.partition,
+                                       container_sif=body.container_sif,
+                                       confirm_lab=body.confirm_lab)
 
 
 @router.get("/setup/ssh-aliases", response_model=Aliases)

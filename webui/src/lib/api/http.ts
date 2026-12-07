@@ -9,7 +9,7 @@
  */
 import type { Api } from "./api";
 import type {
-  CheckItem, Draft, Folder, NewExperiment, RegistryKind, SheetImported, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExperimentHeader, ExperimentKind, ExperimentSummary, HistoryEvent,
+  CheckItem, Draft, Folder, NewExperiment, RegistryKind, SheetImported, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExperimentHeader, ExperimentKind, ExperimentSummary, HistoryEvent,
   Id, ImportOutcome, Inputs, Kdeg, KdegContext, Ladder, Me, PatternPreview, Progress, ProgressState, Registry, Residuals, Result,
   ResultQuery, ResultSummary, RunRequest, ServerEvent, Settings, SheetColumn, StageRequest, Staged, Step, StepProgress, StepSpec, Task,
   TaskState, Token, Tree, TreeGroup, TreeNmrReaction, TreeReaction, TreeSample, TreeSeries,
@@ -470,7 +470,10 @@ export class HttpApi implements Api {
   };
   saveIdentity = async (name: string, netid: string) => { await post("/setup/identity", { name, netid }); };
   joinLab = async (path: string) => { await post("/setup/lab", { path }); };
-  saveExecutorLogin = async (name: string, ssh_host: string, netid?: string) => { await post("/setup/executor", { name, ssh_host, netid }); };
+  executorSetupStatus = (name: string) => get<ExecutorSetupStatus>(`/setup/executor/${encodeURIComponent(name)}`);
+  saveExecutorLogin = async (name: string, ssh_host: string, netid?: string, lab: { account?: string; partition?: string; containerSif?: string; confirmLab?: boolean } = {}) => {
+    await post("/setup/executor", { name, ssh_host, netid, account: lab.account, partition: lab.partition, container_sif: lab.containerSif, confirm_lab: lab.confirmLab ?? false });
+  };
   sshAliases = async (): Promise<string[]> => (await get("/setup/ssh-aliases")).aliases ?? [];
   addRegistryEntry = (kind: RegistryKind, fields: Record<string, string | number | string[]>) => post<{ status: string; id: string }>("/lab/registry", { kind, fields });
   checkExecutor = (name: string) => post<ExecutorCheck>(`/executors/${encodeURIComponent(name)}/check${qs({ experiment: this.current })}`);

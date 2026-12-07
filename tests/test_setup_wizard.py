@@ -14,6 +14,7 @@ import tomllib
 from nerd.cli import app
 from nerd.settings import services
 from nerd.settings.executors import missing_personal_fields
+from nerd.settings.lab import LUCKSLAB_SHAPEMAPPER_SIF
 from nerd.settings.wizard import offer_personal_setup, quest_branch, setup_wizard
 from tests.prompt_helpers import CLEAR, DOWN, ENTER, FakeCluster, scripted
 
@@ -77,6 +78,7 @@ def test_setup_in_a_terminal_asks_everything_and_never_writes_the_lab_without_a_
             "y",                      # Use the allocation account b1044, partition buyin?
             ENTER * 3,                # CPUs, memory, time: keep 8, 32G, 04:00:00
             DOWN + ENTER,             # Singularity module: singularity/3.8.1 (not the preset's)
+            ENTER,                    # ShapeMapper image: the lab's .sif
             ENTER * 2,                # the two scratch folders
             "y",                      # mkdir -p them now?
             "n")                      # change the shared lab file? no
@@ -104,14 +106,15 @@ def test_setup_in_a_terminal_asks_everything_and_never_writes_the_lab_without_a_
     assert any(line.startswith("  You: ") and "abc123" in line for line in out.splitlines())
     assert "Lab: " in out and "Lucks Lab" in out
     assert "Folders: " in out and "Containers: the ShapeMapper image is not prepared yet" in out
-    assert "note: Not written to the lab: preamble." in out
+    assert "note: Not written to the lab: container_sif, preamble." in out
     assert out.rstrip().endswith("next: nerd experiment new PATH")
 
 
 def test_setup_with_yes_writes_the_chosen_module_to_the_lab_and_keeps_its_comments(
         lab, cluster, settings_home, ssh_config):
     keys = ("Ada Lovelace" + ENTER, "abc123" + ENTER, str(lab) + ENTER, "y", "y", "y",
-            ENTER * 3, DOWN + ENTER, ENTER * 2, "y")
+            ENTER * 3, DOWN + ENTER, ENTER, ENTER * 2, "y")
+    cluster.image = True  # the lab's .sif is readable on the cluster
     with scripted(*keys):
         payload = setup_wizard(yes=True, ssh_config=ssh_config, runner_factory=cluster.factory)
     text = (lab / "lab.toml").read_text()
@@ -119,17 +122,40 @@ def test_setup_with_yes_writes_the_chosen_module_to_the_lab_and_keeps_its_commen
     quest = tomllib.loads(text)["executors"]["quest"]
     assert quest["preamble"] == ["module load singularity/3.8.1"]
     assert quest["account"] == "b1044" and quest["partition"] == "buyin"
+    assert quest["container_sif"] == LUCKSLAB_SHAPEMAPPER_SIF
     assert payload["quest"]["shared_file"] == str(lab / "lab.toml")
     assert payload["quest"]["folders"]["ok"] is True
     assert payload["next_command"] == "nerd experiment new PATH"
     statuses = {(c["section"], c["name"]): c["status"] for c in payload["checks"]["checks"]}
     assert statuses[("settings", "user config")] == "ok"
-    assert statuses[("containers", "image")] == "warn"
+    assert statuses[("containers", "image")] == "ok"
+
+
+def test_setup_adds_quest_to_a_lab_that_does_not_define_it(cli_runner, lab, cluster, settings_home,
+                                                            ssh_config):
+    """Otherwise the login is saved but ignored: "only an experiment or lab defines one"."""
+    (lab / "lab.toml").write_text((lab / "lab.toml").read_text().replace(LAB_TOML_TAIL, ""))
+    keys = ("Ada Lovelace" + ENTER, "abc123" + ENTER, str(lab) + ENTER,
+            "y",                      # Do you run jobs on Quest?
+            "y",                      # Add the Host quest block?
+            "b1044" + ENTER,          # Slurm account (the lab has none yet)
+            "buyin" + ENTER,          # Slurm partition
+            ENTER * 3, ENTER,
+            ENTER,                    # ShapeMapper image: the lab's .sif
+            ENTER * 2, "y",
+            ENTER)                    # Add 'quest' to the shared lab file? (default yes)
+    with scripted(*keys):
+        result = run(cli_runner, "setup")
+    assert result.exit_code == 0, result.output
+    quest = tomllib.loads((lab / "lab.toml").read_text())["executors"]["quest"]
+    assert quest["preset"] == "quest" and quest["account"] == "b1044" and quest["partition"] == "buyin"
+    assert quest["container_sif"] == LUCKSLAB_SHAPEMAPPER_SIF
+    assert "quest" in services.settings_for(None).executor_names()
 
 
 def test_running_setup_again_keeps_every_answer(lab, cluster, settings_home, ssh_config):
     keys = ("Ada Lovelace" + ENTER, "abc123" + ENTER, str(lab) + ENTER, "y", "y", "y",
-            ENTER * 3, ENTER, ENTER * 2, "y")
+            ENTER * 3, ENTER, CLEAR + ENTER, ENTER * 2, "y")
     with scripted(*keys):
         setup_wizard(ssh_config=ssh_config, runner_factory=cluster.factory)
     first = settings_home.read_text()
@@ -184,7 +210,7 @@ def test_declining_the_ssh_block_asks_for_an_alias_and_retries_the_connection(
     keys = ("n",                                 # don't add the block
             CLEAR + "quest-login" + ENTER,       # the alias to use instead
             "y",                                 # try the connection again
-            "y", ENTER * 3, ENTER, ENTER * 2, "y")
+            "y", ENTER * 3, ENTER, CLEAR + ENTER, ENTER * 2, "y")
     with scripted(*keys):
         result = quest_branch("quest", settings=settings, ssh_config=ssh_config,
                               runner_factory=fake.factory)
@@ -202,6 +228,7 @@ def test_a_failed_connection_can_be_skipped_and_nothing_else_is_sent(lab, settin
     keys = (ENTER,             # the existing alias nu-quest
             "n",               # don't try again
             "y", ENTER * 3,    # allocation, resources; no module list and no mkdir offline
+            CLEAR + ENTER,     # no ShapeMapper image: pull one
             ENTER * 2)
     with scripted(*keys):
         result = quest_branch("quest", settings=settings, ssh_config=ssh_config,
@@ -216,8 +243,9 @@ def test_a_failed_connection_can_be_skipped_and_nothing_else_is_sent(lab, settin
 def test_module_discovery_falls_back_to_the_preset(lab, settings_home, ssh_config):
     settings = joined(lab)
     fake = FakeCluster(modules="")
-    # Block, allocation, resources, folders, mkdir: one module only, so no list to pick from.
-    with scripted("y", "y", ENTER * 3, ENTER * 2, "y"):
+    # Block, allocation, resources, no image (pull one), folders, mkdir: one module only, so no
+    # list to pick from.
+    with scripted("y", "y", ENTER * 3, CLEAR + ENTER, ENTER * 2, "y"):
         result = quest_branch("quest", settings=settings, ssh_config=ssh_config,
                               runner_factory=fake.factory)
     assert result["shared"] is None  # the preset's module, so nothing to write
@@ -270,7 +298,9 @@ def test_executor_add_in_a_terminal_sets_up_quest_for_the_project(cli_runner, pr
     keys = ("y",                     # run this project's jobs on quest by default?
             "y",                     # add the Host block
             "b1044" + ENTER, "buyin" + ENTER,
-            ENTER * 3, ENTER, ENTER * 2, "y",
+            ENTER * 3, ENTER,
+            CLEAR + "/projects/b1044/other.sif" + ENTER,   # ShapeMapper image
+            ENTER * 2, "y",
             ENTER)                   # shared part: this project
     with scripted(*keys):
         result = run(cli_runner, "executor", "add", "quest")
@@ -279,6 +309,7 @@ def test_executor_add_in_a_terminal_sets_up_quest_for_the_project(cli_runner, pr
     assert data["experiment"]["default_executor"] == "quest"
     assert data["executors"]["quest"] == {
         "preset": "quest", "account": "b1044", "partition": "buyin",
+        "container_sif": "/projects/b1044/other.sif",
         "resources": {"cpus": 8, "memory": "32G", "time": "04:00:00"}}
     assert user_config(settings_home)["executors"]["quest"] == {"host": "quest"}
     assert "executor quest: added" in result.output

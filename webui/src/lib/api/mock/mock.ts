@@ -9,7 +9,7 @@
  */
 import type { Api } from "../api";
 import type {
-  CheckItem, Draft, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
+  CheckItem, Draft, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
   KdegContext, Ladder, Me, MutCountPayload, NmrReaction, PatternPreview, Person, Progress, ExperimentHeader, ExperimentSummary,
   Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest, Sample, SequencingRun, ServerEvent, Settings, SheetColumn,
   StageRequest, Staged, Step, StepProgress, StepSpec, Task, TimecoursePayload, Token, Tree, TreeGroup, TreeNmrReaction,
@@ -698,7 +698,8 @@ export class MockApi implements Api {
   async saveSetting(_s: string, _k: string, _v: string, _c?: boolean) { await this.wait(); }
   async saveIdentity(_n: string, _id: string) { await this.wait(); }
   async joinLab(_p: string) { await this.wait(); }
-  async saveExecutorLogin(_n: string, _h: string, _id?: string) { await this.wait(); }
+  async executorSetupStatus(name: string): Promise<ExecutorSetupStatus> { await this.wait(); return { name, defined: true, lab: null, account: "b1044", partition: "buyin", container_sif: "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif", suggested_container_sif: "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif", host: "quest" }; }
+  async saveExecutorLogin(_n: string, _h: string, _id?: string, _lab?: { account?: string; partition?: string; containerSif?: string; confirmLab?: boolean }) { await this.wait(); }
   async sshAliases() { await this.wait(); return ["quest"]; }
   async addRegistryEntry(kind: string, fields: Record<string, unknown>) { await this.wait(); return { status: "added", id: `${kind}_${String(fields.name ?? "new")}` }; }
   async settings(): Promise<Settings> { await this.wait(); return clone((uiJ as any).settings); }

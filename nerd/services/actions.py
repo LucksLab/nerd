@@ -9,7 +9,9 @@ page collected, so a button and its command write the same files:
   ``nerd executor add NAME --...`` (an executor's fields)
 * :func:`save_identity`: ``nerd setup --name NAME --netid NETID``
 * :func:`join_lab`: ``nerd lab join PATH``
+* :func:`executor_setup_status`: whether the lab defines an executor yet
 * :func:`save_executor_login`: ``nerd executor add NAME --ssh-host ALIAS --netid NETID``
+  (plus ``--scope lab --account --partition`` when the lab does not define it yet)
 * :func:`add_registry_entry`: ``nerd lab add KIND ...``
 * :func:`ssh_aliases`: the Host aliases in ``~/.ssh/config``
 
@@ -153,20 +155,75 @@ def join_lab(path: str, *, environ: Optional[Mapping[str, str]] = None) -> Dict[
     return lab_join(Path(str(path).strip()).expanduser(), environ=environ)
 
 
-def save_executor_login(name: str, *, ssh_host: str, netid: Optional[str] = None,
-                        environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """Your own fields for an executor (its SSH alias and NetID), in your user config only.
+def executor_setup_status(name: str = "quest", *,
+                          environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """What the setup page needs to know about an executor before saving your login.
 
-    An executor the lab or experiment does not define yet starts from the
-    preset of the same name (``quest``), as ``nerd executor add quest`` does.
+    ``defined`` is False when no lab (and no flag) defines it yet: saving
+    then also adds its shared part to the joined lab's ``lab.toml``
+    (``lab`` is None when no lab is joined, and then it can't be added).
+    """
+    from nerd.settings.executors import _first, current_fields
+    from nerd.settings.lab import LUCKSLAB_SHAPEMAPPER_SIF
+    from nerd.settings.services import settings_for
+
+    settings = settings_for(None, environ=environ)
+    defined = name in settings.executor_names()
+    current = current_fields(settings, name) if defined else {}
+    personal = settings.user.executors.get(name) or {}
+    return {
+        "name": name, "defined": defined,
+        "lab": str(settings.lab.path) if settings.lab is not None else None,
+        "account": _first(current, "account", "resources.account"),
+        "partition": _first(current, "partition", "resources.partition"),
+        "container_sif": current.get("container_sif"),
+        "suggested_container_sif": LUCKSLAB_SHAPEMAPPER_SIF,
+        "host": personal.get("host"),
+    }
+
+
+def save_executor_login(name: str, *, ssh_host: str, netid: Optional[str] = None,
+                        account: Optional[str] = None, partition: Optional[str] = None,
+                        container_sif: Optional[str] = None, confirm_lab: bool = False,
+                        environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Your own fields for an executor (its SSH alias and NetID) go in your user config.
+
+    When the lab already defines the executor, nothing else is written. When
+    nothing defines it yet, your login alone would be ignored ("only an
+    experiment or lab defines one"), so its shared part (the preset of the
+    same name, e.g. ``quest``, ``account``, ``partition`` and the ShapeMapper
+    image ``container_sif``, empty to pull one) is added to the
+    joined lab's ``lab.toml``, as ``nerd executor add quest --scope lab``
+    does; that needs ``confirm_lab``. With no lab joined, only your login is
+    saved, with a note saying so.
     """
     from nerd.settings.executors import ExecutorAnswers, plan_executor, save_executor
     from nerd.settings.services import settings_for
 
     settings = settings_for(None, environ=environ)
     answers = ExecutorAnswers(ssh_host=ssh_host.strip() or None, netid=(netid or "").strip() or None)
-    plan = plan_executor(name, answers, settings=settings, personal_only=True)
-    return save_executor(plan, settings=settings, environ=environ)
+    defined = name in settings.executor_names()
+    if defined or settings.lab is None:
+        plan = plan_executor(name, answers, settings=settings, personal_only=True)
+        if not defined:
+            plan.notes = ["No lab is joined, so nothing defines executor %r yet and your login is "
+                          "not used. Join the lab (`nerd lab join PATH`), then save this again."
+                          % name]
+        return save_executor(plan, settings=settings, environ=environ)
+    answers.account = (account or "").strip() or None
+    answers.partition = (partition or "").strip() or None
+    answers.container_sif = (container_sif or "").strip() or None
+    plan = plan_executor(name, answers, settings=settings, scope="lab")
+    if plan.shared and not confirm_lab:
+        from nerd.settings.errors import LabWriteNotConfirmed
+
+        shared = ", ".join("%s = %s" % (key, value) for key, value in sorted(plan.shared.items()))
+        raise LabWriteNotConfirmed(
+            "The lab does not define executor %r yet, so your login alone would not be used. "
+            "Saving adds [executors.%s] (%s) to the shared lab file %s." % (
+                name, name, shared, settings.lab.path),
+            hint="Confirm to add it for everyone in the lab.")
+    return save_executor(plan, settings=settings, environ=environ, confirmed=confirm_lab)
 
 
 def add_registry_entry(kind: str, fields: Mapping[str, Any], *,
@@ -201,5 +258,5 @@ def ssh_aliases() -> List[str]:
         return []
 
 
-__all__ = ["add_registry_entry", "import_sheet", "join_lab", "open_experiment", "save_executor_login",
+__all__ = ["add_registry_entry", "executor_setup_status", "import_sheet", "join_lab", "open_experiment", "save_executor_login",
            "save_identity", "save_setting", "ssh_aliases"]

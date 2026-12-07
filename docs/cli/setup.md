@@ -50,8 +50,11 @@ step it belongs to finishes, so nothing after the last finished step is
 written.
 
 Writing the shared lab file (`lab.toml`) always needs a yes: in a terminal
-nerd asks (the default is no); without one, pass `--yes` (`-y`), or the
-command stops with exit 2 and writes nothing.
+nerd asks (the default is no, except when it adds an executor the lab does
+not define yet: without that, your own settings for it are not used); without
+one, pass `--yes` (`-y`), or the command stops with exit 2 and writes nothing.
+The web app's first-run Quest step likewise adds `quest` to the lab, after a
+yes, when the lab does not define it.
 
 ## `nerd setup`
 
@@ -125,15 +128,43 @@ with your own `ssh`, as you; it never asks for or stores a password.
 5. **Singularity module:** nerd runs `module -t avail singularity` (and
    `apptainer`) on Quest and offers the newest; without a connection, the
    preset's module.
-6. **Scratch folders** for task work and container images, under
+6. **ShapeMapper image:** a prepared `.sif` on Quest that everyone in the
+   allocation can read, used instead of pulling an image (`container_sif`).
+   Asked only when neither the experiment nor the lab sets one. Enter takes
+   the Lucks Lab's shared image (below); clear the line to have nerd pull one
+   into your container folder instead.
+7. **Scratch folders** for task work and container images, under
    `/scratch/<netid>`, then `mkdir -p` on Quest after a yes.
 
 Your alias, NetID, folders (and an account or resources of your own) go to
 your user config. A new executor's shared part (preset, account, partition,
-resources, module) goes to the experiment (`.nerd/experiment.toml`) or, after a
+resources, module, ShapeMapper image) goes to the experiment (`.nerd/experiment.toml`) or, after a
 yes, to the lab; inside an experiment with a lab, nerd asks which. A changed
-module for an executor the lab defines is a lab change, so it also needs a
-yes.
+module or image for an executor the lab defines is a lab change, so it also
+needs a yes.
+
+#### The Lucks Lab's ShapeMapper image
+
+```text
+/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif
+```
+
+The official ShapeMapper2 v2.3 release, unmodified, readable by everyone in
+the `b1044` group, so results match the native install in
+`/projects/b1044/Software/shapemapper2-2.3`. Setup offers it as the default;
+in `lab.toml` it is
+
+```toml
+[executors.quest]
+preset = "quest"
+account = "b1044"
+partition = "buyin"
+container_sif = "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif"
+```
+
+How it was built and how to rebuild it:
+[Quest setup: the executor](../guides/quest-setup.md#the-executor).
+`nerd executor test quest` checks that the file is readable.
 
 A lab is optional. nerd ships the probes `dms` and `etoh` as built-in
 registry entries, so after `nerd setup` you can create an experiment and import
@@ -323,7 +354,8 @@ nerd executor add big --type slurm --partition long --scope lab --yes
 Adds an executor, or your own settings for one the experiment or lab already
 defines. Fields split by owner:
 
-- **shared** (`preset`, `type`, `partition`, the module in `preamble`) go to
+- **shared** (`preset`, `type`, `partition`, the module in `preamble`,
+  `container_sif`) go to
   the experiment's `.nerd/experiment.toml` or the lab's `lab.toml` (`--scope`;
   default: the experiment inside one, else the lab). `account` and `resources`
   are shared when the executor is new;
@@ -346,6 +378,7 @@ connects to nothing.
 | `--netid NETID` | Your login on the cluster, when it differs from your NetID (personal). |
 | `--account`, `--partition` | Slurm account (allocation) and partition. |
 | `--module NAME` | Singularity module loaded before each job (shared; replaces the `module load` line of the preamble). |
+| `--container-sif PATH` | A ShapeMapper image (`.sif`) on the cluster, used instead of pulling one (shared). The Lucks Lab's is `/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif`. |
 | `--cpus`, `--memory`, `--time` | Resources per job (`8`, `32G`, `04:00:00`). |
 | `--remote-base-dir`, `--container-cache-dir` | Your folders on the cluster (personal). |
 | `--scope experiment\|lab` | Where shared fields go. |
