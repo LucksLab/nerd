@@ -1,0 +1,192 @@
+
+################################################################################
+Started ShapeMapper v2.2.0 at 2023-06-21 10:18:27
+Running from directory: /projects/b1044/Sequencing/SHAPE-Seq/EKC/20230617-DMS_fourU/035-EKC-A8C-75c-b-5-p
+args:  --name 035-EKC-A8C-75c-b-5-p --target ./fourU_A8C.fa --out 035-EKC-A8C-75c-b-5-p --modified --R1 ./035-EKC-A8C-75c-b-5-p_S35_L001_R1_001.fastq.gz --R2 ./035-EKC-A8C-75c-b-5-p_S35_L001_R2_001.fastq.gz --dms --amplicon --overwrite --nproc 24
+Using serial mode, which is currently required for DMS mode
+Using default DMS max-bg of 0.02
+	You can manually override using the max-bg flag
+Created pipeline at 2023-06-21 10:18:27
+Running PrimerLocator at 2023-06-21 10:18:27 . . .
+. . . done at 2023-06-21 10:18:27
+Running FastaFormatChecker at 2023-06-21 10:18:27 . . .
+. . . done at 2023-06-21 10:18:27
+Running BowtieIndexBuilder at 2023-06-21 10:18:27 . . .
+. . . done at 2023-06-21 10:18:27
+Running ProgressMonitor at 2023-06-21 10:18:27 . . .
+. . . done at 2023-06-21 10:18:28
+Running QualityTrimmer1 at 2023-06-21 10:18:28 . . .
+. . . done at 2023-06-21 10:18:28
+Running QualityTrimmer2 at 2023-06-21 10:18:28 . . .
+. . . done at 2023-06-21 10:18:29
+Running Interleaver at 2023-06-21 10:18:29 . . .
+. . . done at 2023-06-21 10:18:30
+Running Merger at 2023-06-21 10:18:30 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|Merger (sample: Modified) output message: 
+|----------------------------------------- 
+| 
+| java -Djava.library.path=/projects/b1044/Software/shapemapper2/internals/thirdparty/miniconda/envs/shapemapper_make/opt/bbmap-37.78/jni/ -ea -Xmx1000m -Xmx1000m -cp /projects/b1044/Software/shapemapper2/internals/thirdparty/miniconda/envs/shapemapper_make/opt/bbmap-37.78/current/ jgi.BBMerge vstrict=t in=stdin out=stdout outu=stdout interleaved=t usejni=t t=4
+| Executing jgi.BBMerge [vstrict=t, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+| Version 37.78 [vstrict=t, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+| 
+| Revised arguments: [maxbad=4, margin=3, minqo=8, qualiters=2, ratiomode=t, flatmode=f, minentropy=52, minoverlap=12, minoverlap0=4, maxratio=0.05, ratiomargin=12, ratiooffset=0.5, ratiominoverlapreduction=4, efilter=2, pfilter=0.008, minsecondratio=0.16, minapproxoverlap=22, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+| 
+| Set INTERLEAVED to true
+| Set threads to 4
+| Writing mergable reads merged.
+| Unspecified format for output stdout; defaulting to fastq.
+| Unspecified format for output stdout; defaulting to fastq.
+| Started output threads.
+| Unspecified format for input stdin; defaulting to fastq.
+| Total time: 0.768 seconds.
+| 
+| Pairs:               	233024
+| Joined:              	36252   	15.557%
+| Ambiguous:           	196772   	84.443%
+| No Solution:         	0       	0.000%
+| Too Short:           	0       	0.000%
+| 
+| Avg Insert:          	106.0
+| Standard Deviation:  	0.5
+| Mode:                	106
+| 
+| Insert range:        	50 - 112
+| 90th percentile:     	106
+| 75th percentile:     	106
+| 50th percentile:     	106
+| 25th percentile:     	106
+| 10th percentile:     	106
+\_______________________________________________________________________________
+. . . done at 2023-06-21 10:18:31
+Running Tab6Interleaver at 2023-06-21 10:18:31 . . .
+. . . done at 2023-06-21 10:18:32
+Running BowtieAligner at 2023-06-21 10:18:32 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|BowtieAligner (sample: Modified) output message: 
+|------------------------------------------------ 
+| 
+| 233024 reads; of these:
+|   196772 (84.44%) were paired; of these:
+|     180710 (91.84%) aligned concordantly 0 times
+|     16061 (8.16%) aligned concordantly exactly 1 time
+|     1 (0.00%) aligned concordantly >1 times
+|     ----
+|     180710 pairs aligned concordantly 0 times; of these:
+|       0 (0.00%) aligned discordantly 1 time
+|     ----
+|     180710 pairs aligned 0 times concordantly or discordantly; of these:
+|       361420 mates make up the pairs; of these:
+|         184517 (51.05%) aligned 0 times
+|         176897 (48.94%) aligned exactly 1 time
+|         6 (0.00%) aligned >1 times
+|   36252 (15.56%) were unpaired; of these:
+|     146 (0.40%) aligned 0 times
+|     36106 (99.60%) aligned exactly 1 time
+|     0 (0.00%) aligned >1 times
+| 57.03% overall alignment rate
+\_______________________________________________________________________________
+. . . done at 2023-06-21 10:18:35
+Running MutationParser_Modified at 2023-06-21 10:18:35 . . .
+. . . done at 2023-06-21 10:18:49
+Running MutationCounter_Modified at 2023-06-21 10:18:49 . . .
+. . . done at 2023-06-21 10:18:51
+Running CalcProfile at 2023-06-21 10:18:51 . . .
+. . . done at 2023-06-21 10:18:52
+Running NormProfile at 2023-06-21 10:18:52 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|NormProfile (RNA: fourU_A8C_new) output message: 
+|------------------------------------------------ 
+| 
+| loaded profile and stderrs from shapemapper_temp/035-EKC-A8C-75c-b-5-p/PostAlignment_RNA_1/ProfileHandler/CalcProfile/035-EKC-A8C-75c-b-5-p_PostAlignment_RNA_1_ProfileHandler_CalcProfile_profile.txt
+| (NormError(...), 'Error: sequence contains too few C nucleotides (=3) with quality reactivity information for effective per-nt normalization factor calculation')
+\_______________________________________________________________________________
+. . . done at 2023-06-21 10:18:52
+Running TabToShape at 2023-06-21 10:18:52 . . .
+. . . done at 2023-06-21 10:18:52
+Running RenderFigures at 2023-06-21 10:18:52 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|RenderFigures (RNA: fourU_A8C_new) output message: 
+|-------------------------------------------------- 
+| 
+| 
+| DMS mode quality control checks:
+| --------------------------------
+| 
+| ***************
+| *   Nt = A    *
+| ***************
+| 
+| Read depth check:
+| 100.0% (12/12) nucleotides meet the minimum read depth of 5000
+| PASS
+| 
+| FAIL: Normalization unreliable due to low number of measured nucleotides!
+|       Consider including another RNA as a normalization control
+| 
+| ***************
+| *   Nt = C    *
+| ***************
+| 
+| Read depth check:
+| 100.0% (3/3) nucleotides meet the minimum read depth of 5000
+| PASS
+| 
+| FAIL: Normalization unreliable due to low number of measured nucleotides!
+|       Consider including another RNA as a normalization control
+| 
+| ***************
+| *   Nt = U    *
+| ***************
+| 
+| Read depth check:
+| 100.0% (13/13) nucleotides meet the minimum read depth of 5000
+| PASS
+| 
+| FAIL: Normalization unreliable due to low number of measured nucleotides!
+|       Consider including another RNA as a normalization control
+| 
+| ***************
+| *   Nt = G    *
+| ***************
+| 
+| Read depth check:
+| 100.0% (12/12) nucleotides meet the minimum read depth of 5000
+| PASS
+| 
+| FAIL: Normalization unreliable due to low number of measured nucleotides!
+|       Consider including another RNA as a normalization control
+| 
+| -----------------------------------------------------------------
+|       A and/or C FAILURE: Possible causes:
+|        - low sequencing depth
+|        - DNA contamination
+|        - poor mixing of chemical reagents and RNA and/or poor
+|          reagent diffusion (if modifying in cells), resulting
+|          in low modification rates
+|        - expired reagents, resulting in low modification rates
+|        - poor reverse transcription conditions, resulting in
+|          low adduct read-through
+|        - extremely highly structured RNA
+| 
+\_______________________________________________________________________________
+. . . done at 2023-06-21 10:18:54
+Running RenderMappedDepths at 2023-06-21 10:18:54 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|RenderMappedDepths (RNA: fourU_A8C_new) output message: 
+|------------------------------------------------------- 
+| 
+| Approximate maximum read depth for reads mapping near each amplicon primer pair
+| (See *_mapped_depths.pdf for plots)
+| (See *_per-amplicon_abundance.txt for exact numbers)
+| 
+| Modified:
+|   pair forward                       left    right   reverse                       left    right   depth  
+|   ---- ----------------------------- ------- ------- ----------------------------- ------- ------- ------ 
+|   1    GGTGTAAGGGTGAAGTGTA           0       18      CTTCACCTTCATTACCTTTA          60      79      229k   
+| 
+\_______________________________________________________________________________
+. . . done at 2023-06-21 10:18:55
+ShapeMapper run completed at 2023-06-21 10:18:55.
+WARNING: This RNA has a possible poor quality reactivity profile: fourU_A8C_new
+See quality control checks above for details.

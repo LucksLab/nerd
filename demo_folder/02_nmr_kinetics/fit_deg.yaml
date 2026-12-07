@@ -1,20 +1,14 @@
 run:
-  output_dir: demo_folder
   label: 02_nmr_kinetics
-  backend: local
 
-nmr_deg_kinetics:
-  # Limit to the reactions imported by examples/nmr_create_deg/config.yaml.
-  # If you skip this key, all available 'deg' reactions in the DB will be fitted.
-  # reaction_ids: [1, 2]
+nmr_kinetic_fit:
+  fit_type: degradation
+  # Limit to some of the reactions imported by
+  # 01_create_samples/configs/create_nmr_deg_samples.yaml, by kinetic data
+  # folder or nmr_ ID. If you skip this key, every 'deg' reaction in the
+  # experiment is fitted.
+  # nmr_reactions: [dms_schwalbe_25C_rep1, dms_schwalbe_25C_rep2]
 
-  # Resolve trace paths relative to the original data location used during nmr_create.
-  search_roots:
-    - ../demo_data
-
+  # lmfit_deg takes no plugin_options: it starts from lmfit's own guess.
   plugin: lmfit_deg
-  plugin_options:
-    kdeg_init: 0.003
-  fit_params:
-    weight_scheme: uniform
   species: dms

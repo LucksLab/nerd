@@ -16,10 +16,19 @@ from .base import (
     TempgradRequest,
     TempgradResult,
     register_tempgrad_engine,
+    TempgradOptions,
 )
+from nerd.specs.base import opt
 
-#R_GAS_CONSTANT = 0.0019872041  # kcal mol^-1 K^-1
-R_GAS_CONSTANT = 0.00831446261815324  # kJ mol^-1 K^-1
+# f (the two-state ΔH) enters the model only as f / R, so f is in kcal/mol.
+R_GAS_CONSTANT = 1.987204e-3  # kcal mol^-1 K^-1
+
+# Starting value and lower bound for f, in kcal/mol. They are the former
+# kJ/mol values (-400 and -1e5) divided by 4.184, so fits start from the same
+# f / R and search the same range.
+F_INIT = -400.0 / 4.184
+F_MIN = -1e5 / 4.184
+F_MAX = 0.0
 
 
 def _safe_array(values: Sequence[Any], dtype=float) -> np.ndarray:
@@ -74,7 +83,7 @@ def _fit_single_site(inv_t: np.ndarray, logk: np.ndarray, sigma: Optional[np.nda
     params.add("b", value=intercept_top)
     params.add("c", value=slope_bot, vary=True)
     params.add("d", value=intercept_bot, vary=True)
-    params.add("f", value=-400.0, min=-1e5, max=0.0)
+    params.add("f", value=F_INIT, min=F_MIN, max=F_MAX)
     params.add("g", value=40.0, min=30.0, max=60.0)
 
     def _residual(p: Parameters) -> np.ndarray:
@@ -137,9 +146,9 @@ def _build_global_params(
         params.add(f"d_{site_id}", value=_seed_value("d", default_d), vary=True)
         params.add(
             f"f_{site_id}",
-            value=_seed_value("f", -400.0),
-            min=-1e5,
-            max=0.0,
+            value=_seed_value("f", F_INIT),
+            min=F_MIN,
+            max=F_MAX,
         )
         params.add(
             f"g_{site_id}",
@@ -225,7 +234,9 @@ def _series_payload(series) -> Dict[str, np.ndarray]:
             for record in src_data:
                 err_val = None
                 if isinstance(record, Mapping):
-                    err_val = record.get("log_kobs2_err")
+                    err_val = record.get("log_kobs_err")
+                    if err_val in (None, ""):
+                        err_val = record.get("log_kobs2_err")  # legacy artifact compatibility
                 if err_val in (None, ""):
                     sigma_values.append(float("nan"))
                 else:
@@ -320,11 +331,20 @@ def _result_payload(
     return diagnostics
 
 
+class TwoStateMeltOptions(TempgradOptions):
+    """Options for the two_state_melt engine. Choose the model with tempgrad.model
+    (free_kadd, the default, or global_kadd)."""
+
+    weighted: bool = opt(False, "Weight each point by 1/error of its rate.")
+    shared_label: str = opt("global", "Name of the shared baseline parameters in global_kadd mode.")
+
+
 @register_tempgrad_engine
 class TwoStateMeltEngine(TempgradEngine):
     """Two-state melt fitting with free and global Kobs modes."""
 
     name = "two_state_melt"
+    OPTIONS = TwoStateMeltOptions
     version = "0.1.0"
 
     def run(self, request: TempgradRequest) -> TempgradResult:

@@ -1,0 +1,33 @@
+# nerd: LLM-friendliness and cross-user sharing — recommendations (2026-11-13)
+
+Companion to `claude/nerd-audit-2026-11.md`. Recommendations only; nothing implemented yet. Based on reading `dev` at `feaeea7` (schema, views, CLI, web UI backend). The web UI was not run in a browser; `demo_folder/nerd.sqlite` has no rows, so the parameter inventory came from code, not data.
+
+Goal stated by Edric: cross-compare between lab users, share data, enable analysis exploration and new analysis methods.
+
+## Verdict
+- Train/deploy a model on Hugging Face as the LLM interface: no. The bottleneck is missing context in the database, not model capability.
+- MCP: yes, but as a thin read-only wrapper added after the query layer exists. CLI + the lab `nerd` skill already serve terminal agents.
+- The real blocker for cross-user comparison is that each project DB is an island with local integer IDs and free-text identities.
+
+## Findings in the code that matter for LLM use
+- `units` column exists on `probe_tc_fit_params`, `tempgrad_fit_params`, `nmr_fit_params`, but no caller sets it (only `entry.get("units")` in `db/api.py`).
+- `log_*` parameters are natural logs (`math.log` in `plugins/timecourse/baseline.py`); not stated anywhere in the DB. Temperature is °C; `reaction_time` and `probe_concentration` units are not recorded in schema or docs.
+- `probe_tc_fits_view` returns every fit run that has `kobs` (all rounds). The "which round is final" rule lives in Python, twice, with different priority tables: `exporting.py` `_ROUND_PRIORITY` (constrained > global > free) and `webui/analysis.py` `_best_fits` (constrained > free > other).
+- Two-state melt parameters are stored as `a,b,c,d,f,g`; param names use prefixes with colons (`diag:r2`, `qc:*`, `meta:fit_name`, `request:fit_name`); JSON blobs sit in `param_text` (`metadata`, `valtypes`, `outlier_specs`).
+- Polymorphic references without foreign keys: `tempgrad_fit_runs.scope_kind/scope_id/data_source` (+ `rg_id`, `tg_id`, `nt_id` with no FK), `core_tasks.scope_kind/scope_id`, `core_task_scope_members.member_kind/member_id`.
+- Identity is local: autoincrement `construct_id`, `buffer_id`, `rg_id`, `nt_id`; `done_by` is free text (default `NO_DONEBY`); buffer `composition` is free text.
+- `PRAGMA user_version` is 0; migrations work by column introspection (`_migrate_schema`).
+- `nerd db info` prints only task/attempt counts. `--json` exists for `run` and `task *` only.
+- Web UI: FastAPI with typed request models and GET analyze endpoints, but view state is not in the URL (no hash/pushState), so a view cannot be linked.
+- No `AGENTS.md`, `llms.txt`, or generated schema reference in the repo.
+- Project DBs run in WAL mode and live in Dropbox: fine for one writer, not for several people opening the same file.
+
+## Recommended order
+1. Self-describing DB: `nerd_meta` (schema_version, nerd_version, db_uuid, project, owner); `meta_dictionary` (table, column, meaning, units, allowed values); `meta_param_dictionary` (domain, param_name, meaning, units, log base); populate `units`.
+2. Canonical wide views as the documented query surface, one row per scientific object: `v_probe_site_rates` (best round only, with construct/buffer/temperature/replicate/QC), `v_probe_modrates`, `v_nmr_rates`, `v_tempgrad_fits`. Store `is_best` on fit runs at write time so the rule exists once. Unit-suffixed column names in views (`temperature_c`, `ln_kobs`).
+3. Agent-facing CLI: `nerd db summary --json`, `nerd db schema --json`, `nerd query "<SQL>"` (read-only, row limit, `--json/--csv`), `nerd describe --json`; generate `AGENTS.md` and the lab `nerd` skill's schema reference from these.
+4. Global identity + `nerd publish`: construct ID = hash of sequence; nucleotide = (construct hash, site); registries for buffers (structured components), probes, people. `publish` writes an immutable snapshot of curated results + tidy modification rates into a lab commons (Parquet or one read-only SQLite), each row carrying project, owner, nerd version, engine version, config hash.
+5. One query module (move `webui/analysis.py` logic to e.g. `nerd/query/`) used by CLI, web UI, and `nerd mcp`. Web UI: permalinks, "copy data / copy SQL / copy Python" per plot.
+6. `nerd mcp` (optional extra; MCP Python SDK v2 needs Python >= 3.10): 5–8 read-only tools (`describe_schema`, `summarize_project`, `get_site_rates`, `get_modrates`, `run_sql`, `list_projects`). Low-code alternative for the commons: Datasette + `datasette-mcp` (0.2, Sep 2026).
+7. Analysis write-back contract: new methods register a method name/version and a dictionary entry, then write to the existing tall params tables.
+8. Hugging Face at publication time: Dataset (Parquet) + public Space explorer. A science model trained on nerd data is a separate later project that depends on steps 1–4.

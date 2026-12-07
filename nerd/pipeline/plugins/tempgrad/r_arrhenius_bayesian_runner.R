@@ -20,7 +20,7 @@ suppressPackageStartupMessages({
 
 `%||%` <- function(x, y) if (is.null(x) || length(x) == 0) y else x
 
-R_GAS_CONSTANT <- 1.98720425864083
+R_GAS_CONSTANT <- 1.987204e-3  # kcal mol^-1 K^-1; energies are reported in kcal/mol
 
 prepare_series <- function(entry) {
   sid <- entry$series_id %||% ""
@@ -418,10 +418,10 @@ if (inherits(fit, "error")) {
       intercept_sd = intercept_error,
       intercept_q2_5 = intercept_q2.5,
       intercept_q97_5 = intercept_q97_5,
-      activation_energy_cal_per_mol = activation_energy,
-      activation_energy_sd_cal_per_mol = activation_energy_err,
-      activation_energy_q2_5_cal_per_mol = activation_energy_low,
-      activation_energy_q97_5_cal_per_mol = activation_energy_high
+      activation_energy_kcal_per_mol = activation_energy,
+      activation_energy_sd_kcal_per_mol = activation_energy_err,
+      activation_energy_q2_5_kcal_per_mol = activation_energy_low,
+      activation_energy_q97_5_kcal_per_mol = activation_energy_high
     )
 
     result <- list(
@@ -509,7 +509,7 @@ if (!is.null(global_slope)) {
     q2_5 = global_slope["Q2.5"],
     q97_5 = global_slope["Q97.5"]
   )
-  global_params$fixed_activation_energy_cal_per_mol <- -global_slope["Estimate"] * R_GAS_CONSTANT
+  global_params$fixed_activation_energy_kcal_per_mol <- -global_slope["Estimate"] * R_GAS_CONSTANT
 }
 if (!is.null(global_intercept)) {
   global_params$fixed_intercept <- list(

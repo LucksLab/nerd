@@ -23,11 +23,14 @@ from .base import (
     TempgradResult,
     TempgradSeries,
     register_tempgrad_engine,
+    TemperatureUnit,
+    TempgradOptions,
 )
+from nerd.specs.base import opt
 
 log = get_logger(__name__)
 
-R_GAS_CONSTANT = 1.98720425864083  # cal mol^-1 K^-1
+R_GAS_CONSTANT = 1.987204e-3  # kcal mol^-1 K^-1; matches the R runners
 
 
 def _json_default(value: Any) -> Any:
@@ -158,11 +161,40 @@ def _build_series_payload(series: TempgradSeries, options: MutableMapping[str, A
     return payload
 
 
+class ArrheniusROptions(TempgradOptions):
+    """Options for the arrhenius_r engine."""
+
+    model_config = {**TempgradOptions.model_config, "extra": "allow"}
+    PASS_THROUGH = ("Any other key is passed unchanged to the R runner in the payload's "
+                    "`options` and `engine_options`; nerd does not check it.")
+
+    rscript_bin: Optional[str] = opt(
+        None, "Rscript executable (default: $NERD_RSCRIPT_BIN, $NERD_RSCRIPT, then Rscript on PATH).")
+    script_path: Optional[str] = opt(None, "Custom R runner script (default: the bundled runner).")
+    keep_tmp_dir: bool = opt(False, "Keep the temporary directory with the R input and output JSON.")
+    temperature_unit: Optional[TemperatureUnit] = opt(
+        None, "Unit of the series temperatures (default: each series' own unit, else c).")
+
+
+class ArrheniusRBayesianOptions(ArrheniusROptions):
+    """Options for the arrhenius_r_bayesian engine (brms)."""
+
+    PASS_THROUGH = ("Keys starting with `bayes_` are passed to brms with the prefix removed "
+                    "(for example bayes_chains: 4 becomes chains: 4) and win over `bayes`. "
+                    "Any other key is passed unchanged to the R runner; nerd does not check it.")
+
+    bayes: Optional[Dict[str, Any]] = opt(
+        None, "brms settings passed to the R runner: chains, iter, warmup, cores, seed, backend, "
+        "refresh, adapt_delta, max_treedepth, thin, sample_prior, threads, formula, priors, "
+        "random_effects.")
+
+
 @register_tempgrad_engine
 class ArrheniusREngine(TempgradEngine):
     """Log-linear Arrhenius regression via an external R backend."""
 
     name = "arrhenius_r"
+    OPTIONS = ArrheniusROptions
     version = "0.1.0"
 
     def __init__(self, **kwargs: Any) -> None:
@@ -366,6 +398,7 @@ class ArrheniusRBayesianEngine(ArrheniusREngine):
     """Bayesian Arrhenius regression backed by brms with measurement-error support."""
 
     name = "arrhenius_r_bayesian"
+    OPTIONS = ArrheniusRBayesianOptions
     version = "0.1.0"
 
     @staticmethod

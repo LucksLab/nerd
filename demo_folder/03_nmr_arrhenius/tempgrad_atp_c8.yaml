@@ -1,19 +1,15 @@
 run:
-  output_dir: demo_folder
   label: 03_nmr_arrhenius
-  backend: local
 
-tempgrad_fit:
+tempgrad:
   mode: arrhenius
   engine: arrhenius_python
-  overwrite: true
+  force: true
   data_source: nmr
   filters:
     reaction_type: add
-    substrate: ATP
-    species: ATP_C8
+    substrate: ATP   # matches the ATP_C8 fits from 02_nmr_kinetics/fit_add.yaml
   engine_options:
     temperature_unit: c
-    weighted: false
   metadata:
     description: "Arrhenius fit for NMR adduction ATP_C8"

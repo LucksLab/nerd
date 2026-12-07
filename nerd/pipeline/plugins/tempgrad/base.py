@@ -6,7 +6,11 @@ from __future__ import annotations
 
 import abc
 from dataclasses import dataclass, field
-from typing import Any, Dict, Mapping, MutableMapping, Optional, Sequence
+from typing import Any, ClassVar, Dict, Literal, Mapping, MutableMapping, Optional, Sequence, Type
+
+from nerd.specs.base import StrictModel, opt
+
+TemperatureUnit = Literal["c", "k", "f", "celsius", "kelvin", "fahrenheit"]
 
 
 @dataclass(slots=True)
@@ -60,11 +64,29 @@ class TempgradResult:
     artifacts: MutableMapping[str, Any] = field(default_factory=dict)
 
 
+class TempgradOptions(StrictModel):
+    """Options every tempgrad engine accepts (``tempgrad.engine_options``)."""
+
+    RENAMED: ClassVar[Dict[str, str]] = {
+        "melt_threshold_c": "tempgrad.filters.temperature_min",
+        "temperature_threshold_c": "tempgrad.filters.temperature_min",
+        "min_points": "tempgrad.filters.min_points",
+        "model": "tempgrad.model",
+    }
+    REMOVED: ClassVar[Dict[str, str]] = {
+        "group_by": "every set of conditions is its own series; tempgrad.filters choose which.",
+        "outliers": "not supported by tempgrad yet; leave the group or reaction out instead.",
+        "seed_from_fit": "not supported by the 0.3 tasks yet.",
+    }
+
+
 class TempgradEngine(abc.ABC):
     """Abstract base class for temperature-gradient engines."""
 
     name: str = "abstract"
     version: str = "0.0.0"
+    #: The ``tempgrad.engine_options`` this engine accepts.
+    OPTIONS: ClassVar[Type[StrictModel]] = TempgradOptions
 
     def __init__(self, **kwargs: Any) -> None:
         self._options = dict(kwargs)

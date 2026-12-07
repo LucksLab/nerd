@@ -1,13 +1,6 @@
 run:
-  output_dir: demo_folder
   label: 01_create_samples
-  backend: local
-
 nmr_create:
-  # Relative paths below are resolved against the label directory; these entries
-  # step back to the repository's test_data folder.
-  search_roots:
-    - ../demo_data
   reactions:
     - reaction_type: deg
       temperature: 25.0
@@ -23,9 +16,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_25C_rep1
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_25C_rep1
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_25C_rep1.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_25C_rep1.csv
     - reaction_type: deg
       temperature: 25.0
       replicate: 2
@@ -40,9 +33,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_25C_rep2
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_25C_rep2
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_25C_rep2.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_25C_rep2.csv
     - reaction_type: deg
       temperature: 30.0
       replicate: 1
@@ -57,9 +50,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_30C_rep1
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_30C_rep1
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_30C_rep1.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_30C_rep1.csv
     - reaction_type: deg
       temperature: 37.0
       replicate: 1
@@ -74,9 +67,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_37C_rep1
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_37C_rep1
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_37C_rep1.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_37C_rep1.csv
     - reaction_type: deg
       temperature: 37.0
       replicate: 2
@@ -91,9 +84,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_37C_rep2
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_37C_rep2
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_37C_rep2.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_37C_rep2.csv
     - reaction_type: deg
       temperature: 45.0
       replicate: 1
@@ -108,9 +101,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_45C_rep1
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_45C_rep1
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_45C_rep1.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_45C_rep1.csv
     - reaction_type: deg
       temperature: 45.0
       replicate: 2
@@ -125,9 +118,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_45C_rep2
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_45C_rep2
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_45C_rep2.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_45C_rep2.csv
     - reaction_type: deg
       temperature: 52.0
       replicate: 1
@@ -142,9 +135,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_52C_rep1
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_52C_rep1
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_52C_rep1.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_52C_rep1.csv
     - reaction_type: deg
       temperature: 52.0
       replicate: 2
@@ -159,9 +152,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_52C_rep2
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_52C_rep2
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_52C_rep2.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_52C_rep2.csv
     - reaction_type: deg
       temperature: 60.0
       replicate: 1
@@ -176,9 +169,9 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_60C_rep1
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_60C_rep1
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_60C_rep1.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_60C_rep1.csv
     - reaction_type: deg
       temperature: 60.0
       replicate: 2
@@ -193,6 +186,6 @@ nmr_create:
       substrate_conc: 0.0
       buffer: Schwalbe_bistris
       nmr_machine: A600
-      kinetic_data_dir: nmr_degradation_data/dms_schwalbe_60C_rep2
+      kinetic_data_dir: ../../demo_data/nmr_degradation_data/dms_schwalbe_60C_rep2
       trace_files:
-        decay_trace: nmr_degradation_data/dms_schwalbe_60C_rep2.csv
+        decay_trace: ../../demo_data/nmr_degradation_data/dms_schwalbe_60C_rep2.csv

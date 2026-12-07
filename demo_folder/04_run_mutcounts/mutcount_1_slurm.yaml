@@ -1,6 +1,5 @@
 run:
   label: 04_run_mutcounts
-  output_dir: demo_folder
   backend: ssh                  # use RemoteRunner in slurm mode
   threads: 4
   mem_gb: 16
@@ -8,14 +7,15 @@ run:
 
   remote:
     ssh:
-      host: login.quest.northwestern.edu
-      user: ekc5108
+      # Replace these with your cluster login (Quest: login.quest.northwestern.edu).
+      host: login.example.edu
+      user: your-netid
       # options: "-o BatchMode=yes"          # optional extra ssh flags
-    remote_base_dir: /scratch/ekc5108/nerd_runs
+    remote_base_dir: /scratch/your-netid/nerd_runs
 
     slurm_config:
-      partition: buyin
-      account: b1044
+      partition: your-partition     # Quest example: buyin
+      account: your-allocation      # Quest example: b1044
       time: "02:00:00"
       cpus: 4
       memory: 16G
@@ -29,9 +29,11 @@ run:
 mut_count:
   plugin: shapemapper
   tool:
-    bin: /projects/b1044/Software/shapemapper2-2.3/shapemapper
+    # No `bin`: nerd runs the pinned ShapeMapper container on the cluster.
+    # On Quest you can use the shared install instead:
+    # bin: /projects/b1044/Software/shapemapper2-2.3/shapemapper
     version: "2.3"
-  reaction_group: "1"
+  reaction_groups: ["70_3"]   # reaction group labels from filtered.csv
 
   params:
     dms_mode: True

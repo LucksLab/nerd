@@ -13,6 +13,7 @@ from typing import List
 import numpy as np
 import pytest
 
+from nerd.pipeline.plugins.timecourse import baseline as baseline_module
 from nerd.pipeline.plugins.timecourse.baseline import (
     BaselinePythonEngine,
     ROUND_CONSTRAINED,
@@ -191,7 +192,7 @@ def test_joint_global_overflows_with_extreme_seed_profiled_does_not():
     ]
     rigged_cache = {
         engine._series_key(s): _SingleFitRecord(
-            params={"log_kobs": math.log(1.0), "log_kdeg": extreme_log_kdeg, "log_fmod0": math.log(0.02)},
+            params={"log_kappa": math.log(1.0), "log_kdeg": extreme_log_kdeg, "log_fmod0": math.log(0.02)},
             diagnostics={"r2": 0.99},
         )
         for s in series
@@ -286,3 +287,25 @@ def test_profiled_bounds_hard_clamp_enforced_even_with_extreme_override():
     profiled_round = next(r for r in result.rounds if r.round_id == ROUND_GLOBAL_PROFILED)
     assert profiled_round.qc_metrics["bounds_lo"] == pytest.approx(-30.0)
     assert profiled_round.qc_metrics["bounds_hi"] == pytest.approx(10.0)
+
+
+def test_profiled_kdeg_stderr_is_scaled_by_residual_variance(monkeypatch):
+    # SSE(theta) = (theta - optimum)^2 has second derivative 2. With a
+    # residual variance of 0.04, 2*sigma^2/SSE'' = 0.04 and SE = 0.2.
+    monkeypatch.setattr(
+        baseline_module,
+        "_profiled_objective",
+        lambda log_kdeg, *_args: (log_kdeg - 1.5) ** 2,
+    )
+
+    stderr = BaselinePythonEngine._estimate_profiled_log_kdeg_stderr(
+        1.5,
+        [],
+        None,
+        1e12,
+        -10.0,
+        10.0,
+        0.04,
+    )
+
+    assert stderr == pytest.approx(0.2, rel=1e-5)

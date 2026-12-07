@@ -16,6 +16,8 @@ import math
 
 from nerd.utils.logging import get_logger
 
+from nerd.specs.base import opt
+
 from .base import (
     NucleotideSeries,
     PerNucleotideFit,
@@ -24,6 +26,7 @@ from .base import (
     TimecourseRequest,
     TimecourseResult,
     register_timecourse_engine,
+    TimecourseOptions,
 )
 
 log = get_logger(__name__)
@@ -57,6 +60,15 @@ def _safe_log(value: Any, floor: float = 1e-12) -> Optional[float]:
         return None
 
 
+class RIntegrationOptions(TimecourseOptions):
+    """Options for the r_integration engine; all options are also passed to the R runner."""
+
+    rscript_bin: Optional[str] = opt(
+        None, "Rscript executable (default: $NERD_RSCRIPT_BIN, $NERD_RSCRIPT, then Rscript on PATH).")
+    script_path: Optional[str] = opt(None, "Custom R runner script (default: the bundled r_engine_runner.R).")
+    keep_tmp_dir: bool = opt(False, "Keep the temporary directory with the R input and output JSON.")
+
+
 @register_timecourse_engine
 class RIntegrationEngine(TimecourseEngine):
     """
@@ -64,7 +76,8 @@ class RIntegrationEngine(TimecourseEngine):
     """
 
     name = "r_integration"
-    version = "0.1.0"
+    version = "0.2.0"
+    OPTIONS = RIntegrationOptions
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -169,37 +182,27 @@ class RIntegrationEngine(TimecourseEngine):
         return self._build_result(request, output_data)
 
     def _resolve_initial_log_kdeg(self, request: TimecourseRequest) -> Optional[float]:
-        candidates = [
-            request.global_metadata or {},
-            request.options or {},
-        ]
-        for source in candidates:
-            for key in ("log_kdeg_initial", "initial_log_kdeg"):
-                if key in source and source[key] not in (None, ""):
-                    value = _ensure_float(source[key])
-                    if value is not None:
-                        return value
-            for key in ("kdeg_initial", "initial_kdeg"):
-                if key in source and source[key] not in (None, ""):
-                    logged = _safe_log(source[key])
-                    if logged is not None:
-                        return logged
+        source = request.options or {}
+        if source.get("initial_log_kdeg") not in (None, ""):
+            value = _ensure_float(source["initial_log_kdeg"])
+            if value is not None:
+                return value
+        if source.get("initial_kdeg") not in (None, ""):
+            logged = _safe_log(source["initial_kdeg"])
+            if logged is not None:
+                return logged
         return None
 
     def _resolve_constrained_log_kdeg(self, request: TimecourseRequest) -> Optional[float]:
-        candidates = [
-            request.options or {},
-            request.global_metadata or {},
-        ]
-        for source in candidates:
-            if "constrained_log_kdeg" in source and source["constrained_log_kdeg"] not in (None, ""):
-                value = _ensure_float(source["constrained_log_kdeg"])
-                if value is not None:
-                    return value
-            if "constrained_kdeg" in source and source["constrained_kdeg"] not in (None, ""):
-                logged = _safe_log(source["constrained_kdeg"])
-                if logged is not None:
-                    return logged
+        source = request.options or {}
+        if source.get("constrained_log_kdeg") not in (None, ""):
+            value = _ensure_float(source["constrained_log_kdeg"])
+            if value is not None:
+                return value
+        if source.get("constrained_kdeg") not in (None, ""):
+            logged = _safe_log(source["constrained_kdeg"])
+            if logged is not None:
+                return logged
         return None
 
     def _build_payload(self, request: TimecourseRequest) -> Dict[str, Any]:

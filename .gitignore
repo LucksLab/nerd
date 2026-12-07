@@ -21,6 +21,8 @@ __pycache__/
 *.egg-info/
 .eggs/
 dist/
+# the built web UI ships in the wheel (npm run build in webui/)
+!nerd/webui/dist/
 build/
 wheelhouse/
 
@@ -68,7 +70,29 @@ site/
 # Project-specific ignores
 # Generated SQLite DBs and plots from local runs
 /manuscript_pipeline
+/examples
 *.out
 
 # Egg metadata in repo (keep ignored even if already present)
 /nerd.egg-info
+# Demo run outputs. Demo inputs (demo_data/, the configs, nt_info and the
+# to_import sheets) and .nerd/experiment.toml stay tracked.
+/demo_folder/outputs/
+/demo_folder/.nerd/*
+!/demo_folder/.nerd/experiment.toml
+/demo_folder/run_logs/
+/demo_folder/*/run_logs/
+/demo_folder/*/create/
+/demo_folder/*/nmr_create/
+/demo_folder/*/nmr_deg_kinetics/
+/demo_folder/*/nmr_add_kinetics/
+/demo_folder/*/nmr_kinetic_fit/
+/demo_folder/*/tempgrad_fit/
+/demo_folder/*/mut_count/
+/demo_folder/*/probe_timecourse/
+/demo_folder/*/drop/
+
+# web UI sources: dependencies and test output
+webui/node_modules/
+webui/test-results/
+webui/playwright-report/

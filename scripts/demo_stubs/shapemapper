@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""A fake ShapeMapper for scripts/run_demo.sh. NOT A SCIENTIFIC RESULT.
+
+It does not read the FASTQs. It writes the fixture profiles from
+tests/data/samples (one real ShapeMapper run of fourU WT) into --out, with
+the Sequence column taken from --target so nerd's sequence check passes.
+Every sample therefore gets the same mutation rates: the demo exercises
+mut_count's command building and output ingestion, not the chemistry.
+
+Like ShapeMapper, it also writes <name>_shapemapper_log.txt in the working
+directory: a copy of a real ShapeMapper 2.2.0 log (tests/data/shapemapper),
+so nerd's alignment metrics have log text to read. Its numbers are that
+run's, not this sample's.
+"""
+
+import argparse
+import csv
+import sys
+from pathlib import Path
+
+FIXTURE = (
+    Path(__file__).resolve().parents[2] / "tests" / "data" / "samples"
+    / "fourU_WT_65c_rep1_tp1__subsample-n10000-s42"
+)
+FIXTURE_STEM = "fourU_WT_65c_rep1_tp1__subsample-n10000-s42_fourU_WT_65c_rep1_tp1__subsample-n10000-s42"
+FIXTURE_LOG = (
+    Path(__file__).resolve().parents[2] / "tests" / "data" / "shapemapper"
+    / "035-EKC-A8C-75c-b-5-p_shapemapper_log.txt"
+)
+
+
+def read_fasta(path: Path) -> str:
+    lines = path.read_text().splitlines()
+    return "".join(line.strip() for line in lines if line and not line.startswith(">"))
+
+
+def write_profile(source: Path, target: Path, sequence: str) -> None:
+    with source.open(newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+        fields = list(rows[0].keys()) if rows else []
+    if len(rows) != len(sequence):
+        sys.exit(
+            "shapemapper stub: the fixture profile has %d nucleotides but the target has %d; "
+            "the stub only supports the fourU WT construct." % (len(rows), len(sequence))
+        )
+    for row, base in zip(rows, sequence):
+        row["Sequence"] = base
+    with target.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="shapemapper (demo stub)")
+    parser.add_argument("--version", action="store_true")
+    parser.add_argument("--name")
+    parser.add_argument("--target")
+    parser.add_argument("--out")
+    args, _ = parser.parse_known_args()
+    if args.version:
+        print("ShapeMapper v2.3 (nerd demo stub; outputs are fixtures)")
+        return
+    if not (args.name and args.target and args.out):
+        sys.exit("shapemapper stub: --name, --target and --out are required.")
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    sequence = read_fasta(Path(args.target))
+    for suffix in ("_profile.txt", "_profile.txtga"):
+        write_profile(
+            FIXTURE / (FIXTURE_STEM + suffix),
+            out / ("%s_%s%s" % (args.name, args.name, suffix)),
+            sequence,
+        )
+    log = Path.cwd() / ("%s_shapemapper_log.txt" % args.name)
+    with log.open("a") as handle:
+        handle.write("# nerd demo stub: a fixture log from another sample's ShapeMapper 2.2.0 run, not %s's.\n"
+                     % args.name)
+        handle.write(FIXTURE_LOG.read_text())
+    print("shapemapper stub: wrote fixture profiles for %s to %s" % (args.name, out))
+
+
+if __name__ == "__main__":
+    main()

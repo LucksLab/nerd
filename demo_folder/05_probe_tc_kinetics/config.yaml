@@ -1,12 +1,10 @@
 run:
   label: 05_probe_tc_kinetics
-  output_dir: demo_folder
-  backend: local
   threads: 4
   time: "00:30:00"
 
 # Demonstrates the migrated probe timecourse fitting engine.
-probe_timecourse:
+timecourse:
   engine: python_baseline
   rounds:
     - round1_free
@@ -16,18 +14,22 @@ probe_timecourse:
   # "math range error" (exp overflow), see config_profiled.yaml for the
   # numerically robust round2_global_profiled alternative.
 
-  # Reaction groups pulled from examples/nerd.sqlite
-  rg_ids:
-    - 3
+  # Reaction group labels from filtered.csv (quoted: YAML reads 70_3 as the
+  # number 703): the melted groups
+  # 04_run_mutcounts counts.
+  reaction_groups:
+    - "70_3"
+    - "75_3"
+    - "80_3"
 
-  # The example database stores probing timecourse amplitudes under "modrate".
+  # mut_count stores ShapeMapper's modification rates under "modrate".
   valtype: modrate
   min_points: 3
-  overwrite: true
+  force: true
 
-  # Optional nucleotide filter. Uncomment to focus on specific sites.
-  # nt_ids:
-  #   - 390  # site indexing comes from meta_nucleotides.id
+  # Optional site filter. Uncomment to focus on specific sites.
+  # sites:
+  #   - 20  # nucleotide positions, as the construct's nt_info numbers them
 
   # Forward knobs into the engine to tune selection and initial guesses.
   engine_options:
@@ -39,4 +41,4 @@ probe_timecourse:
   # Metadata mirrored into result artifacts for provenance.
   global_metadata:
     analyst: demo_user
-    notes: "Baseline python engine demo using examples/nerd.sqlite"
+    notes: "Baseline python engine demo on the demo experiment"

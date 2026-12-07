@@ -12,57 +12,80 @@ source .venv/bin/activate
 # install NERD
 pip install nerd-pipeline
 
-# initialize a project from an example config
-nerd run create demo_folder/01_create_samples/configs/create_meta.yaml
+# once per computer: who you are, and (optionally) your lab's shared folder
+nerd setup --name "Ada Lovelace" --netid abc123
+nerd lab join ~/Dropbox/LucksLab/nerd-lab
 
-# execute a probe timecourse fit
-nerd run probe_timecourse demo_folder/05_probe_tc_kinetics/configs/probe_tc.yaml
+# create an experiment (the same command as `nerd init`)
+nerd experiment new EKC.07.00.000
+cd EKC.07.00.000
+
+# generate and validate a starter analysis config
+nerd config init create --output configs/create.yaml
+nerd config validate configs/create.yaml
+
+# import the samples, then count, fit and look
+nerd create samples configs/create.yaml
+nerd run mut_count --missing --dry-run
+nerd run mut_count --missing
+nerd run timecourse --missing
+nerd status
+nerd results list
 ```
+
+A lab is optional: the probes `dms` and `etoh` are built in, so you can import
+before joining one. To try everything on example data, run `nerd demo DIR` and
+follow the README quick start.
 
 ## Key Features
 
-- Unified SQLite backbone linking constructs, buffers, reactions, fits, and artifacts
+- SQLite stores linking constructs, buffers, reactions, fits, and artifacts: one inputs store per experiment (the owner's imports) and one results file per person
 - CLI-based execution with consistent logging, caching, and reproducibility guarantees
 - Pluggable fitting engines for probe timecourses, Arrhenius, and two-state melt models
-- Rich filtering (construct, buffer, probe, nt_id, base) and outlier management in configs
+- Rich filtering (construct, buffer, probe, sites, temperatures) and outlier management in configs
 - Automated metadata ingestion from CSVs and lab notebooks
-- Portable outputs (JSON artifacts, logs, database entries) for downstream visualization
+- Portable outputs (qc.json, report.html, logs, CSV exports, `v_*` SQL views) for downstream visualization
 - Local and remote execution modes (local CPU, SLURM, SSH)
 - Tutorial notebooks and guides for sample organization, NMR kinetics, probe analyses, and tempgrad fits
 
 ## Documentation Map
 
-- **Getting Started**: [Sample organization & database layout](guides/sample-organization.md)
+- **Getting Started**: [Sample organization](guides/sample-organization.md)
+- **Experiments & configuration**: [Settings levels, experiments, discovery, and config resolution](guides/experiments-and-config.md)
+- **Setup and the lab**: [`nerd setup`, experiments, `config where`](cli/setup.md) and [`nerd lab`](cli/lab.md)
 - **Guides**:
   - [Probe timecourse workflow](guides/probe-timecourse.md)
   - [NMR kinetics workflow](guides/nmr-kinetics.md)
   - [Temperature-gradient fitting](guides/tempgrad-fit.md)
-- **CLI Reference**: `nerd run …`
-  - [create](cli/create.md)
+- **CLI Reference**: `nerd create …`, `nerd run …`, `nerd results …`
+  - [Output and JSON contract](cli/output-contract.md)
+  - [create (`nerd create samples|nmr|group`)](cli/create.md)
+  - [Run a step with flags](guides/experiments-and-config.md#run-a-step-with-flags)
   - [mut_count](cli/mut_count.md)
-  - [nmr_create](cli/nmr_create.md)
-  - [nmr_deg_kinetics](cli/nmr_deg_kinetics.md)
-  - [nmr_add_kinetics](cli/nmr_add_kinetics.md)
-  - [probe_timecourse](cli/probe_timecourse.md)
-  - [tempgrad_fit](cli/tempgrad_fit.md)
+  - [NMR reactions (nmr_create)](cli/nmr_create.md)
+  - [nmr_kinetic_fit](cli/nmr_kinetic_fit.md)
+  - [timecourse](cli/timecourse.md)
+  - [tempgrad](cli/tempgrad.md)
+  - [export](cli/export.md)
+  - [Stores, status and queries (`nerd status`, `nerd results`, `nerd db`, `nerd query`)](cli/db-and-query.md)
 - **Configuration & Workflow Guide**: See guides above plus example YAML in `demo_folder/`
-- **Architecture Overview**: [Sample organization & database layout](guides/sample-organization.md)
-- **Examples**: Explore `demo_folder/` configs, `examples/nerd.sqlite`, and accompanying notebooks
+- **Architecture Overview**: [Experiments and their store files](guides/experiments-and-config.md)
+- **Examples**: Explore the `demo_folder/` configs (`nerd demo DIR` copies them into an experiment)
 
 ## How It Works
 >
-> _[Pipeline diagram here: sample CSVs & raw data → NERD CLI tasks → SQLite database → fit engines → JSON/plots]_
+> _[Pipeline diagram here: sample CSVs & raw data → NERD CLI tasks → inputs store and results files → fit engines → JSON/plots]_
 
-1. Register constructs, buffers, reaction groups, and traces with `nerd run create`.
-2. Quantify sequencing or NMR data via task-specific runners (`mut_count`, `nmr_*`).
-3. Execute probe timecourse fits to derive kinetic parameters per nucleotide.
-4. Run `tempgrad_fit` to combine kinetics across temperatures with Arrhenius or two-state models.
-5. Visualize results using bundled notebooks or your own data science stack.
+1. Register constructs, buffers, samples, reaction groups, and NMR reactions with `nerd create samples` and `nerd create nmr`.
+2. Quantify sequencing or NMR data (`nerd run mut_count`, `nerd run nmr_kinetic_fit`).
+3. Execute timecourse fits (`nerd run timecourse`) to derive kinetic parameters per nucleotide.
+4. Run `nerd run tempgrad` to combine kinetics across temperatures with Arrhenius or two-state models.
+5. Read the results with `nerd status`, `nerd results`, `nerd export` and `nerd query`, or your own data science stack.
 
 ## Example Output (Optional)
 
 ```
-manuscript_pipeline/05_probe_tempgrad_fit/tempgrad_fit/latest/results/tempgrad_result.json
+outputs/06_probe_tempgrad_fit/tempgrad/tempgrad_20261205_181305_445012__cfg-1a2b3c4/report.html
 ```
 
 ## Citation

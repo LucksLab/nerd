@@ -21,6 +21,8 @@ class OdeFitEngine(TimecourseEngine):
 
     name = "ode_fit"
     version = "0.0.0"
+    # Kept registered so old configs get "not implemented yet", not "unknown engine".
+    available = False
 
     def run(self, request: TimecourseRequest) -> TimecourseResult:
         log.info("OdeFitEngine invoked for rg_id=%s but not yet implemented.", request.rg_id)

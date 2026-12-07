@@ -64,7 +64,12 @@ compute_diagnostics <- function(df, fitted_vals, residuals, n_params) {
   )
 }
 
-fit_single_series <- function(series_entry, initial_log_kdeg = NA_real_, fixed_log_kdeg = NA_real_) {
+fit_single_series <- function(
+  series_entry,
+  initial_log_kdeg = NA_real_,
+  fixed_log_kdeg = NA_real_,
+  fixed_log_kdeg_err = NA_real_
+) {
   df <- build_series_df(series_entry)
   if (nrow(df) < 3) {
     return(list(
@@ -125,8 +130,9 @@ fit_single_series <- function(series_entry, initial_log_kdeg = NA_real_, fixed_l
     }
 
     coefs <- coef(fit)
+    covariance <- tryCatch(vcov(fit), error = function(e) NULL)
     stderr <- tryCatch({
-      se <- sqrt(diag(vcov(fit)))
+      se <- sqrt(diag(covariance))
       as.list(se)
     }, error = function(e) {
       list()
@@ -141,6 +147,7 @@ fit_single_series <- function(series_entry, initial_log_kdeg = NA_real_, fixed_l
     }
 
     log_kappa_val <- coefs[["log_kappa"]]
+    log_kobs_val <- log_kappa_val + log_kdeg_val
     log_fmod_val <- coefs[["log_fmod0"]]
 
     fitted_vals <- predict(fit)
@@ -148,16 +155,33 @@ fit_single_series <- function(series_entry, initial_log_kdeg = NA_real_, fixed_l
     diagnostics <- compute_diagnostics(df, fitted_vals, resid_vals, n_params)
 
     params <- list(
-      log_kobs = log_kappa_val,
+      log_kappa = log_kappa_val,
+      log_kobs = log_kobs_val,
       log_kdeg = log_kdeg_val,
       log_fmod0 = log_fmod_val,
-      kobs = exp(log_kappa_val),
+      kappa = exp(log_kappa_val),
+      kobs = exp(log_kobs_val),
       kdeg = exp(log_kdeg_val),
       fmod0 = exp(log_fmod_val),
       metadata = series_entry$metadata %||% list()
     )
     if (!is.null(stderr$log_kappa)) {
-      params$log_kobs_err <- stderr$log_kappa
+      params$log_kappa_err <- stderr$log_kappa
+      params$kappa_err <- params$kappa * stderr$log_kappa
+
+      log_kobs_var <- stderr$log_kappa^2
+      if (!is.na(fixed_log_kdeg) && is.finite(fixed_log_kdeg)) {
+        if (!is.na(fixed_log_kdeg_err) && is.finite(fixed_log_kdeg_err)) {
+          log_kobs_var <- log_kobs_var + fixed_log_kdeg_err^2
+        }
+      } else if (!is.null(covariance) && "log_kdeg" %in% rownames(covariance)) {
+        log_kobs_var <- log_kobs_var + covariance["log_kdeg", "log_kdeg"] +
+          2 * covariance["log_kappa", "log_kdeg"]
+      }
+      if (is.finite(log_kobs_var) && log_kobs_var >= 0) {
+        params$log_kobs_err <- sqrt(log_kobs_var)
+        params$kobs_err <- params$kobs * params$log_kobs_err
+      }
     }
     if (!is.na(log_kdeg_val) && !is.null(stderr$log_kdeg)) {
       params$log_kdeg_err <- stderr$log_kdeg
@@ -320,6 +344,7 @@ global_params <- list()
 global_qc <- list()
 global_notes <- NULL
 global_log_kdeg <- NA_real_
+global_log_kdeg_err <- NA_real_
 
 run_global <- "round2_global" %in% rounds_requested
 if (run_global) {
@@ -391,8 +416,8 @@ if (run_global) {
 
       starts_kappa <- sapply(selected_ids, function(sid) {
         record <- series_results[[sid]]
-        if (!is.null(record$params$log_kobs)) {
-          return(as.numeric(record$params$log_kobs))
+        if (!is.null(record$params$log_kappa)) {
+          return(as.numeric(record$params$log_kappa))
         }
         safe_log(1e-3)
       })
@@ -517,6 +542,7 @@ if (run_global) {
             )
             if (!is.na(log_kdeg_err) && is.finite(log_kdeg_err)) {
               global_params$log_kdeg_err <- log_kdeg_err
+              global_log_kdeg_err <- log_kdeg_err
             }
             global_qc <- list(
               chisq = chisq,
@@ -569,7 +595,8 @@ if (run_constrained) {
       fit <- fit_single_series(
         series_entry,
         initial_log_kdeg = constrained_log_kdeg,
-        fixed_log_kdeg = constrained_log_kdeg
+        fixed_log_kdeg = constrained_log_kdeg,
+        fixed_log_kdeg_err = global_log_kdeg_err
       )
       payload_entry <- list(
         nt_id = series_entry$nt_id,
@@ -606,6 +633,7 @@ if (run_constrained) {
 metadata <- payload$global_metadata %||% list()
 metadata$rg_id <- payload$rg_id
 metadata$engine <- "r_integration"
+metadata$rate_parameterization <- "kappa=kobs/kdeg"
 
 output <- list(
   metadata = metadata,

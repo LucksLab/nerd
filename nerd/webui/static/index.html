@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nerd · web UI</title>
+<link rel="stylesheet" href="/static/vendor/tabulator/tabulator.min.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">nerd</span><span id="modeLabel" class="brand-sub">web UI</span><span id="modeBadge" class="pill pill-idle"></span></div>
+  <div class="connect-bar">
+    <input id="experimentDir" class="input" placeholder="Experiment root" size="30">
+    <input id="labelInput" class="input" placeholder="label" value="sample_import" size="12">
+    <button id="connectBtn" class="btn btn-primary">Connect</button>
+    <span id="connectStatus" class="pill pill-idle">not connected</span>
+    <button id="topShutdownBtn" class="btn btn-ghost hidden">Close Web UI</button>
+  </div>
+</header>
+
+<div id="stepBar" class="step-bar">
+  <button class="step" data-panel="ingestPanel"><span class="step-num">1</span> Load samples</button>
+  <button class="step" data-panel="patternPanel"><span class="step-num">2</span> Extract from names</button>
+  <button class="step" data-panel="batchPanel"><span class="step-num">3</span> Fill columns</button>
+  <button class="step" data-panel="groupPanel"><span class="step-num">4</span> Timecourses <span id="groupCount" class="mini-badge"></span></button>
+  <button class="step" data-panel="tokenPanel"><span class="step-num">·</span> Tokens</button>
+  <button class="step" data-panel="stagedPanel"><span class="step-num">·</span> New entries <span id="stagedCount" class="mini-badge"></span></button>
+</div>
+
+<div id="readOnlyNotice" class="step-bar hidden"><span>Read-only: this workspace browses the experiment's inputs. Editing inputs returns in a later release; until then, fix the sheet or config and import it again with <code>nerd create samples</code>.</span></div>
+<div id="databaseBar" class="step-bar hidden">
+  <button class="step" data-db-type="probe_sample">Probe samples</button>
+  <button class="step active" data-db-type="construct">Constructs</button>
+  <button class="step" data-db-type="buffer">Buffers</button>
+  <button class="step" data-db-type="sequencing_run">Sequencing runs</button>
+  <span class="spacer"></span>
+  <input id="databaseSearch" class="input input-sm" placeholder="Filter entries…" size="24">
+</div>
+
+<main id="databaseWorkspace" class="database-workspace hidden">
+  <aside class="database-list-pane">
+    <div id="databaseCount" class="hint"></div>
+    <div id="databaseList" class="database-list"></div>
+  </aside>
+  <section id="databaseDetail" class="database-detail">
+    <div class="database-empty">Select an entry to inspect it.</div>
+  </section>
+  <section id="probeSampleSpreadsheet" class="probe-sample-spreadsheet hidden">
+    <div class="spreadsheet-toolbar">
+      <b id="probeSpreadsheetCount">0 probe samples</b>
+      <button id="probeFillDownBtn" class="btn btn-secondary btn-sm">Fill selection down</button>
+      <button id="probeUndoBtn" class="btn btn-ghost btn-sm">Undo</button>
+      <button id="probeRedoBtn" class="btn btn-ghost btn-sm">Redo</button>
+      <span class="spacer"></span>
+      <span id="probeDirtyCount" class="hint">No unsaved changes</span>
+      <button id="probeDiscardBtn" class="btn btn-ghost btn-sm" disabled>Discard changes</button>
+      <button id="probeSaveBtn" class="btn btn-primary btn-sm" disabled>Save changes</button>
+    </div>
+    <div class="spreadsheet-hint">Double-click to edit. Drag to select cells; use arrow keys to move, Shift+arrows to expand, and Cmd/Ctrl+C or V to copy and paste. Select a range and use Fill selection down to repeat its first row.</div>
+    <div id="probeSampleGrid"></div>
+  </section>
+</main>
+
+<div id="analyzeBar" class="step-bar hidden">
+  <button class="step active" data-analysis-view="modrateView">Raw reactivities</button>
+  <button class="step" data-analysis-view="timecourseView">Time courses</button>
+  <button class="step" data-analysis-view="kobsView">Fitted rates</button>
+  <label class="checkline analysis-filter-toggle"><input id="acOnlyToggle" type="checkbox"> A/C only</label>
+</div>
+
+<main id="analyzeWorkspace" class="analyze-workspace hidden">
+  <div class="analysis-layout">
+    <div class="analysis-data-pane">
+  <section id="modrateView" class="analysis-view active">
+    <div class="analysis-controls">
+      <div class="analysis-control-wide">
+        <div class="control-heading"><b>ShapeMapper runs</b><span id="runSelectionCount" class="hint">Choose runs</span></div>
+        <div id="fmodRunChoices" class="selection-list"></div>
+      </div>
+      <div class="analysis-control-stack">
+        <label class="field">Data type
+          <select id="modrateValtype" class="input" disabled></select>
+        </label>
+        <button id="exportModrateBtn" class="btn btn-secondary btn-sm" type="button" disabled>Export displayed CSV</button>
+      </div>
+    </div>
+    <div id="modrateEmpty" class="analysis-empty">Choose one or more ShapeMapper runs to compare modification rates.</div>
+    <div id="modratePlotScroll" class="plot-scroll hidden"><div id="modratePlot"></div></div>
+  </section>
+
+  <section id="kobsView" class="analysis-view">
+    <div class="analysis-controls kobs-controls">
+      <div class="analysis-control-wide">
+        <div class="control-heading"><b>Reaction groups</b><span id="kobsSelectionCount" class="hint">Choose groups</span></div>
+        <div id="kobsGroupChoices" class="selection-list"></div>
+      </div>
+      <div class="analysis-control-stack">
+        <label class="field">Data type
+          <select id="kobsValtype" class="input" disabled></select>
+        </label>
+        <label class="field">R² threshold
+          <input id="kobsR2Threshold" class="input" type="number" value="0.30" min="0" max="1" step="0.05">
+          <span class="condition-summary">Lower-R² bars are faded</span>
+        </label>
+        <label class="checkline"><input id="logKobsToggle" type="checkbox" checked> Plot −ln(k_obs)</label>
+        <button id="exportKobsBtn" class="btn btn-secondary btn-sm" type="button" disabled>Export displayed CSV</button>
+      </div>
+    </div>
+    <div id="kobsEmpty" class="analysis-empty">Choose one or more reaction groups with stored time-course fits.</div>
+    <div id="kobsRoundWarning" class="round-warning hidden" role="status"></div>
+    <div id="kobsPlotScroll" class="plot-scroll hidden"><div id="kobsPlot"></div></div>
+  </section>
+
+  <section id="timecourseView" class="analysis-view">
+    <div class="analysis-controls timecourse-controls">
+      <label class="field analysis-control-wide">Reaction group
+        <select id="reactionGroupSelect" class="input"></select>
+        <span id="reactionGroupDetails" class="condition-summary"></span>
+      </label>
+      <label class="field">Data type
+        <select id="timecourseValtype" class="input"></select>
+      </label>
+      <label class="field">Plots
+        <select id="timecoursePlotCount" class="input">
+          <option value="1">1 site</option>
+          <option value="2">2 sites</option>
+          <option value="3" selected>3 sites</option>
+        </select>
+      </label>
+      <div class="analysis-inline-actions fit-toggle">
+        <label class="checkline"><input id="showTimecourseFits" type="checkbox" checked> Show stored fits</label>
+        <button id="exportTimecourseBtn" class="btn btn-secondary btn-sm" type="button" disabled>Export displayed CSV</button>
+      </div>
+      <div id="timecourseSiteSelectors" class="site-selectors analysis-control-wide"></div>
+    </div>
+    <div id="timecourseEmpty" class="analysis-empty">Choose a reaction group and nucleotide sites to inspect their time courses.</div>
+    <div id="timecoursePlots" class="timecourse-plots hidden"></div>
+  </section>
+    </div>
+
+  <aside class="structure-prototype" aria-labelledby="structurePrototypeTitle">
+    <div class="structure-prototype-head">
+      <div>
+        <h2 id="structurePrototypeTitle">Secondary structure</h2>
+        <span class="hint">Private viewer prototype · structures are not saved</span>
+      </div>
+    </div>
+    <details id="structureSetup" class="structure-setup" open>
+      <summary><b>Structure setup</b><span id="structureSetupSummary" class="hint">Choose a construct and enter a structure</span></summary>
+      <div class="structure-prototype-controls">
+      <label class="field">Construct
+        <select id="structureConstruct" class="input" disabled></select>
+      </label>
+      <div class="structure-sequence-block">
+        <div class="control-heading"><b>Sequence</b><span id="structureSequenceLength" class="hint"></span></div>
+        <div id="structureSequence" class="structure-sequence">Connect to an experiment to choose a construct.</div>
+      </div>
+      <label class="field">Dot-bracket structure <span class="hint">editable</span>
+        <textarea id="structureDotBracket" class="input input-mono" rows="3" spellcheck="false"
+          placeholder="(((...)))"></textarea>
+      </label>
+      <div class="structure-prototype-actions">
+        <button id="renderStructureBtn" class="btn btn-primary btn-sm" type="button" disabled>Render structure</button>
+        <button id="predictMfeBtn" class="btn btn-secondary btn-sm" type="button" disabled>Use ViennaRNA MFE</button>
+      </div>
+      <span id="structurePredictionStatus" class="hint">ViennaRNA MFE is loaded by default. You can replace it with your own dot-bracket structure.</span>
+      <span class="hint">Whitespace is ignored · press Cmd/Ctrl+Enter to render</span>
+      <div id="structurePrototypeError" class="form-error" role="alert"></div>
+      </div>
+    </details>
+    <div class="structure-color-control">
+      <div class="field"><label id="structureColorHeading" for="structureColorSource">Color by Raw reactivities</label>
+        <select id="structureColorSource" class="input input-sm" disabled>
+          <option value="none">None</option>
+        </select>
+        <span class="structure-scale-row" aria-label="Color scale range">
+          <span class="hint">Scale</span>
+          <input id="structureColorMin" class="input input-sm" type="number" step="any" placeholder="min: auto" aria-label="Color scale minimum">
+          <span class="hint">to</span>
+          <input id="structureColorMax" class="input input-sm" type="number" step="any" placeholder="max: auto" aria-label="Color scale maximum">
+          <button id="structureColorAutoBtn" class="btn btn-ghost btn-sm" type="button">Auto</button>
+        </span>
+      </div>
+      <span id="structureColorStatus" class="hint">Select analysis data to make it available here.</span>
+    </div>
+    <div id="rfviewHost" class="rfview-host" aria-label="RNA secondary structure viewer"></div>
+    </aside>
+  </div>
+</main>
+
+<!-- ---------- collapsible panels ---------- -->
+<section id="ingestPanel" class="panel">
+  <div class="panel-grid">
+    <label class="field">FASTQ location
+      <select id="fqSource" class="input">
+        <option value="local">Local — this computer</option>
+        <option value="sra" disabled>SRA — coming soon</option>
+      </select>
+    </label>
+    <label class="field">fastq folder (the path nerd will use as fq_dir)
+      <input id="fqDir" class="input input-mono" placeholder="/projects/b1044/Sequencing/.../run_name">
+    </label>
+    <label class="field">Paste the folder listing (output of <code>ls</code>, local or on Quest)
+      <textarea id="fqListing" class="input input-mono" rows="5"
+        placeholder="001_fourU_WT_18c_a_1_p_S97.sub5k_R1.fastq.gz&#10;001_fourU_WT_18c_a_1_p_S97.sub5k_R2.fastq.gz&#10;..."></textarea>
+    </label>
+  </div>
+  <div class="panel-actions">
+    <button id="listFastqBtn" class="btn btn-primary">List folder &amp; build rows</button>
+    <button id="ingestFastqBtn" class="btn btn-primary">Pair reads &amp; build rows</button>
+    <span class="hint">R1/R2 are paired automatically; sample_name, fq_dir, r1_file, r2_file get filled.</span>
+  </div>
+  <p id="fqSourceHelp" class="hint">Remote HPC locations appear only after an <code>ssh_slurm</code> executor is configured in <code>.nerd/experiment.toml</code>. Its OpenSSH alias can be overridden on this computer with <code>NERD_SSH_HOST_EXECUTOR</code> (for example, <code>NERD_SSH_HOST_QUEST=quest-login</code>).</p>
+  <details class="fallback">
+    <summary>No fastq files — just paste sample names</summary>
+    <textarea id="plainNames" class="input input-mono" rows="4" placeholder="one sample name per line"></textarea>
+    <button id="ingestNamesBtn" class="btn btn-ghost">Build rows from names</button>
+  </details>
+  <div id="ingestResult" class="panel-result"></div>
+</section>
+
+<section id="patternPanel" class="panel">
+  <div id="tokenPalette" class="token-palette"></div>
+  <div class="pattern-row">
+    <input id="patternInput" class="input input-mono" placeholder="click a token above, then type your own delimiters between them">
+    <button id="applyPatternBtn" class="btn btn-primary">Apply to table</button>
+  </div>
+  <label class="checkline"><input type="checkbox" id="forcePattern"> overwrite cells I edited by hand</label>
+  <div id="patternPreview" class="preview"></div>
+</section>
+
+<section id="batchPanel" class="panel">
+  <div class="panel-actions">
+    <select id="batchColumn" class="input"></select>
+    <input id="batchValue" class="input" placeholder="value">
+    <button id="batchAllBtn" class="btn btn-primary">Set on all rows</button>
+    <button id="batchSelBtn" class="btn btn-secondary">Set on selected rows</button>
+    <span class="hint">For columns that are the same across a run — probe, RT, done_by, buffer, sequencing run.</span>
+  </div>
+</section>
+
+<section id="groupPanel" class="panel">
+  <div class="panel-actions">
+    <button id="deriveGroupsBtn" class="btn btn-primary">Find timecourses</button>
+    <label class="field-inline">label pattern
+      <input id="labelTemplate" class="input input-sm input-mono" value="{temperature}_{n}" size="20">
+    </label>
+    <button id="relabelBtn" class="btn btn-ghost btn-sm">Re-label all</button>
+    <span class="hint">Groups are the unique combinations of buffer, replicate, temperature and construct.</span>
+  </div>
+
+  <div class="group-layout">
+    <div class="group-table-wrap">
+      <table class="group-table">
+        <thead><tr>
+          <th>label</th><th>conditions</th><th>samples</th><th>timepoints</th><th>reaction times</th><th></th>
+        </tr></thead>
+        <tbody id="groupRows"></tbody>
+      </table>
+    </div>
+    <aside class="ladder-side">
+      <h4>Saved time ladders</h4>
+      <div id="ladderList" class="ladder-list"></div>
+      <div class="ladder-new">
+        <input id="newLadderName" class="input input-sm" placeholder="name, e.g. 45C standard">
+        <textarea id="newLadderTimes" class="input input-sm input-mono" rows="2"
+          placeholder="30, 60, 120, 300  ·  or 3min, 6min, 10min"></textarea>
+        <button id="newLadderBtn" class="btn btn-secondary btn-sm">Save ladder</button>
+      </div>
+      <details class="paste-grid">
+        <summary>Paste times for many groups at once</summary>
+        <p class="hint">One line per group, in the order listed on the left. Tabs, commas or spaces between times; bare numbers are seconds.</p>
+        <textarea id="gridPaste" class="input input-sm input-mono" rows="5"
+          placeholder="30&#9;60&#9;1200&#9;2400&#10;180&#9;360&#9;600&#9;1500"></textarea>
+        <button id="gridApplyBtn" class="btn btn-secondary btn-sm">Apply to listed groups</button>
+      </details>
+    </aside>
+  </div>
+  <div id="groupResult" class="panel-result"></div>
+</section>
+
+<section id="tokenPanel" class="panel">
+  <div class="panel-actions">
+    <input id="newTokenName" class="input input-sm" placeholder="token name" size="14">
+    <select id="newTokenColumn" class="input input-sm"></select>
+    <select id="newTokenNormalize" class="input input-sm">
+      <option value="">text</option><option value="int">whole number</option><option value="float">number</option>
+    </select>
+    <button id="addTokenBtn" class="btn btn-secondary">Add token</button>
+    <span class="hint">A token matches everything up to the next delimiter you type.</span>
+  </div>
+  <div id="tokenList" class="token-list"></div>
+</section>
+
+<section id="stagedPanel" class="panel">
+  <div id="stagedList" class="staged-list"></div>
+  <div class="panel-actions">
+    <button class="btn btn-ghost" data-new-entity="construct">+ Construct</button>
+    <button class="btn btn-ghost" data-new-entity="buffer">+ Buffer</button>
+    <button class="btn btn-ghost" data-new-entity="sequencing_run">+ Sequencing run</button>
+  </div>
+</section>
+
+<!-- ---------- the table ---------- -->
+<main id="createWorkspace" class="table-wrap">
+  <div class="table-head">
+    <div class="issue-bar" id="issueBar"></div>
+    <div class="table-actions">
+      <span id="rowCount" class="hint"></span>
+      <button id="addRowBtn" class="btn btn-ghost btn-sm">+ Row</button>
+      <button id="delRowBtn" class="btn btn-ghost btn-sm">Delete selected</button>
+      <button id="generateBtn" class="btn btn-primary">Create samples</button>
+    </div>
+  </div>
+  <div id="grid"></div>
+  <div class="legend">
+    <span class="legend-item"><i class="sw sw-fastq"></i>from fastq</span>
+    <span class="legend-item"><i class="sw sw-pattern"></i>from name pattern</span>
+    <span class="legend-item"><i class="sw sw-group"></i>from timecourse</span>
+    <span class="legend-item"><i class="sw sw-batch"></i>filled in bulk</span>
+    <span class="legend-item"><i class="sw sw-manual"></i>typed by hand (protected)</span>
+  </div>
+</main>
+
+<!-- ---------- entity wizard ---------- -->
+<dialog id="entityModal" class="modal">
+  <form id="entityForm" method="dialog">
+    <div class="modal-head">
+      <h3 id="entityTitle">New entry</h3>
+      <button type="button" class="modal-close" data-close>&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="entityQueueNote" class="queue-note"></div>
+      <div id="entityFields" class="form-grid"></div>
+      <div id="ntBlock" class="nt-block">
+        <div class="nt-head">
+          <h4>Sequence numbering and primer sites</h4>
+          <span class="hint">Numbering defaults to 1, 2, 3… Select or Shift-click a range, copy/paste blocks, or drag the handle. Double-click the handle to fill to the bottom. One cell repeats; two or more site numbers continue the trend.</span>
+        </div>
+        <p class="hint">Sequence case is detected automatically: <strong>lowercase</strong> = 5'-primer (<strong>0</strong>), <strong>UPPERCASE</strong> = target (<strong>1</strong>), and trailing <strong>lowercase</strong> = RT primer (<strong>2</strong>). Starting with uppercase is valid when there is no 5'-primer. You can edit the detected labels below.</p>
+        <div class="nt-actions">
+          <button type="button" id="ntDefaultBtn" class="btn btn-secondary btn-sm">Detect from case</button>
+          <input id="ntCopyFrom" class="input input-sm" placeholder="copy from construct…" size="18">
+          <button type="button" id="ntCopyBtn" class="btn btn-secondary btn-sm">Copy labels</button>
+          <span id="ntSummary" class="hint"></span>
+        </div>
+        <div id="ntGridWrap" class="nt-grid-wrap"><table id="ntGrid">
+          <thead><tr><th>site</th><th>base</th><th>primer-site label (0/1/2)</th></tr></thead><tbody></tbody>
+        </table></div>
+      </div>
+      <div id="entityError" class="form-error"></div>
+    </div>
+    <div class="modal-foot">
+      <span id="queueProgress" class="hint"></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button type="submit" class="btn btn-primary">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ---------- generate review ---------- -->
+<dialog id="reviewModal" class="modal modal-wide">
+  <div class="modal-head">
+    <h3>Review &amp; create</h3>
+    <button type="button" class="modal-close" data-close>&times;</button>
+  </div>
+  <div class="modal-body" id="reviewBody"></div>
+  <div class="modal-foot">
+    <label id="generateModeControls" class="checkline"><input type="checkbox" id="csvOnlyMode"> write every table as CSV instead</label>
+    <span class="spacer"></span>
+    <button type="button" id="reviewBackBtn" class="btn btn-ghost" data-close>Back</button>
+    <button type="button" id="confirmGenerateBtn" class="btn btn-primary">Write config files</button>
+    <button type="button" id="importBtn" class="btn btn-primary hidden">Import into experiment</button>
+    <button type="button" id="continueCreatingBtn" class="btn btn-secondary hidden">Keep creating samples</button>
+    <button type="button" id="shutdownBtn" class="btn btn-primary hidden">Close and return to CLI</button>
+  </div>
+</dialog>
+
+<div id="toasts" class="toasts"></div>
+<script src="/static/vendor/tabulator/tabulator.min.js"></script>
+<script src="/static/vendor/rfview/RFview.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

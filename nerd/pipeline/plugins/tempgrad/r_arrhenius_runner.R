@@ -6,7 +6,7 @@ suppressPackageStartupMessages({
 
 `%||%` <- function(x, y) if (is.null(x) || length(x) == 0) y else x
 
-R_GAS_CONSTANT <- 1.98720425864083
+R_GAS_CONSTANT <- 1.987204e-3  # kcal mol^-1 K^-1; energies are reported in kcal/mol
 
 build_numeric <- function(values, default = numeric()) {
   vec <- as.numeric(values %||% default)
@@ -106,7 +106,7 @@ compute_fit <- function(entry) {
   params <- list(
     slope = slope,
     intercept = intercept,
-    activation_energy_cal_per_mol = activation_energy
+    activation_energy_kcal_per_mol = activation_energy
   )
   if (is.finite(slope_err)) {
     params$slope_err <- slope_err
@@ -115,7 +115,7 @@ compute_fit <- function(entry) {
     params$intercept_err <- intercept_err
   }
   if (is.finite(activation_energy_err)) {
-    params$activation_energy_err_cal_per_mol <- activation_energy_err
+    params$activation_energy_err_kcal_per_mol <- activation_energy_err
   }
 
   diagnostics <- list(

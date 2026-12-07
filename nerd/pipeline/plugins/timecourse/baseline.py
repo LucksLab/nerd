@@ -20,7 +20,23 @@ from .base import (
     TimecourseRequest,
     TimecourseResult,
     register_timecourse_engine,
+    TimecourseOptions,
 )
+from nerd.specs.base import opt
+
+
+class BaselineOptions(TimecourseOptions):
+    """Options for the python_baseline engine."""
+
+    global_profiled_bounds: Optional[List[float]] = opt(
+        None, "[low, high] search bounds on ln(kdeg) for the profiled global round "
+        "(clamped to [-30, 10]).", units="ln(1/s)")
+    global_profiled_bounds_lo: Optional[float] = opt(
+        None, "Low ln(kdeg) bound for the profiled round (instead of global_profiled_bounds).", units="ln(1/s)")
+    global_profiled_bounds_hi: Optional[float] = opt(
+        None, "High ln(kdeg) bound for the profiled round (instead of global_profiled_bounds).", units="ln(1/s)")
+    global_profiled_bounds_pad: float = opt(
+        3.0, "Decades of padding around the round-1 ln(kdeg) range when no bounds are set.")
 
 ROUND_FREE = "round1_free"
 ROUND_GLOBAL = "round2_global"
@@ -102,7 +118,12 @@ def _fit_single_site(
     return result, diagnostics
 
 
-def _log_params_for_site(result: Any, diagnostics: Mapping[str, Any]) -> Dict[str, Any]:
+def _log_params_for_site(
+    result: Any,
+    diagnostics: Mapping[str, Any],
+    *,
+    shared_log_kdeg_err: Optional[float] = None,
+) -> Dict[str, Any]:
     def _entry(param_name: str) -> Tuple[float, Optional[float]]:
         param = result.params.get(param_name)
         if param is None:
@@ -112,20 +133,53 @@ def _log_params_for_site(result: Any, diagnostics: Mapping[str, Any]) -> Dict[st
     log_kappa, log_kappa_err = _entry("log_kappa")
     log_kdeg, log_kdeg_err = _entry("log_kdeg")
     log_fmod0, log_fmod0_err = _entry("log_fmod_0")
+    log_kobs = log_kappa + log_kdeg
     payload: Dict[str, Any] = {
-        "log_kobs": log_kappa,
+        "log_kappa": log_kappa,
+        "log_kobs": log_kobs,
         "log_kdeg": log_kdeg,
         "log_fmod0": log_fmod0,
-        "kobs": math.exp(log_kappa) if math.isfinite(log_kappa) else float("nan"),
+        "kappa": math.exp(log_kappa) if math.isfinite(log_kappa) else float("nan"),
+        "kobs": math.exp(log_kobs) if math.isfinite(log_kobs) else float("nan"),
         "kdeg": math.exp(log_kdeg) if math.isfinite(log_kdeg) else float("nan"),
         "fmod0": math.exp(log_fmod0) if math.isfinite(log_fmod0) else float("nan"),
     }
     if log_kappa_err is not None:
-        payload["log_kobs_err"] = log_kappa_err
+        payload["log_kappa_err"] = log_kappa_err
+        payload["kappa_err"] = payload["kappa"] * log_kappa_err
     if log_kdeg_err is not None:
         payload["log_kdeg_err"] = log_kdeg_err
     if log_fmod0_err is not None:
         payload["log_fmod0_err"] = log_fmod0_err
+
+    # log(kobs) = log(kappa) + log(kdeg). For a free fit, retain the
+    # covariance between the two fitted log parameters. For a constrained
+    # fit, combine the local kappa error with the supplied shared-kdeg error.
+    log_kobs_variance: Optional[float] = None
+    var_names = list(getattr(result, "var_names", []) or [])
+    covar = getattr(result, "covar", None)
+    if covar is not None and "log_kappa" in var_names:
+        try:
+            covariance = np.asarray(covar, dtype=float)
+            kappa_idx = var_names.index("log_kappa")
+            log_kobs_variance = float(covariance[kappa_idx, kappa_idx])
+            if "log_kdeg" in var_names:
+                kdeg_idx = var_names.index("log_kdeg")
+                log_kobs_variance += float(covariance[kdeg_idx, kdeg_idx])
+                log_kobs_variance += 2.0 * float(covariance[kappa_idx, kdeg_idx])
+            elif shared_log_kdeg_err is not None:
+                log_kobs_variance += float(shared_log_kdeg_err) ** 2
+        except (TypeError, ValueError, IndexError):
+            log_kobs_variance = None
+    elif log_kappa_err is not None:
+        log_kobs_variance = log_kappa_err ** 2
+        if shared_log_kdeg_err is not None:
+            log_kobs_variance += float(shared_log_kdeg_err) ** 2
+
+    if log_kobs_variance is not None and math.isfinite(log_kobs_variance) and log_kobs_variance >= 0:
+        log_kobs_err = math.sqrt(log_kobs_variance)
+        payload["log_kobs_err"] = log_kobs_err
+        payload["kobs_err"] = payload["kobs"] * log_kobs_err
     return payload
 
 
@@ -214,7 +268,8 @@ class BaselinePythonEngine(TimecourseEngine):
     """
 
     name = "python_baseline"
-    version = "0.1.0"
+    OPTIONS = BaselineOptions
+    version = "0.2.1"
 
     def run(self, request: TimecourseRequest) -> TimecourseResult:
         rounds_requested = [str(r).strip().lower() for r in request.rounds or ()]
@@ -263,11 +318,14 @@ class BaselinePythonEngine(TimecourseEngine):
 
         # Round 2: global fit
         global_log_kdeg: Optional[float] = None
+        global_log_kdeg_err: Optional[float] = None
         if ROUND_GLOBAL in rounds_requested:
             global_result = self._run_global_fit(request, single_fit_cache)
             round_results.append(global_result)
             if global_result.status == "completed":
                 global_log_kdeg = _ensure_float(global_result.global_params.get("log_kdeg"))
+                candidate_err = _ensure_float(global_result.global_params.get("log_kdeg_err"))
+                global_log_kdeg_err = candidate_err if math.isfinite(candidate_err) else None
 
         # Round 2b: profiled (1D scalar) global fit — numerically robust alternative
         if ROUND_GLOBAL_PROFILED in rounds_requested:
@@ -280,6 +338,8 @@ class BaselinePythonEngine(TimecourseEngine):
                     # ran, since a user testing the new mode wants it fed forward
                     # into round 3.
                     global_log_kdeg = profiled_log_kdeg
+                    candidate_err = _ensure_float(profiled_result.global_params.get("log_kdeg_err"))
+                    global_log_kdeg_err = candidate_err if math.isfinite(candidate_err) else None
 
         # Round 3: constrained fits (requires log_kdeg from round 2 or overrides)
         if ROUND_CONSTRAINED in rounds_requested:
@@ -304,6 +364,7 @@ class BaselinePythonEngine(TimecourseEngine):
                             series,
                             log_kdeg_initial=constrained_log_kdeg,
                             fixed_log_kdeg=constrained_log_kdeg,
+                            shared_log_kdeg_err=global_log_kdeg_err,
                         )
                         constrained_records[self._series_key(series)] = fit_payload
                     except Exception as exc:  # noqa: BLE001
@@ -328,6 +389,7 @@ class BaselinePythonEngine(TimecourseEngine):
         metadata = dict(request.global_metadata)
         metadata.setdefault("rg_id", request.rg_id)
         metadata["rounds_requested"] = list(rounds_requested)
+        metadata["rate_parameterization"] = "kappa=kobs/kdeg"
 
         return TimecourseResult(
             engine=self.name,
@@ -361,18 +423,11 @@ class BaselinePythonEngine(TimecourseEngine):
         return tokens
 
     def _initial_log_kdeg(self, request: TimecourseRequest) -> Optional[float]:
-        meta = request.global_metadata or {}
         options = request.options or {}
-        for key in ("log_kdeg_initial", "initial_log_kdeg"):
-            if key in meta:
-                return _ensure_float(meta[key])
-            if key in options:
-                return _ensure_float(options[key])
-        for key in ("kdeg_initial", "initial_kdeg"):
-            if key in meta:
-                return _safe_log(_ensure_float(meta[key], default=1e-3))
-            if key in options:
-                return _safe_log(_ensure_float(options[key], default=1e-3))
+        if options.get("initial_log_kdeg") is not None:
+            return _ensure_float(options["initial_log_kdeg"])
+        if options.get("initial_kdeg") is not None:
+            return _safe_log(_ensure_float(options["initial_kdeg"], default=1e-3))
         return None
 
     def _compute_single_fit(
@@ -381,6 +436,7 @@ class BaselinePythonEngine(TimecourseEngine):
         *,
         log_kdeg_initial: Optional[float],
         fixed_log_kdeg: Optional[float],
+        shared_log_kdeg_err: Optional[float] = None,
     ) -> _SingleFitRecord:
         result, diagnostics = _fit_single_site(
             series.timepoints,
@@ -388,7 +444,11 @@ class BaselinePythonEngine(TimecourseEngine):
             log_kdeg_initial=log_kdeg_initial,
             fixed_log_kdeg=fixed_log_kdeg,
         )
-        param_payload = _log_params_for_site(result, diagnostics)
+        param_payload = _log_params_for_site(
+            result,
+            diagnostics,
+            shared_log_kdeg_err=shared_log_kdeg_err,
+        )
         extras = dict(series.metadata or {})
         if extras:
             param_payload["metadata"] = extras
@@ -478,7 +538,7 @@ class BaselinePythonEngine(TimecourseEngine):
             params = record.params
             time_arrays.append(np.asarray(series.timepoints, dtype=float))
             fmod_arrays.append(np.asarray(series.fmod_values, dtype=float))
-            log_kappas.append(_ensure_float(params.get("log_kobs")))
+            log_kappas.append(_ensure_float(params.get("log_kappa")))
             log_kdegs.append(_ensure_float(params.get("log_kdeg")))
             log_fmods.append(_ensure_float(params.get("log_fmod0")))
 
@@ -553,20 +613,59 @@ class BaselinePythonEngine(TimecourseEngine):
         if log_kdeg_err is not None:
             global_params["log_kdeg_err"] = log_kdeg_err
 
+        ndata_global = int(getattr(out, "ndata", len(y_true)))
+        nvarys_global = int(getattr(out, "nvarys", 0))
+        kept_series = [selected_series[idx] for idx in kept_indices]
         return RoundResult(
             round_id=ROUND_GLOBAL,
             status="completed",
             per_nt=tuple(),
             global_params=global_params,
-            qc_metrics=            {
+            qc_metrics={
                 "chisq": float(getattr(out, "chisqr", float("nan"))),
                 "r2": r2,
-                "ndata": int(getattr(out, "ndata", len(y_true))),
-                "nfree": int(getattr(out, "nvarys", 0)),
+                "ndata": ndata_global,
+                "nfree": nvarys_global,
                 "n_sites": int(nrows),
+                "n_sites_total": len(request.nucleotides),
+                "chi2_red": self._relative_reduced_chisq(
+                    ss_res, ndata_global - nvarys_global, kept_series, single_fit_cache),
             },
             notes=note_text,
         )
+
+    def _relative_reduced_chisq(
+        self,
+        sse: float,
+        dof: int,
+        series_list: Sequence[NucleotideSeries],
+        single_fit_cache: Mapping[Tuple[int, Optional[str]], _SingleFitRecord],
+    ) -> float:
+        """Reduced chi-squared of a shared-kdeg fit, scaled by the free round's noise.
+
+        The fits are unweighted, so SSE/dof alone is the residual variance in
+        fmod units (~1e-5), not a chi-squared near 1. Dividing by the pooled
+        residual variance of the free per-site fits of the same sites
+        (sum of their chisq over sum of their dof) gives ~1 when one kdeg fits
+        as well as a kdeg per site, and more when the sites disagree on kdeg.
+        NaN when either variance is undefined.
+        """
+        if dof <= 0 or not math.isfinite(sse):
+            return float("nan")
+        sse_free = 0.0
+        dof_free = 0
+        for series in series_list:
+            record = single_fit_cache.get(self._series_key(series))
+            if record is None:
+                continue
+            chisq = _ensure_float(record.diagnostics.get("chisq"))
+            nfree = int(_ensure_float(record.diagnostics.get("nfree"), default=0.0))
+            if math.isfinite(chisq) and nfree > 0:
+                sse_free += chisq
+                dof_free += nfree
+        if dof_free <= 0 or sse_free <= 0:
+            return float("nan")
+        return (sse / dof) / (sse_free / dof_free)
 
     # Hard safety clamp for the profiled-round log_kdeg search: exp(30) ~= 1.07e13
     # and exp(-30) ~= 9.4e-14 are both comfortably inside float64 range (max
@@ -584,7 +683,6 @@ class BaselinePythonEngine(TimecourseEngine):
         selected_series: Sequence[NucleotideSeries],
     ) -> Tuple[float, float]:
         options = request.options or {}
-        meta = request.global_metadata or {}
 
         def _clamp(lo: float, hi: float) -> Tuple[float, float]:
             if lo > hi:
@@ -595,24 +693,22 @@ class BaselinePythonEngine(TimecourseEngine):
                 return self._GLOBAL_PROFILED_HARD_LO, self._GLOBAL_PROFILED_HARD_HI
             return lo, hi
 
-        for src in (options, meta):
-            bounds_val = src.get("global_profiled_bounds")
-            if bounds_val is not None:
-                try:
-                    lo, hi = float(bounds_val[0]), float(bounds_val[1])
-                except (TypeError, ValueError, IndexError):
-                    continue
-                if math.isfinite(lo) and math.isfinite(hi):
-                    return _clamp(lo, hi)
+        bounds_val = options.get("global_profiled_bounds")
+        if bounds_val is not None:
+            try:
+                lo, hi = float(bounds_val[0]), float(bounds_val[1])
+            except (TypeError, ValueError, IndexError):
+                lo = hi = math.nan
+            if math.isfinite(lo) and math.isfinite(hi):
+                return _clamp(lo, hi)
 
-        for src in (options, meta):
-            lo_raw = src.get("global_profiled_bounds_lo")
-            hi_raw = src.get("global_profiled_bounds_hi")
-            if lo_raw is not None or hi_raw is not None:
-                lo = _ensure_float(lo_raw) if lo_raw is not None else self._GLOBAL_PROFILED_HARD_LO
-                hi = _ensure_float(hi_raw) if hi_raw is not None else self._GLOBAL_PROFILED_HARD_HI
-                if math.isfinite(lo) and math.isfinite(hi):
-                    return _clamp(lo, hi)
+        lo_raw = options.get("global_profiled_bounds_lo")
+        hi_raw = options.get("global_profiled_bounds_hi")
+        if lo_raw is not None or hi_raw is not None:
+            lo = _ensure_float(lo_raw) if lo_raw is not None else self._GLOBAL_PROFILED_HARD_LO
+            hi = _ensure_float(hi_raw) if hi_raw is not None else self._GLOBAL_PROFILED_HARD_HI
+            if math.isfinite(lo) and math.isfinite(hi):
+                return _clamp(lo, hi)
 
         log_kdegs: List[float] = []
         for series in selected_series:
@@ -645,6 +741,7 @@ class BaselinePythonEngine(TimecourseEngine):
         penalty: float,
         lo: float,
         hi: float,
+        residual_variance: float,
         *,
         step: float = 1e-3,
     ) -> Optional[float]:
@@ -661,7 +758,12 @@ class BaselinePythonEngine(TimecourseEngine):
         second_deriv = (f_plus - 2.0 * f0 + f_minus) / (step ** 2)
         if not math.isfinite(second_deriv) or second_deriv <= 0:
             return None
-        variance = 2.0 / second_deriv
+        if not math.isfinite(residual_variance) or residual_variance < 0:
+            return None
+        # The profiled objective is an unweighted residual sum of squares.
+        # For Gaussian least squares, the inverse curvature must be scaled by
+        # the fitted observation variance: Var(theta) ~= 2*sigma^2/SSE''.
+        variance = 2.0 * residual_variance / second_deriv
         if not math.isfinite(variance) or variance < 0:
             return None
         return math.sqrt(variance)
@@ -710,6 +812,7 @@ class BaselinePythonEngine(TimecourseEngine):
         # round3_constrained uses.
         final_records: Dict[Tuple[int, Optional[str]], _SingleFitRecord] = {}
         sse_total = 0.0
+        ndata_total = 0
         n_success = 0
         for series in selected_series:
             try:
@@ -722,6 +825,8 @@ class BaselinePythonEngine(TimecourseEngine):
                 chisq = _ensure_float(fit_payload.diagnostics.get("chisq"))
                 if math.isfinite(chisq):
                     sse_total += chisq
+                ndata = int(_ensure_float(fit_payload.diagnostics.get("ndata"), default=0.0))
+                ndata_total += max(ndata, 0)
                 n_success += 1
             except Exception as exc:  # noqa: BLE001
                 final_records[self._series_key(series)] = _SingleFitRecord(
@@ -736,7 +841,7 @@ class BaselinePythonEngine(TimecourseEngine):
             record = final_records.get(self._series_key(series))
             if record is None or not record.params:
                 continue
-            log_kappa = _ensure_float(record.params.get("log_kobs"))
+            log_kappa = _ensure_float(record.params.get("log_kappa"))
             log_fmod0 = _ensure_float(record.params.get("log_fmod0"))
             if not (math.isfinite(log_kappa) and math.isfinite(log_fmod0)):
                 continue
@@ -755,9 +860,34 @@ class BaselinePythonEngine(TimecourseEngine):
         else:
             r2 = float("nan")
 
-        log_kdeg_err = self._estimate_profiled_log_kdeg_stderr(
-            optimal_log_kdeg, selected_series, log_kdeg_initial, penalty, lo, hi,
+        # Each successful site contributes two fitted nuisance parameters
+        # (log_kappa and log_fmod0), plus the one shared log_kdeg parameter.
+        degrees_of_freedom = ndata_total - (2 * n_success + 1)
+        residual_variance = (
+            sse_total / degrees_of_freedom
+            if degrees_of_freedom > 0 and math.isfinite(sse_total)
+            else float("nan")
         )
+        log_kdeg_err = self._estimate_profiled_log_kdeg_stderr(
+            optimal_log_kdeg,
+            selected_series,
+            log_kdeg_initial,
+            penalty,
+            lo,
+            hi,
+            residual_variance,
+        )
+
+        if log_kdeg_err is not None:
+            for record in final_records.values():
+                if not record.params:
+                    continue
+                log_kappa_err = _ensure_float(record.params.get("log_kappa_err"))
+                kobs = _ensure_float(record.params.get("kobs"))
+                if math.isfinite(log_kappa_err) and math.isfinite(kobs):
+                    log_kobs_err = math.hypot(log_kappa_err, log_kdeg_err)
+                    record.params["log_kobs_err"] = log_kobs_err
+                    record.params["kobs_err"] = kobs * log_kobs_err
 
         global_params: Dict[str, Any] = {
             "log_kdeg": optimal_log_kdeg,
@@ -769,7 +899,14 @@ class BaselinePythonEngine(TimecourseEngine):
         qc_metrics = {
             "r2": r2,
             "sse": sse_total,
+            "ndata": ndata_total,
+            "nfree": degrees_of_freedom,
+            "residual_variance": residual_variance,
+            "residual_sd": math.sqrt(residual_variance) if residual_variance >= 0 else float("nan"),
             "n_sites": len(selected_series),
+            "n_sites_total": len(request.nucleotides),
+            "chi2_red": self._relative_reduced_chisq(
+                sse_total, degrees_of_freedom, selected_series, single_fit_cache),
             "n_success": n_success,
             "bounds_lo": lo,
             "bounds_hi": hi,
@@ -864,10 +1001,8 @@ class BaselinePythonEngine(TimecourseEngine):
             return global_log_kdeg
 
         options = request.options or {}
-        meta = request.global_metadata or {}
-        for src in (options, meta):
-            if "constrained_log_kdeg" in src:
-                return _ensure_float(src["constrained_log_kdeg"])
-            if "constrained_kdeg" in src:
-                return _safe_log(_ensure_float(src["constrained_kdeg"], default=1e-3))
+        if options.get("constrained_log_kdeg") is not None:
+            return _ensure_float(options["constrained_log_kdeg"])
+        if options.get("constrained_kdeg") is not None:
+            return _safe_log(_ensure_float(options["constrained_kdeg"], default=1e-3))
         return None

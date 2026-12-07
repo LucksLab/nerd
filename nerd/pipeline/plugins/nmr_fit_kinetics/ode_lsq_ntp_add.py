@@ -11,7 +11,17 @@ import pandas as pd
 from lmfit import Parameters, minimize
 from scipy.integrate import solve_ivp
 
+from nerd.specs.base import StrictModel, opt
+
 from .base import FitRequest, FitResult, NmrFitPlugin, register_nmr_fit_plugin
+
+
+class OdeLsqNtpAddOptions(StrictModel):
+    """Starting values for the NTP adduction ODE fit."""
+
+    k_add_init: float = opt(3e-3, "Starting adduction rate constant k_add.", units="1/(M*s)")
+    k_deg_init: float = opt(1e-3, "Starting probe degradation rate constant k_deg.", units="1/s")
+    S_factor: float = opt(1.0, "Fixed scale applied to the probe (DMS) trace before fitting.")
 
 
 def _load_trace(path: str | bytes, *, name: str) -> pd.DataFrame:
@@ -24,7 +34,10 @@ def _load_trace(path: str | bytes, *, name: str) -> pd.DataFrame:
 
 @register_nmr_fit_plugin
 class OdeLsqNtpAddPlugin(NmrFitPlugin):
+    """Least-squares ODE fit of NTP adduction (k_add) with probe degradation (k_deg)."""
+
     name = "ode_lsq_ntp_add"
+    OPTIONS = OdeLsqNtpAddOptions
 
     def fit(self, request: FitRequest) -> FitResult:
         peak_trace, dms_trace = self._resolve_trace_paths(request)
@@ -85,9 +98,12 @@ class OdeLsqNtpAddPlugin(NmrFitPlugin):
             raise ValueError("Adduction fit missing k_add parameter.")
 
         k_value = float(k_add_param.value)
+        # The optimizer fits k_add itself (not 1/k or log k), so its standard
+        # error is already the error of k_value. lmfit reports stderr in the
+        # user's parameter space, after undoing the internal min=0 transform.
         k_err = None
-        if k_add_param.stderr is not None and k_add_param.value:
-            k_err = float(k_add_param.stderr) / (k_add_param.value ** 2)
+        if k_add_param.stderr is not None and np.isfinite(k_add_param.stderr):
+            k_err = float(k_add_param.stderr)
 
         ss_res = float(np.sum(out.residual ** 2))
         ss_tot = float(np.sum((y_obs - np.mean(y_obs)) ** 2))

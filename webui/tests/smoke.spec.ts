@@ -1,0 +1,149 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** One smoke test per route on MockApi (the default adapter), plus the keyboard. */
+const P = "EKC.07.00.001";
+const NMR = "EKC.07.00.002";
+
+function watchErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  return errors;
+}
+async function open(page: Page, hash: string) {
+  await page.goto("/" + hash);
+  await expect(page.locator("#view .loading")).toHaveCount(0, { timeout: 10_000 });
+}
+
+const ROUTES: [string, string, RegExp][] = [
+  ["home", "#/", /Experiments/],
+  ["setup", "#/setup?s=2", /Join the lab/],
+  ["settings", "#/settings", /user\.netid/],
+  ["lab accepted", "#/lab", /Accepted results/],
+  ["lab registry", "#/lab?tab=registry&kind=buffers", /composition/],
+  ["count list", `#/p/${P}/count`, /Mutation count|sequencing/i],
+  ["count page", `#/p/${P}/count?rx=`, /./],
+  ["group list", `#/p/${P}/group`, /10_1/],
+  ["group page", `#/p/${P}/group?g=10_1&d=1`, /k_deg|kdeg/i],
+  ["endpoint group", `#/p/${P}/group?g=EP_1&d=1`, /endpoint/i],
+  ["series list", `#/p/${P}/series`, /4U_wt/],
+  ["series page", `#/p/${P}/series?s=10-80c&d=1`, /Melting temperature|Tm/],
+  ["nmr reaction list", `#/p/${NMR}/reaction`, /°C/],
+  ["history", `#/p/${P}/history`, /History/],
+  ["import", `#/p/${P}/import?step=source`, /Where are the reads/],
+  ["interpret gallery", `#/p/${P}/interpret`, /Group fits/],
+  ["interpret group", `#/p/${P}/interpret?g=10_1`, /Group fit · kinetic time course/],
+  ["interpret series", `#/p/${P}/interpret?s=10-80c`, /Temperature series/],
+  ["not readable", "#/p/SMF.03.002/count", /Can't read/],
+];
+
+for (const [name, hash, text] of ROUTES) {
+  test(`route: ${name}`, async ({ page }) => {
+    const errors = watchErrors(page);
+    let h = hash;
+    if (hash.endsWith("rx=")) {
+      // the first reaction in the tree
+      await open(page, `#/p/${P}/count`);
+      const href = await page.locator("#view a[href*='rx=']").first().getAttribute("href");
+      h = href!;
+    }
+    await open(page, h);
+    await expect(page.locator("#view")).toContainText(text);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+}
+
+test("NMR reaction page", async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page, `#/p/${NMR}/reaction`);
+  await page.locator("#view a[href*='nx=']").first().click();
+  await expect(page.locator("#view")).toContainText(/Reaction fit|reaction fit/);
+  expect(errors).toEqual([]);
+});
+
+test("keyboard: / opens search, M switches mode, arrows walk versions", async ({ page }) => {
+  await open(page, `#/p/${P}/group?g=10_1&d=1`);
+  await page.waitForTimeout(300);
+  await page.locator("body").press("/");
+  await expect(page.locator(".search, [role=dialog]").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.locator("#view h1, #view").first().click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await page.keyboard.press("m");
+  await expect(page).toHaveURL(/\/interpret/);
+  await expect(page.locator("#view")).toContainText("Group fit · kinetic time course");
+  await page.keyboard.press("m");
+  await expect(page).not.toHaveURL(/\/interpret/);
+});
+
+test("keyboard: N goes to the next item waiting, A accepts it", async ({ page }) => {
+  await open(page, `#/p/${P}/group`);
+  await page.keyboard.press("n");
+  await expect(page).toHaveURL(/g=[^&]+.*d=1|d=1.*g=/);
+  await expect(page.locator(".vbar, #view").first()).toContainText(/Accept/);
+  await page.waitForTimeout(300);
+  const url = page.url();
+  // Accept moves on to the next item waiting
+  await page.keyboard.press("a");
+  await expect(page.locator(".toast").first()).toContainText(/Accepted/);
+  await expect.poll(() => page.url()).not.toBe(url);
+});
+
+test("arrows step between sibling pages", async ({ page }) => {
+  await open(page, `#/p/${P}/group?g=10_1&d=1`);
+  await page.waitForTimeout(300);
+  await page.keyboard.press("ArrowRight");
+  await expect(page).not.toHaveURL(/g=10_1&/);
+  await expect(page.locator("#view")).toContainText("15_1");
+  await page.waitForTimeout(300);
+  await page.keyboard.press("ArrowLeft");
+  await expect(page).toHaveURL(/g=10_1/);
+});
+
+test("group fit: stage suggestions, re-fit, accept", async ({ page }) => {
+  await open(page, `#/p/${P}/group?g=25_4&d=1`);
+  const stage = page.getByRole("button", { name: /Stage \d+ suggestion/ });
+  if (await stage.count()) {
+    await stage.first().click();
+    await page.getByRole("button", { name: /Re-fit/ }).first().click();
+    await expect(page.locator("#view")).toContainText(/What changed/, { timeout: 10_000 });
+  }
+  await page.keyboard.press("a");
+  await expect(page.locator(".toast").first()).toBeVisible();
+});
+
+test("create wizard: list, read names, fill, group, import", async ({ page }) => {
+  await open(page, `#/p/${P}/import?step=source`);
+  await page.getByRole("button", { name: "List folder and pair reads" }).click();
+  await expect(page.locator("#view")).toContainText("84 pairs");
+  await page.getByRole("link", { name: /Extract from names/ }).first().click();
+  await page.getByRole("button", { name: "Apply to table" }).click();
+  const view = page.locator("#view");
+  for (let i = 0; i < 5 && !(await view.textContent())!.includes("84 of 84 names read"); i++) {
+    const add = page.getByRole("button", { name: "Add a pattern for names like this" });
+    await add.click({ timeout: 5000 });
+    await expect(view).not.toContainText(/not applied yet/);
+    await page.waitForTimeout(600);
+  }
+  await expect(view).toContainText("84 of 84 names read");
+  await page.getByRole("link", { name: /Fill details/ }).first().click();
+  await page.getByRole("button", { name: "Use all suggestions" }).click();
+  await page.getByRole("button", { name: /^Use 4U_wt/ }).click();
+  await expect(page.locator("#view")).toContainText("nothing ✓");
+  await page.getByRole("link", { name: /Reaction groups/ }).first().click();
+  await page.getByRole("button", { name: "Find time courses" }).click();
+  await page.getByRole("button", { name: /Use by temperature for all/ }).click();
+  await page.getByRole("link", { name: /^\d?Create$|Create/ }).last().click();
+  await expect(page.locator(".checks7 a.bad")).toHaveCount(0);
+  await page.getByRole("button", { name: `Import into ${P}` }).click();
+  await expect(page.locator("#view")).toContainText("84 samples created in 12 reaction groups");
+});
+
+test("interpret compare: tick two, compare", async ({ page }) => {
+  await open(page, `#/p/${P}/interpret`);
+  const ticks = page.locator("#view .icard input[type=checkbox]");
+  await ticks.nth(1).check();
+  await ticks.nth(2).check();
+  await page.locator("#actionbar, .actionbar, body").getByRole("link", { name: "Compare", exact: true }).click();
+  await expect(page.locator("#view h1")).toHaveText("Compare");
+  await expect(page.locator("#view")).toContainText("Settings");
+});

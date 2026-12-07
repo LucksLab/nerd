@@ -14,16 +14,26 @@ plugin to get the command and to process outputs.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, ClassVar, Type
 import abc
+
+
+from nerd.specs.base import NoOptions, StrictModel
 
 
 class MutCountPlugin(abc.ABC):
     """Abstract base class for mutation counting plugins."""
 
+    #: The ``mut_count.params`` this plugin accepts.
+    OPTIONS: ClassVar[Type[StrictModel]] = NoOptions
+
     def __init__(self, bin_path: Optional[str] = None, version: Optional[str] = None):
         self.bin_path = bin_path or self.default_binary()
         self.version = version
+
+    def container_spec(self, tool_cfg: Optional[Dict] = None):
+        """Return optional container metadata; native/custom plugins may return ``None``."""
+        return None
 
     @staticmethod
     def default_binary() -> str:

@@ -7,45 +7,16 @@ artifacts, and logs, ensuring a consistent directory structure.
 import os
 from pathlib import Path
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Optional
 
 from .logging import get_logger
 
 log = get_logger(__name__)
 
-# Assume the project root is two levels above the `utils` directory
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = PROJECT_ROOT / "test_output"
-LOGS_DIR = PROJECT_ROOT / "logs"
-
-# Central log file for the application, managed by the logging setup
-NERD_LOG_PATH = LOGS_DIR / "nerd.log"
-
 
 def get_command_log_path(run_dir: Path) -> Path:
     """Returns the standard path for the command log within a run directory."""
     return run_dir / "command.log"
-
-
-def label_root(cfg: Dict[str, Any]) -> Path:
-    """
-    Infers the root directory for a given run label from the configuration.
-    The directory will be created if it doesn't exist.
-
-    Args:
-        cfg: The application configuration dictionary.
-
-    Returns:
-        The path to the label's root directory within the main output directory.
-    """
-    label = cfg.get("run", {}).get("label")
-    if not label:
-        raise ValueError("Configuration must contain a 'run.label' to determine the output directory.")
-
-    label_dir = OUTPUT_DIR / label
-    label_dir.mkdir(parents=True, exist_ok=True)
-    log.debug("Label root directory set to: %s", label_dir)
-    return label_dir
 
 
 def make_run_dir(label_root: Path, task_name: str, suffix: Optional[str] = None) -> Path:
@@ -54,7 +25,7 @@ def make_run_dir(label_root: Path, task_name: str, suffix: Optional[str] = None)
 
     Args:
         label_root: The base directory for the label.
-        task_name: The name of the task being run (e.g., 'tc_free', 'mut_count').
+        task_name: The name of the task being run (e.g., 'timecourse', 'mut_count').
         suffix: An optional custom suffix for the directory name.
 
     Returns:
