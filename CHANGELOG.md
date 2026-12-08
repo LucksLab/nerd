@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.3.14 (2026-12-08)
+
+### Changed
+
+- After installing, the next step is `nerd ui`: the installer ends with
+  `next: nerd ui`, the README and Quick Start go straight from the install line
+  to `nerd ui`, and `nerd doctor`'s hint for a missing user config names the
+  web app's first-run setup beside `nerd setup`.
+
 ## 0.3.13 (2026-12-08)
 
 ### Added

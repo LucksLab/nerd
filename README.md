@@ -22,10 +22,12 @@ with its own Python, and puts `nerd` in `~/.local/bin`.
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
-nerd --version
+nerd ui      # opens the web app; the first time, it walks you through setup
 ```
 
-`nerd upgrade` installs the newest release (`nerd upgrade --check` only looks;
+If `nerd` is not found, open a new Terminal window first (the installer adds
+`~/.local/bin` to your PATH for new windows). `nerd --version` prints the
+version. `nerd upgrade` installs the newest release (`nerd upgrade --check` only looks;
 `--to v0.3.0` installs another). The web app (`nerd ui`) is part of every
 install.
 

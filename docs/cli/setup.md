@@ -20,7 +20,9 @@ own Python, the `nerd` command in `~/.local/bin`. It asks nothing. Environment
 variables change it: `NERD_VERSION=v0.3.1` installs that tag or branch,
 `NERD_SOURCE=URL|PATH` another git URL or a local checkout's committed code,
 and `NERD_NO_MODIFY_PATH=1` leaves the shell's startup files alone. Running it
-again reinstalls (a repair).
+again reinstalls (a repair). It ends with `next: nerd ui`: right after
+installing, `nerd ui` opens the web app's first-run setup, which asks what
+`nerd setup` asks ([Set up](../howto/setup.md)).
 
 ```bash
 nerd upgrade --check [--json]   # the installed and the newest version; changes nothing

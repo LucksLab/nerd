@@ -44,7 +44,7 @@ How to drive nerd in the nerd repository. nerd turns YAML configs into tasks. An
 
 - Install with `curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh`. It asks nothing; it installs uv if missing, then nerd with its own Python into `~/.local/bin` (`NERD_VERSION=vX.Y.Z` pins a release, `NERD_NO_MODIFY_PATH=1` leaves shell files alone). The `nerd` command needs no virtual environment to activate.
 - `nerd --version` prints the version; `nerd upgrade --check --json` says which is installed and which is newest; `nerd upgrade` upgrades (`--to vX.Y.Z` installs another release, `--dry-run` shows the uv command). A git checkout is updated with `git pull` instead.
-- `nerd ui` serves the web app at http://127.0.0.1:8424/ over the same experiment files.
+- `nerd ui` serves the web app at http://127.0.0.1:8424/ over the same experiment files. Right after installing, it opens first-run setup (you, the lab folder, Quest), which asks what `nerd setup` asks.
 
 ## Reading results
 
