@@ -7,7 +7,7 @@
   import { vlabel } from "../stores/session.svelte";
   import { toast, toggleIn, ui } from "../stores/ui.svelte";
   import Mark from "../components/Mark.svelte";
-  import ScopeNote from "../components/ScopeNote.svelte";
+  import RunTable from "../components/RunTable.svelte";
   import SelectAll from "../components/SelectAll.svelte";
 
   const sc = $derived(ctx.scope);
@@ -19,9 +19,10 @@
 </script>
 
 <div class="row between">
-  <div><h1>Series fit</h1><div class="muted" style="margin-bottom:12px">One fit per series: {nmr ? "NMR reactions" : "groups"} that differ in one condition, here temperature<ScopeNote sc={sc?.level === "series" ? sc : null} experiment={proj.id} tab="series" /></div></div>
+  <div><h1>Series fit</h1><div class="muted" style="margin-bottom:12px">One fit per series: {nmr ? "NMR reactions" : "groups"} that differ in one condition, here temperature</div></div>
   {#if !nmr}<button class="btn" onclick={() => toast({ icon: "＋", title: "Make a series", body: "Pick groups that differ in one condition (temperature, additive…). nerd checks that everything else matches. Not in this wave." })}>Make a series…</button>{/if}
 </div>
+<RunTable scope={sc?.level === "series" ? sc : null} experiment={proj.id} tab="series" />
 <div class="tablewrap">
   <table class="t ptab">
     <thead><tr><th class="ck"><SelectAll keys={selectable} label="Select every series that can be fitted" /></th><th>Series</th><th>Varies</th><th>Inputs</th><th>Result</th><th>Mode</th></tr></thead>

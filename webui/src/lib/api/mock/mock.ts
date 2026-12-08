@@ -302,6 +302,13 @@ export class MockApi implements Api {
       const pois = (l: number) => Array.from({ length: 21 }, (_, k) => { let f = Math.exp(-l); for (let i = 1; i <= k; i++) f *= l / i; return { mutations: k, fraction: +f.toPrecision(6) }; });
       payload.histograms = { modrate: pois(lam), GAmodrate: pois(lam * 0.4) };
     }
+    // The mock's group fits: round 1 is each site's own fit; the global round fitted the A and C sites with R² ≥ 0.8.
+    if (r.step === "timecourse" && payload.kdeg && !payload.kdeg.sites_used) {
+      const sites = (payload.sites ?? []) as { site: number; base: string; r2: number }[];
+      payload.rounds = payload.rounds ?? [{ round_id: "round1_free", round: "free", status: "completed", sites: sites.map((s) => ({ ...s, valtype: "modrate" })) }];
+      payload.kdeg.sites_used = sites.filter((s) => "AC".includes(s.base) && s.r2 >= 0.8).map((s) => ({ site: s.site, valtype: "modrate" }));
+      payload.kdeg.sites_used_from = "fit";
+    }
     return { ...this.summary(r), payload };
   }
   async resultLog(id: string): Promise<string> {

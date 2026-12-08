@@ -81,7 +81,7 @@ Accept**:
 - **Accept:** marks the version you trust. Accepted results are the ones the
   Interpret view and series fits use. **Next to review** moves on.
 
-**History** (top right) lists every accept, drop and re-fit.
+**Task history** (in the menu under your name, bottom left) lists every accept, drop and re-fit.
 
 **Terminal.**
 

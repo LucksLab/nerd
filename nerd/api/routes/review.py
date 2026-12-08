@@ -108,6 +108,8 @@ class ResultRow(Model):
     fresh: bool = Field(description="The current version, waiting for a verdict.")
     current_version: Optional[int] = None
     source: Optional[str] = None
+    metrics: Optional[Dict[str, Optional[float]]] = Field(
+        None, description="A mut count's metrics by name (median_depth, median_mutation_rate, aligned_pct, …).")
 
 
 class ResultList(Model):

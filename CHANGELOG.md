@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+## 0.3.12 (2026-12-08)
+
+### Added
+
+- The menu under your name (bottom left) is a small window, as in VS Code or
+  Claude Code: this experiment's Task history and New samples, the lab's
+  Saved results and Lab registry, then Settings, All experiments, Keyboard
+  shortcuts and First-run setup.
+- New samples opens as a window over the experiment (an import wizard): ✕,
+  Esc or a click outside closes it, and the draft is kept. Its **Lab
+  registry** button opens the registry beside it (constructs, buffers,
+  sequencing runs, …; add an entry there too).
+- An experiment with nothing imported says so ("No samples imported yet")
+  on every step tab, with New samples for its owner.
+- The sidebars resize: drag their inner edge (or focus it and use ← →);
+  double-click it for the default width. The widths are remembered.
+
+- A group fit's k_deg card shows a strip of each site's round-1 R²
+  (coloured, with its number and base), the sites fitted with one k_deg
+  outlined. The global round now records those sites (`global_sites`); for
+  an older fit they are worked out from its settings, and the card says so.
+  The API's `kdeg` gains `sites_used` and `sites_used_from`.
+
+### Changed
+
+- Run group fit starts with the global round on A and C sites only, with
+  round-1 R² ≥ 0.5 (`engine_options.global_filters.bases=[A, C]`,
+  `r2_threshold=0.5`); change either in Global fit sites, or "back to the
+  defaults". A config or `nerd run timecourse` from the command line is
+  unchanged.
+- The k_deg card no longer warns when fewer than half the sites are in the
+  global fit (the `global_sites_fraction` check is not judged there; the
+  share is still shown, and the strip shows which).
+- Mutation count table:
+  - A sample left out of (dropped from) its group's fit keeps its count: its
+    result, median depth and median mutation rate show, and QC says
+    "dropped". It no longer counts as Not run. (The status's progress for an
+    excluded sample now names its mut count result.)
+  - A new **Aligned** column (% of reads aligned). The API's result list
+    gives a mut count's `metrics`.
+  - Reaction shows the construct's display name (e.g. C29G-G36C), not the
+    first letters of the sample name; Sequencing sample shows the
+    sequencing run's name and sequencer (261203_VH01990_96_AAGYHN5M5 ·
+    NextSeq1k2k), not its date.
+- The run tables say what they show with pills: with a group, reaction or
+  series picked, the All pill becomes that subject with ✕ to show the whole
+  experiment again (the "· in X · whole experiment" note is gone).
+- The top bar's History button is now **Saved results** (the lab's accepted
+  results); task history is in the menu under your name. The top bar's
+  Tasks button is gone: the right sidebar's arrow opens the panel. The Lab
+  page's first tab is called Saved results.
+
+- Interpret compares any number of results, ticked in its sidebar (series,
+  group and reaction fits, and each reaction's accepted mut count) or on the
+  gallery cards, from any experiment you have open. Each kind is compared on
+  its own, coloured A, B, C…; the settings table has a column per result
+  (nested settings flattened, differences from A marked).
+- Group fits in Interpret (a group's page and Compare) show Rates along the
+  sequence beside the time courses, and several sites at once: shift-, ctrl-
+  or ⌘-click a site on the rates chart (or add one from the menu) for one
+  time-course chart per site, each with every compared fit. The sites are in
+  the link (`?sites=12,15`). The rates chart stays in view as they scroll.
+
 ## 0.3.11 (2026-12-07)
 
 ### Changed

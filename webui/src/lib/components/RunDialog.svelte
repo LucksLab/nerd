@@ -40,14 +40,20 @@
   $effect(() => { if (step && where === "quest" && !check && !checking) recheck(); });
   $effect(() => { if (!step) { check = null; } });
 
-  /** Group fit: the global round's bases and minimum round-1 R² (GlobalSites) */
+  /**
+   * Group fit: the global round's bases and minimum round-1 R² (GlobalSites). Unless changed, A and C only, and
+   * R² ≥ 0.5. ?gb= holds the bases (ACGU for all four); ?r2=any for no threshold.
+   */
+  const DEFAULT_BASES = "AC", DEFAULT_R2 = "0.5";
+  const globalBases = $derived(((q.gb || DEFAULT_BASES) as string).toUpperCase().replace(/[^ACGU]/g, "") || DEFAULT_BASES);
+  const globalR2 = $derived(q.r2 === "any" ? "" : (q.r2 ?? "") === "" ? DEFAULT_R2 : String(q.r2));
   const globalSet = $derived.by(() => {
     if (step !== "timecourse") return {};
     const out: Record<string, unknown> = {};
-    const gb = (q.gb ?? "").toUpperCase().replace(/[^ACGU]/g, "");
+    const gb = globalBases;
     if (gb) out["engine_options.global_filters.bases"] = [...gb];
-    const r2 = Number(q.r2);
-    if (q.r2 && Number.isFinite(r2) && r2 >= 0 && r2 <= 1) out["engine_options.global_filters.r2_threshold"] = r2;
+    const r2 = Number(globalR2);
+    if (globalR2 !== "" && Number.isFinite(r2) && r2 >= 0 && r2 <= 1) out["engine_options.global_filters.r2_threshold"] = r2;
     return out;
   });
   const body = $derived(step ? { step, subjects: subjects.map((s) => s.id), set: { ...Object.fromEntries(changed), ...globalSet }, uses: {}, exclude: reactionsUsed.filter((r) => ex.has(r.key)).map((r) => r.id), outliers: [], executor: where, force: false, dry_run: true } : null);
@@ -127,7 +133,7 @@
           {/if}
         </section>
       {/if}
-      {#if step === "timecourse"}<GlobalSites groups={on} gb={q.gb ?? ""} r2={q.r2 ?? ""} />{/if}
+      {#if step === "timecourse"}<GlobalSites groups={on} gb={globalBases} r2={globalR2} defaults={!q.gb && !q.r2} />{/if}
       <section>
         <h4>Settings</h4>
         <div>

@@ -18,7 +18,17 @@ nerd results show <result-id>             # settings, uses, used by, QC, task, r
 
 In the web app, the sidebar shows the same review state, and the
 **Interpret** switch (top left) compares accepted results across groups and
-labmates.
+labmates:
+
+- Tick results in Interpret's sidebar (a group, series or reaction fit, or a
+  reaction's mut count under its group), from any experiment you have open,
+  then **Compare**. Any number can be compared; each kind (group fits, mut
+  counts, series fits, reaction fits) is compared on its own, coloured A, B,
+  C…, with a settings table that has a column per result.
+- Group fits show **Rates along the sequence** beside the **Time courses**.
+  Click a site to see its time course; shift-click (or ⌘/ctrl-click) to add or
+  remove sites, or use **add a site…**. Each site gets its own chart with every
+  compared fit's curve and points. The sites stay in the link (`?sites=12,15`).
 
 Each run directory, `outputs/<label>/<step>/<step>_<time>__cfg-<hash>/`,
 holds `report.html` (plots) and `qc.json` (checks) for that run.

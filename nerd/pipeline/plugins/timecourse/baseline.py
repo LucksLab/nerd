@@ -409,6 +409,12 @@ class BaselinePythonEngine(TimecourseEngine):
                 valtype = str(raw)
         return (series.nt_id, valtype)
 
+    @classmethod
+    def _site_list(cls, series: Iterable[NucleotideSeries]) -> List[List[Any]]:
+        """[[site, valtype], …] of the series a global round fitted, sorted."""
+        return sorted(([int(key[0]), key[1]] for key in map(cls._series_key, series)),
+                      key=lambda item: (item[0], item[1] or ""))
+
     @staticmethod
     def _normalize_round(value: str) -> str:
         tokens = value.replace("-", "_")
@@ -609,6 +615,8 @@ class BaselinePythonEngine(TimecourseEngine):
         global_params = {
             "log_kdeg": log_kdeg,
             "kdeg": math.exp(log_kdeg),
+            # the sites the shared kdeg was fitted to, as [site, valtype]
+            "global_sites": self._site_list(selected_series[idx] for idx in kept_indices),
         }
         if log_kdeg_err is not None:
             global_params["log_kdeg_err"] = log_kdeg_err
@@ -892,6 +900,7 @@ class BaselinePythonEngine(TimecourseEngine):
         global_params: Dict[str, Any] = {
             "log_kdeg": optimal_log_kdeg,
             "kdeg": math.exp(optimal_log_kdeg),
+            "global_sites": self._site_list(selected_series),
         }
         if log_kdeg_err is not None:
             global_params["log_kdeg_err"] = log_kdeg_err

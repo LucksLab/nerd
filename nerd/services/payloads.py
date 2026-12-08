@@ -283,15 +283,55 @@ def kdeg_summary(conn, header: Mapping[str, Any], thresholds: Mapping[str, Mappi
         if ratio:
             out["nmr_ratio"] = ratio if nmr else None
             fold = max(ratio, 1.0 / ratio)
-    fraction = n_sites / n_total if n_sites is not None and n_total else None
+    # which sites the shared kdeg was fitted to (the card's R² strip marks them); the fraction is shown, not judged
+    out["sites_used"], out["sites_used_from"] = _global_sites(conn, header, found)
     out["checks"] = [
         _judge("kdeg_ci95_rel", out["ci95_rel"], thresholds),
-        _judge("global_sites_fraction", fraction, thresholds),
         _judge("global_chi2_red", chi2, thresholds),
         _judge("kdeg_reference_fold", fold, thresholds),
     ]
     out["flags"] = [check["name"] for check in out["checks"] if check["level"] in ("warn", "fail")]
     return out
+
+
+def _global_sites(conn, header: Mapping[str, Any], found: Mapping[str, Any]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """([{site, valtype}], "fit" | "settings" | None): the sites the global round fitted.
+
+    A fit from nerd 0.3.12 on records them (``global_sites``). For an older
+    one they are worked out as the engine chose them: round 1's sites with a
+    fit, of the bases the settings name (``global_filters.bases``, else
+    ``global_selection``), with round-1 R² at least ``r2_threshold``. That
+    leaves out only the rare site dropped for mismatched time points.
+    """
+    recorded = found.get("global_sites")
+    if recorded:
+        return [{"site": int(s), "valtype": v} for s, v in recorded], "fit"
+    settings = _json(header.get("settings_json")) if isinstance(header.get("settings_json"), str) else {}
+    options = dict((settings or {}).get("engine_options") or {})
+    filters = dict(options.get("global_filters") or {})
+    mode = str(options.get("global_selection") or "").strip().lower()
+    bases = {"ac_only": {"A", "C"}, "a_c": {"A", "C"}, "ac": {"A", "C"}, "acg_only": {"A", "C", "G"},
+             "acg": {"A", "C", "G"}}.get(mode)
+    if filters.get("bases"):
+        bases = {str(b).upper() for b in filters["bases"]}
+    r2_min = _num(filters.get("r2_threshold")) if "r2_threshold" in filters else None
+    base_of = _bases(conn, header["result_id"])
+    sites = []
+    for fit in fits(conn, header["result_id"]):
+        if fit["round"] != "round1_free" or fit["site"] is None:
+            continue
+        p = fit["params"]
+        if _num(p.get("kobs")) is None:
+            continue
+        if bases and base_of.get(int(fit["site"]), "").upper().replace("T", "U") not in bases:
+            continue
+        r2 = _num(p.get("diag:r2"))
+        if r2_min is not None and (r2 is None or r2 < r2_min):
+            continue
+        sites.append({"site": int(fit["site"]), "valtype": fit["valtype"]})
+    if not sites:
+        return [], None
+    return sorted(sites, key=lambda s: (s["site"], s["valtype"] or "")), "settings"
 
 
 def _tempgrad_source(conn, result_id: str) -> Optional[str]:

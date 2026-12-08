@@ -13,6 +13,7 @@
   import InterpTree from "./InterpTree.svelte";
   import Mark from "./Mark.svelte";
   import TicTac from "./TicTac.svelte";
+  import UserMenu from "./UserMenu.svelte";
 
   const PROBE_SEGS = ["Mut. count", "Group fit", "Series fit"], NMR_SEGS = ["Reaction fit", "Series fit"];
   const GROUP_BY = [["rg", "Reaction group"], ["temp", "Temperature"], ["probe", "Probe"], ["none", "None"]] as const;
@@ -84,8 +85,6 @@
   const mode = $derived(ctx.mode ?? ui.mode);
   const me = $derived(session.me ? person(meId()) : null);
   const runningHere = (id: string) => (session.experiments.find((p) => p.id === id)?.running_tasks ?? 0) > 0;
-  let asSel = $state(typeof localStorage !== "undefined" ? localStorage.getItem("nerd.mock.as") ?? "" : "");
-  function viewAs(v: string) { localStorage.setItem("nerd.mock.as", v); location.reload(); }
 </script>
 
 {#if ui.leftCollapsed}
@@ -183,23 +182,7 @@
     {/if}
   </div>
 {/if}
-{#if ui.umenu}
-  <div class="umenu">
-    <a href="#/settings" onclick={() => (ui.umenu = false)}>Settings</a>
-    <a href="#/lab" onclick={() => (ui.umenu = false)}>Lab · saved results</a>
-    <a href="#/lab?tab=registry" onclick={() => (ui.umenu = false)}>Lab · registry</a>
-    <a href="#/" onclick={() => (ui.umenu = false)}>All experiments</a>
-    <a href="#/setup" onclick={() => (ui.umenu = false)}>First-run setup</a>
-    {#if session.api?.kind === "mock"}
-      <hr />
-      <div class="faint" style="font-size:11px;padding:4px 10px">Mock data · view as
-        <select bind:value={asSel} onchange={() => viewAs(asSel)} aria-label="View as">
-          {#each session.me?.people ?? [] as p (p.id)}<option value={p.id} selected={p.id === meId()}>{p.netid}</option>{/each}
-        </select>
-      </div>
-    {/if}
-  </div>
-{/if}
+{#if ui.umenu}<UserMenu />{/if}
 
 {#snippet rxRow(id: string, n: Node, depth: number, inGroup: boolean)}
   {@const seqs = n.rx?.samples ?? []}

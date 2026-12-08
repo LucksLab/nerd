@@ -1,11 +1,12 @@
 <script lang="ts">
-  /** Breadcrumb, mode badge, History, the CLI command; the step bar under it in Process. */
+  /** Breadcrumb, mode badge, Saved results, the CLI command; the step bar under it in Process. */
   import { pathOf, tabUrl } from "../nodes";
   import { STEPS_OF, STEP_LABEL } from "../queue";
   import { ctx } from "../stores/ctx.svelte";
-  import { activeTasks, isOwner, proj } from "../stores/experiment.svelte";
+  import { isOwner, proj } from "../stores/experiment.svelte";
+  import { route } from "../router.svelte";
   import { expName } from "../stores/session.svelte";
-  import { setCollapsed, toast, ui } from "../stores/ui.svelte";
+  import { toast } from "../stores/ui.svelte";
   import Icon from "./Icon.svelte";
 
   const PLACE: Record<string, string> = { home: "All experiments", settings: "Settings", lab: "Lab", setup: "Set up nerd" };
@@ -35,14 +36,8 @@
     <span class="mbadge {proc ? 'p' : 'i'}" title={MODEDESC[ctx.mode]}>{#if proc}<Icon name="wrench" size={13} /> Process{:else}<Icon name="brain" size={13} /> Interpret{/if}</span>
   {:else}<span></span>{/if}
   <div class="tright">
-    {#if ctx.experiment && ctx.loaded}
-      <a class="btn ghost sm {ctx.module === 'history' ? 'on' : ''}" href="#/p/{ctx.experiment}/history" title="Runs, drops, accepts and saves in this experiment"><Icon name="history" size={14} /> History</a>
-    {/if}
+    <a class="btn ghost sm {ctx.module === 'lab' && route.q.tab !== 'registry' ? 'on' : ''}" href="#/lab" title="Results accepted in every experiment (task history is in the menu under your name)"><Icon name="bookmark" size={14} /> Saved results</a>
     <button class="btn ghost sm mono" onclick={copyCli} title="Command line: {ctx.cli} (click to copy)">›_</button>
-    {#if ui.rightCollapsed}
-      {@const n = activeTasks().length}
-      <button class="btn ghost sm" onclick={() => setCollapsed("right", false)} title="Open panel  ]">{#if n}<span class="mk run"></span>{n} running{:else}Tasks{/if} ⇤</button>
-    {/if}
   </div>
 </div>
 {#if proc && ctx.loaded && ctx.module !== "import" && proj.tree}

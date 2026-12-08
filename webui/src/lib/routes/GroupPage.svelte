@@ -70,7 +70,7 @@
     {#if full}
       <svelte:boundary failed={chartFailed}>
       {#if full.payload.kdeg}
-        <KdegSection k={full.payload.kdeg} {kctx} groupId={node.id} groupLabel={node.name} temperature={full.payload.temperature_c} />
+        <KdegSection k={full.payload.kdeg} {kctx} groupId={node.id} groupLabel={node.name} temperature={full.payload.temperature_c} p={full.payload} settings={cur.settings} />
       {:else}
         <div class="notice" style="margin-bottom:16px">No global k<sub>deg</sub> in this fit: its best round ({full.payload.best_round}) fits each site on its own. Re-fit with a global round to check k<sub>deg</sub> against the NMR reference.</div>
       {/if}
