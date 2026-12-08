@@ -1,0 +1,2431 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+      
+        <link rel="prev" href="../../reference/engines/">
+      
+      
+        <link rel="next" href="../qc/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Settings files and executors - nerd Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="light-blue">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#settings-files-and-executors" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="nerd Documentation" class="md-header__button md-logo" aria-label="nerd Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            nerd Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Settings files and executors
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="light-blue"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/edr-choi/nerd" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nerd
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../howto/setup/" class="md-tabs__link">
+          
+  
+  
+  How-to
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../concepts/experiments/" class="md-tabs__link">
+          
+  
+  
+  Concepts
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../setup/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="nerd Documentation" class="md-nav__button md-logo" aria-label="nerd Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    nerd Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/edr-choi/nerd" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    nerd
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How-to
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How-to
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../howto/setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Set up
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../howto/import-samples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import samples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../howto/mut-count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Count mutations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../howto/timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fit timecourses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../howto/nmr-kinetics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fit NMR kinetics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../howto/tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fit temperature series
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../howto/query-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query and export results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Concepts
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/experiments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Experiments, stores and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results and versions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/mutation-counting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation counting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/timecourse-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Timecourse model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/nmr-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NMR kinetics models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/tempgrad-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Temperature-series models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Commands
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    setup, experiment, executor, defaults
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    lab
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../samples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    samples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    create
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../entries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Entry files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nmr_create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NMR reactions (nmr_create:)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    run
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mut_count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mut_count
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    timecourse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nmr_kinetic_fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nmr_kinetic_fit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    tempgrad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../task/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    task
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../db-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    status, results, db, query
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../doctor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    doctor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ui
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflow keys (generated)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Workflow keys (generated)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/create/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    create
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/mut_count/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mut_count
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/timecourse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    timecourse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/nmr_kinetic_fit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nmr_kinetic_fit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/tempgrad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    tempgrad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/engines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Engines
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Settings files and executors
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Settings files and executors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#three-levels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Three levels
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#experimenttoml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        experiment.toml
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#labtoml-and-the-user-config" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        lab.toml and the user config
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#executors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Executors
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Executors">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#shared-and-personal-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shared and personal fields
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shapemapper-in-a-container" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ShapeMapper in a container
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ShapeMapper in a container">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-lab-shapemapper-image" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The lab ShapeMapper image
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../qc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QC checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../output-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Output, JSON and exit codes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from 0.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#three-levels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Three levels
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#experimenttoml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        experiment.toml
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#labtoml-and-the-user-config" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        lab.toml and the user config
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#executors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Executors
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Executors">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#shared-and-personal-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shared and personal fields
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shapemapper-in-a-container" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ShapeMapper in a container
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ShapeMapper in a container">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-lab-shapemapper-image" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The lab ShapeMapper image
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="settings-files-and-executors">Settings files and executors<a class="headerlink" href="#settings-files-and-executors" title="Permanent link">&para;</a></h1>
+<p>nerd's settings say who you are, where heavy jobs run, and which defaults
+and QC thresholds apply. Samples, fit parameters and other scientific
+choices belong in configs, never in a settings file. For the idea behind the
+three levels, see <a href="../../concepts/experiments/#settings-and-configs">Experiments, stores and settings</a>.</p>
+<h2 id="three-levels">Three levels<a class="headerlink" href="#three-levels" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>File</th>
+<th>Holds</th>
+<th>Written by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lab</td>
+<td><code>&lt;lab folder&gt;/lab.toml</code> (a folder everyone syncs, e.g. in Dropbox)</td>
+<td>shared executor fields (cluster type, Slurm account and partition, module lines, resources, container runtime), <code>[defaults.&lt;workflow&gt;]</code>, <code>[qc.&lt;workflow&gt;.&lt;check&gt;]</code> thresholds; plus the <code>registry/</code> and <code>saved/</code> folders</td>
+<td><code>nerd lab init</code>, then by hand</td>
+</tr>
+<tr>
+<td>User</td>
+<td><code>$NERD_CONFIG</code>, else <code>$XDG_CONFIG_HOME/nerd/config.toml</code>, else <code>~/.config/nerd/config.toml</code></td>
+<td>your name and NetID, the lab you joined, your personal executor fields (SSH alias, your own <code>/scratch</code> folders), recent experiments</td>
+<td><code>nerd setup</code>, <code>nerd lab join</code>, <code>nerd experiment new/open</code></td>
+</tr>
+<tr>
+<td>Experiment</td>
+<td><code>&lt;experiment&gt;/.nerd/experiment.toml</code></td>
+<td>name, owner, experiment ID, output path, experiment-only overrides</td>
+<td><code>nerd experiment new</code> (= <code>nerd init</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Precedence, most specific first:</strong> command-line flag, environment
+variable, experiment, user, lab, packaged preset. The exception is the executor
+fields that are yours (<code>host</code>, <code>netid</code>, <code>remote_base_dir</code>,
+<code>container_cache_dir</code>, <code>account</code>, <code>resources</code>): for those your user config
+comes before the experiment (flag, environment, user, experiment, lab, preset), so
+your SSH alias, <code>/scratch</code> and allocation apply in any experiment you open,
+including a labmate's. Ask nerd where any value came from:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>config<span class="w"> </span>where<span class="w"> </span>executors.quest.remote_base_dir
+nerd<span class="w"> </span>config<span class="w"> </span>where<span class="w"> </span>qc.mut_count.read_depth_median.warn
+nerd<span class="w"> </span>executor<span class="w"> </span>show<span class="w"> </span>quest
+</code></pre></div>
+
+<p>Each prints the value, its source (<code>flag</code>, <code>env</code>, <code>experiment</code>, <code>user</code>, <code>lab</code>
+or <code>preset</code>) and file, and the lower layers it overrode. Add <code>--json</code> for
+scripts.</p>
+<p>How each kind of setting combines:</p>
+<ul>
+<li><strong>Executors merge field by field.</strong> <code>executors.quest.host</code> can come from
+  your user config while <code>executors.quest.account</code> comes from the lab.
+  <code>resources</code> (and <code>env</code>) merge key by key. An executor exists when the
+  experiment or the lab defines it; an entry in your user config only sets your
+  personal fields of one of those.</li>
+<li><strong>QC thresholds replace per check.</strong> The lab's thresholds apply when the
+  experiment sets none. An experiment's <code>[qc.mut_count.read_depth_median]</code> replaces
+  the lab's whole entry for that check (both <code>warn</code> and <code>fail</code>); the lab's
+  other checks still apply. A <code>qc:</code> block in the analysis YAML then merges
+  level by level on top.</li>
+<li><strong>Defaults merge key by key.</strong> <code>[defaults.&lt;workflow&gt;]</code> from the lab, then
+  the experiment, is merged under the workflow block of each analysis YAML for
+  that workflow; the YAML wins. Defaults are checked against the workflow
+  spec when loaded, are part of the scientific cache identity (as written),
+  and never add a workflow section to a config for another workflow.</li>
+<li>Everything else: the most specific layer that sets a key wins.</li>
+</ul>
+<h2 id="experimenttoml"><code>experiment.toml</code><a class="headerlink" href="#experimenttoml" title="Permanent link">&para;</a></h2>
+<p>The generated file is intentionally small:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">[experiment]</span>
+<span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"EKC.07.00.000"</span>
+<span class="n">owner</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"abc123"</span>
+<span class="n">experiment_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"exp_0193a5c2e1f07c3a9b5d2e4f6a8b0c1d"</span>
+<span class="n">default_executor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"local"</span>
+
+<span class="k">[paths]</span>
+<span class="n">output</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"outputs"</span>
+
+<span class="k">[executors.local]</span>
+<span class="n">type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"local"</span>
+</code></pre></div>
+
+<p>The store files are always under <code>.nerd/</code>; there is no database path to set.
+The experiment file may also hold <code>[containers]</code>, experiment-only
+<code>[qc.&lt;workflow&gt;.&lt;check&gt;]</code> thresholds and <code>[defaults.&lt;workflow&gt;]</code> tables.
+Ordinary commands never rewrite it.</p>
+<h2 id="labtoml-and-the-user-config"><code>lab.toml</code> and the user config<a class="headerlink" href="#labtoml-and-the-user-config" title="Permanent link">&para;</a></h2>
+<p>See <a href="../lab/#labtoml">lab</a> for <code>lab.toml</code> and its registry, and
+<a href="../setup/#the-user-config">setup</a> for <code>~/.config/nerd/config.toml</code>.</p>
+<h2 id="executors">Executors<a class="headerlink" href="#executors" title="Permanent link">&para;</a></h2>
+<p>An executor says where a step's heavy work runs. Executors are named (the
+name, such as <code>quest</code>, is stored with samples and tasks) and may be defined
+in <code>lab.toml</code>, <code>experiment.toml</code> or a config's <code>executors:</code> block. <code>nerd
+executor show NAME</code> lists every field with its source; <code>nerd executor add</code>,
+<code>test</code> and <code>remove</code> manage them (see <a href="../setup/#nerd-executor-add-name">setup</a>).</p>
+<table>
+<thead>
+<tr>
+<th><code>type</code></th>
+<th>Runs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>local</code></td>
+<td>a detached process on this computer</td>
+</tr>
+<tr>
+<td><code>slurm</code></td>
+<td><code>sbatch</code> on the current machine, for a cluster login node</td>
+</tr>
+<tr>
+<td><code>ssh_slurm</code></td>
+<td>stages files and runs <code>sbatch</code> over SSH, from a Mac or another computer</td>
+</tr>
+</tbody>
+</table>
+<div class="codehilite"><pre><span></span><code><span class="nt">executors</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">quest_login</span><span class="p">:</span><span class="w">                  </span><span class="c1"># on a Quest login node</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">slurm</span>
+<span class="w">    </span><span class="nt">shared_filesystem</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">preamble</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">module load singularityce/4.3.1-gcc-8.5.0</span>
+<span class="w">    </span><span class="nt">container_runtime</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">singularity</span>
+<span class="w">    </span><span class="nt">resources</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">account</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">b1044</span>
+<span class="w">      </span><span class="nt">partition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">buyin</span>
+<span class="w">      </span><span class="nt">cpus</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">8</span>
+<span class="w">      </span><span class="nt">memory</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">32G</span>
+<span class="w">      </span><span class="nt">time</span><span class="p">:</span><span class="w"> </span><span class="s">"04:00:00"</span>
+
+<span class="w">  </span><span class="nt">quest</span><span class="p">:</span><span class="w">                        </span><span class="c1"># from a Mac</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ssh_slurm</span>
+<span class="w">    </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">quest</span><span class="w">                 </span><span class="c1"># an OpenSSH Host alias</span>
+<span class="w">    </span><span class="nt">remote_base_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/scratch/abc123/nerd-runs</span>
+<span class="w">    </span><span class="nt">container_runtime</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">singularity</span>
+<span class="w">    </span><span class="nt">container_cache_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/scratch/abc123/nerd-container-cache</span>
+<span class="w">    </span><span class="nt">preamble</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">module load singularityce/4.3.1-gcc-8.5.0</span>
+<span class="w">    </span><span class="nt">stage_out</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">artifacts/**</span>
+</code></pre></div>
+
+<p><code>run.executor</code> in a config, or <code>--profile NAME</code> with <code>--detach</code>, chooses one;
+otherwise the experiment's <code>default_executor</code> is used. <code>preamble</code> lines run
+before the job (the place for a <code>module load</code>). For <code>ssh_slurm</code>, FASTQs are
+copied to Quest unless <code>shared_filesystem: true</code> says the paths this
+computer sees are valid on the cluster too.</p>
+<h3 id="shared-and-personal-fields">Shared and personal fields<a class="headerlink" href="#shared-and-personal-fields" title="Permanent link">&para;</a></h3>
+<p>An executor's fields split by who knows them:</p>
+<ul>
+<li><strong>Shared</strong> (the lab, or an experiment): <code>type</code>, <code>preset</code>, <code>account</code>,
+  <code>partition</code>, <code>qos</code>, <code>constraint</code>, <code>time</code>, <code>preamble</code>, <code>resources</code>,
+  <code>container_runtime</code>, <code>container_sif</code>, <code>env</code>, <code>stage_out</code>,
+  <code>shared_filesystem</code>, <code>ssh_options</code>, <code>port</code>.</li>
+<li><strong>Personal</strong> (your user config): <code>host</code> (your SSH alias), <code>netid</code>,
+  <code>remote_base_dir</code>, <code>container_cache_dir</code>, and optionally <code>account</code> and
+  <code>resources</code>.</li>
+</ul>
+<p><code>remote_base_dir</code>, <code>container_cache_dir</code> and <code>host</code> may also be set once for
+everyone in <code>lab.toml</code>. Write <code>{user}</code> where a path needs each person's NetID;
+nerd fills it in itself (remote paths are shell-quoted, so <code>$USER</code> would never
+expand). <code>{user}</code> comes from, in order: your user config's
+<code>[executors.NAME].netid</code>, its <code>[user].netid</code>, then the <code>User</code> that
+<code>ssh -G HOST</code> reports. A lab's Quest executor can then be:</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># lab.toml</span>
+<span class="k">[executors.quest]</span>
+<span class="n">preset</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"quest"</span>
+<span class="n">account</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"b1044"</span>
+<span class="n">partition</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"buyin"</span>
+</code></pre></div>
+
+<p>The packaged <code>quest</code> preset fills in the rest: <code>type = "ssh_slurm"</code>,
+<code>host = "quest"</code>, <code>remote_base_dir = "/scratch/{user}/nerd-runs"</code>,
+<code>container_runtime = "singularity"</code>,
+<code>container_cache_dir = "/scratch/{user}/nerd-container-cache"</code>, and the
+Singularity module line. A preset applies only when a layer names it. If your
+SSH alias is not <code>quest</code>, say so in your user config:</p>
+<div class="codehilite"><pre><span></span><code><span class="c1"># ~/.config/nerd/config.toml</span>
+<span class="k">[executors.quest]</span>
+<span class="n">host</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"quest-nerd"</span>
+</code></pre></div>
+
+<p>The executor name (<code>quest</code> above) is the stable name saved with samples and
+shared by the experiment. The SSH alias can differ from one computer to another.
+Besides the user config, a computer can override it with an environment
+variable, which wins over every file: convert the executor name to uppercase
+and replace punctuation with underscores.</p>
+<div class="codehilite"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">NERD_SSH_HOST_QUEST</span><span class="o">=</span>quest-login
+nerd<span class="w"> </span>ui
+</code></pre></div>
+
+<p>That computer will use <code>ssh quest-login</code> everywhere the <code>quest</code> executor is
+used, including remote FASTQ listing and later analysis runs. A generic
+<code>NERD_SSH_HOST</code> override is also available when an experiment has only one remote
+executor; the profile-specific variable takes precedence when both are set.</p>
+<p>An experiment file may also define an executor completely, with literal
+personal values, as 0.2 project files did:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">[executors.quest]</span>
+<span class="n">type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"ssh_slurm"</span>
+<span class="n">host</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"quest"</span><span class="w">  </span><span class="c1"># an OpenSSH Host alias in ~/.ssh/config</span>
+<span class="n">remote_base_dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"/scratch/abc123/nerd-runs"</span>
+</code></pre></div>
+
+<p>These keep working, and nobody needs to edit them: personal fields in your
+user config beat the experiment's, so when you open a labmate's experiment your
+<code>[executors.quest]</code> <code>host</code>, <code>remote_base_dir</code> and <code>container_cache_dir</code> are
+used instead of theirs (<code>nerd executor show quest</code> shows each field's
+source). Fields your user config does not set keep the experiment's values.
+Replacing a literal NetID with <code>{user}</code>, or removing the personal keys, makes
+the experiment work for people who have no user config yet.</p>
+<p>Each <code>ssh_slurm</code> executor is also a FASTQ location for samples whose
+FASTQs are already on that cluster (<code>fq_source: remote_hpc:&lt;executor&gt;</code>).</p>
+<p>NERD makes every SSH and rsync connection non-interactive: it disables remote
+commands configured by an interactive alias, does not allocate a terminal, and
+fails instead of displaying an authentication prompt. Therefore the executor
+does not need <code>ssh_options</code> for <code>BatchMode</code> or <code>RequestTTY</code>. Authentication must
+already work through <code>ssh-agent</code>, an unlocked key, or a reusable SSH control
+connection.</p>
+<p>Paths in <code>experiment.toml</code> are resolved relative to the experiment root; paths in
+<code>lab.toml</code> defaults relative to the lab folder. Executor profiles may use
+<code>local</code>, <code>slurm</code>, or <code>ssh_slurm</code>. SSH credentials and private keys are
+rejected in every settings file; use OpenSSH configuration and <code>ssh-agent</code>.
+Stable container runtime/cache options may be placed in <code>[containers]</code>, but
+scientific tool choices that affect a run should stay in YAML (or
+<code>[defaults]</code>) so provenance remains explicit.</p>
+<h2 id="shapemapper-in-a-container">ShapeMapper in a container<a class="headerlink" href="#shapemapper-in-a-container" title="Permanent link">&para;</a></h2>
+<p>By default mut_count runs ShapeMapper from a container image
+(<code>tool.execution: container</code>) through the executor's <code>container_runtime</code>
+(Apptainer or Singularity), so neither this computer nor the cluster needs
+ShapeMapper installed. The image is either:</p>
+<ul>
+<li><code>container_sif</code>: a SIF file already on the cluster (the Lucks Lab's, below);
+  nerd records its SHA-256 and runs <code>shapemapper --version</code> before
+  submitting; or</li>
+<li><code>tool.container.image</code>: an OCI reference with a mandatory <code>@sha256:</code> digest,
+  which <code>nerd image prepare shapemapper CONFIG --profile NAME</code> downloads once
+  into <code>container_cache_dir</code> and reuses.</li>
+</ul>
+<p><code>nerd plugin doctor shapemapper CONFIG --profile NAME</code> checks the scheduler,
+architecture, runtime, cache and image without submitting anything. A native
+install also works:</p>
+<div class="codehilite"><pre><span></span><code><span class="nt">mut_count</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">reaction_groups</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"37_1"</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">tool</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">execution</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">native</span>
+<span class="w">    </span><span class="nt">bin</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/projects/my_lab/ShapeMapper/shapemapper</span>
+<span class="w">    </span><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">"2.3"</span>
+</code></pre></div>
+
+<p>Each run writes <code>.nerd-container-provenance.json</code> in its run directory and a
+<code>core_container_provenance</code> row in your results file: the image and its
+checksum, the runtime and its version, the ShapeMapper version, the exact
+command, the host and timestamps.</p>
+<h3 id="the-lab-shapemapper-image">The lab ShapeMapper image<a class="headerlink" href="#the-lab-shapemapper-image" title="Permanent link">&para;</a></h3>
+<p>The Lucks Lab's <code>lab.toml</code> sets</p>
+<div class="codehilite"><pre><span></span><code><span class="k">[executors.quest]</span>
+<span class="n">preset</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"quest"</span>
+<span class="n">account</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"b1044"</span>
+<span class="n">partition</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"buyin"</span>
+<span class="n">container_sif</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif"</span>
+</code></pre></div>
+
+<p>The SIF is the official ShapeMapper2 v2.3 release, unmodified, with its own
+Bowtie2 and BBMerge, so its results match the native install in
+<code>/projects/b1044/Software/shapemapper2-2.3</code> file for file. Anyone in the
+<code>b1044</code> group can read it. It is for use inside the lab only (see
+<code>containers/shapemapper2/COMPLIANCE.md</code>).</p>
+<p>To rebuild it (no root needed), on a Quest login node:</p>
+<div class="codehilite"><pre><span></span><code>module<span class="w"> </span>load<span class="w"> </span>singularityce/4.3.1-gcc-8.5.0
+containers/shapemapper2/build-reference-sif.sh<span class="w"> </span>/scratch/<span class="nv">$USER</span>/shapemapper2-v2.3-release.sif
+</code></pre></div>
+
+<p>then copy the file into <code>/projects/b1044/Software/nerd-containers/shapemapper2/</code>
+under a new name (read-only), update the <code>README.txt</code> there, and change the
+<code>container_sif</code> line. Leave the old file for the runs that recorded it.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
