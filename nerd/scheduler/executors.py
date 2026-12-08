@@ -56,32 +56,26 @@ class Executor(ABC):
         """Best-effort synchronization of terminal-job diagnostics."""
         spec.workdir.mkdir(parents=True, exist_ok=True)
 
-    def last_lines(self, spec: JobSpec, files: Sequence[str], pattern: str) -> Dict[str, Optional[str]]:
-        """For each file of the job's run directory that exists, its last line matching ``pattern``.
+    def _run_dir(self, spec: JobSpec) -> str:
+        return str(spec.workdir)
 
-        ``pattern`` is an extended regular expression (``grep -E``). A file
-        that exists with no matching line maps to an empty string; a missing
-        file is left out. Used to follow a running job's progress.
-        """
+    def matching_lines(self, spec: JobSpec, files: Sequence[str], pattern: str,
+                       limit: int = 60) -> Dict[str, List[str]]:
+        """For each file of the job's run directory that exists, its last ``limit`` lines matching ``pattern``."""
         regex = re.compile(pattern)
-        found: Dict[str, Optional[str]] = {}
+        found: Dict[str, List[str]] = {}
         for name in files:
             path = Path(self._run_dir(spec)) / name
             if not path.is_file():
                 continue
-            last = ""
+            lines: List[str] = []
             try:
                 with path.open(encoding="utf-8", errors="replace") as handle:
-                    for line in handle:
-                        if regex.search(line):
-                            last = line.rstrip("\n")
+                    lines = [line.rstrip("\n") for line in handle if regex.search(line)]
             except OSError:
                 continue
-            found[name] = last
+            found[name] = lines[-limit:]
         return found
-
-    def _run_dir(self, spec: JobSpec) -> str:
-        return str(spec.workdir)
 
 
 def _result_status(path: Path) -> Optional[JobStatus]:
@@ -395,24 +389,32 @@ class SSHSlurmExecutor(SlurmExecutor):
             raise ExecutorError((cp.stderr or "Could not read remote log.").strip())
         return cp.stdout
 
-    def last_lines(self, spec: JobSpec, files: Sequence[str], pattern: str) -> Dict[str, Optional[str]]:
-        """As :meth:`Executor.last_lines`, read on the cluster in one SSH call."""
+    def matching_lines(self, spec: JobSpec, files: Sequence[str], pattern: str,
+                       limit: int = 60) -> Dict[str, List[str]]:
+        """As :meth:`Executor.matching_lines`, read on the cluster in one SSH call."""
         if not files:
             return {}
+        marker = "==> nerd-file "
         script = (
             'cd %s 2>/dev/null || exit 0\n'
             'for f in %s; do\n'
-            '  if [ -f "$f" ]; then printf \'%%s\\t%%s\\n\' "$f" "$(grep -E %s "$f" | tail -n 1)"; fi\n'
+            '  if [ -f "$f" ]; then printf \'%s%%s\\n\' "$f"; grep -E %s "$f" | tail -n %d; fi\n'
             'done\n'
-        ) % (shlex.quote(self._script_workdir(spec)), " ".join(shlex.quote(f) for f in files), shlex.quote(pattern))
+        ) % (shlex.quote(self._script_workdir(spec)), " ".join(shlex.quote(f) for f in files), marker,
+             shlex.quote(pattern), int(limit))
         cp = self._remote(["bash", "-c", script])
         if cp.returncode != 0:
             raise ExecutorError((cp.stderr or "Could not read the job's progress.").strip())
-        found: Dict[str, Optional[str]] = {}
+        found: Dict[str, List[str]] = {}
+        current: Optional[str] = None
         for line in (cp.stdout or "").splitlines():
-            name, _, last = line.partition("\t")
-            if name in files:
-                found[name] = last
+            if line.startswith(marker):
+                name = line[len(marker):]
+                current = name if name in files else None
+                if current is not None:
+                    found[current] = []
+            elif current is not None:
+                found[current].append(line)
         return found
 
     def cancel(self, handle: JobHandle, spec: JobSpec) -> None:
@@ -431,7 +433,9 @@ class SSHSlurmExecutor(SlurmExecutor):
                 "%s:%s/./%s" % (self._destination(), remote_dir, pattern),
                 "%s/" % spec.workdir,
             ])
-            if cp.returncode != 0 and pattern in {"command.log", RESULT_FILE}:
+            # A cancelled job never wrote its result file; what it finished is still fetched.
+            required = {"command.log"} if status.state == AttemptState.CANCELLED else {"command.log", RESULT_FILE}
+            if cp.returncode != 0 and pattern in required:
                 raise ExecutorError((cp.stderr or "Could not collect required remote output.").strip())
         return status
 

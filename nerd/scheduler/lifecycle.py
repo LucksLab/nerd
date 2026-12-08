@@ -211,6 +211,32 @@ def _progress(row: Row, spec: JobSpec, state: AttemptState) -> Optional[str]:
         return None
 
 
+#: Steps whose cancelled jobs still record what they finished (each sample is its own result).
+KEEP_ON_CANCEL = ("mut_count",)
+
+
+def _collect_cancelled(records: TaskRecords, row: Row, spec: JobSpec, status: JobStatus,
+                       handler: Optional[TaskHandler]) -> bool:
+    """Record what a cancelled job finished (mut_count: the samples counted before it stopped).
+
+    The others are recorded as failed, saying they did not run. True when
+    that worked; False leaves the caller to fail the task as before (a job
+    cancelled before it started has no log to fetch).
+    """
+    if handler is None or str(row.get("task_name")) not in KEEP_ON_CANCEL:
+        return False
+    try:
+        executor_for(profile_for_row(row)).collect(JobHandle(str(row["scheduler_id"])), spec)
+        _, message = handler.collect(records, row, spec)
+    except Exception:
+        return False
+    progress.settle(spec.workdir)
+    records.transition_attempt(_attempt_key(row), AttemptState.CANCELLED, status=status, collected=True)
+    records.transition_task(row["task_id"], TaskState.CANCELLED,
+                            "Cancelled; what it finished is kept: %s" % (message or "nothing recorded"))
+    return True
+
+
 def _reconcile_one(records: TaskRecords, task_id: TaskId, handler: Optional[TaskHandler]) -> Row:
     row = records.latest_attempt_for_task(task_id)
     if row["executor_type"] == CONTROLLER:
@@ -232,7 +258,8 @@ def _reconcile_one(records: TaskRecords, task_id: TaskId, handler: Optional[Task
     elif status.state == AttemptState.SCHEDULER_COMPLETED:
         records.transition_task(task_id, TaskState.AWAITING_COLLECTION, where)
     elif status.state == AttemptState.CANCELLED:
-        _fail(records, handler, task_id, TaskState.CANCELLED, status.message)
+        if not _collect_cancelled(records, row, spec, status, handler):
+            _fail(records, handler, task_id, TaskState.CANCELLED, status.message)
     elif status.state in {AttemptState.SCHEDULER_FAILED, AttemptState.SUBMISSION_FAILED}:
         diagnostic_error = None
         try:
@@ -316,7 +343,7 @@ def collect(records: TaskRecords, task_id: TaskId, handler: TaskHandler) -> Row:
         records.transition_attempt(key, AttemptState.VALIDATION_FAILED, status=failed, collected=True)
         _fail(records, handler, task_id, TaskState.FAILED, "Output validation failed: %s" % exc)
         raise
-    progress.mark(spec.workdir, "done")
+    progress.settle(spec.workdir)
     complete = JobStatus(AttemptState.COMPLETED, exit_code=status.exit_code,
                          started_at=status.started_at, finished_at=status.finished_at)
     records.transition_attempt(key, AttemptState.COMPLETED, status=complete, collected=True)

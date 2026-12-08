@@ -58,8 +58,30 @@ _SAFE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 STAGE_OUT = [
     "artifacts/*/*_profile.txt", "artifacts/*/*_profile.txtga",
     "artifacts/*/per_read_histogram.txt", "artifacts/*/per_read_histogram.txtga",
-    "*_shapemapper_log.txt",
+    "*_shapemapper_log.txt", ".nerd-exit/*",
 ]
+#: Each sample's exit code, ``.nerd-exit/<sample name>`` in the job's work directory (see :func:`unit_block`).
+EXIT_DIR = ".nerd-exit"
+
+
+def unit_block(name: str, commands: Sequence[str]) -> List[str]:
+    """One sample's commands, run so that its failure does not stop the samples after it.
+
+    The commands run in a subshell with ``set -euo pipefail``; its exit
+    code goes to ``.nerd-exit/<name>``.
+    """
+    quoted = _q(name)
+    return ["(", "set -euo pipefail"] + list(commands) + [
+        ")", "nerd_rc=$?", "printf '%%s\\n' \"$nerd_rc\" > %s/%s" % (EXIT_DIR, quoted),
+        'if [ "$nerd_rc" -eq 0 ]; then nerd_ok=$((nerd_ok + 1)); '
+        'else nerd_failed=$((nerd_failed + 1)); nerd_last=$nerd_rc; fi']
+
+
+#: The job ends with a failure (the last failed sample's exit code, its error the log's last line) only
+#: when every sample failed; otherwise each sample's result says how it went.
+_JOB_HEAD = "set -uo pipefail\nmkdir -p .nerd-tmp %s\nnerd_ok=0\nnerd_failed=0\nnerd_last=0\n" % EXIT_DIR
+_JOB_TAIL = ('if [ "$nerd_ok" -eq 0 ] && [ "$nerd_failed" -gt 0 ]; then exit "$nerd_last"; fi\n'
+             'echo "nerd: $nerd_ok sample(s) ran, $nerd_failed failed"\n')
 #: Generated output a retry clears before reusing a work directory.
 RETRY_OUTPUTS = ("artifacts", "shapemapper_temp")
 SAMPLES_PARTITION = "samples"
@@ -241,11 +263,11 @@ class MutCountTask(StepTask):
         for unit in units:
             data: mc.MutCountInput = unit.data
             try:
-                job.commands.extend(self._unit_commands(unit, data, plugin, options, mode, executor_type, shared,
-                                                        profile, job))
+                job.commands.extend(unit_block(data.sample_name, self._unit_commands(
+                    unit, data, plugin, options, mode, executor_type, shared, profile, job)))
             except Exception as exc:
                 job.failures[unit.subject_id] = str(exc)
-        job.script = "set -euo pipefail\nmkdir -p .nerd-tmp\n" + "\n".join(job.commands) + ("\n" if job.commands else "")
+        job.script = _JOB_HEAD + "\n".join(job.commands) + ("\n" if job.commands else "") + _JOB_TAIL
         job.stage_out = list(dict.fromkeys(job.stage_out))
         return job
 

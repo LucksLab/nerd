@@ -46,6 +46,8 @@ def test_metrics_come_from_an_indented_shapemapper_2_3_log():
     ("Running RenderMappedDepths at 2026-12-07 16:35:14 . . .", "counting"),
     ("ShapeMapper run successfully completed at 2026-12-07 16:35:16.", "counted"),
     ("ShapeMapper run failed at 2026-12-07 16:35:16.", "failed"),
+    # after "WARNING: This RNA has a possible poor quality reactivity profile" (a real Quest log)
+    ("ShapeMapper run completed at 2026-12-07 18:04:47.", "counted"),
 ])
 def test_stage_from_the_last_stage_line(line, stage):
     assert outputs.shapemapper_stage(line) == stage
@@ -54,10 +56,10 @@ def test_stage_from_the_last_stage_line(line, stage):
 def test_the_stage_pattern_finds_the_last_line_of_a_real_log(tmp_path):
     executor = LocalProcessExecutor(ExecutorProfile("laptop", "local"))
     (tmp_path / "s1_shapemapper_log.txt").write_text(LOG.read_text())
-    lines = executor.last_lines(JobSpec("true", tmp_path), ["s1_shapemapper_log.txt", "s2_shapemapper_log.txt"],
-                                outputs.STAGE_PATTERN)
+    lines = executor.matching_lines(JobSpec("true", tmp_path), ["s1_shapemapper_log.txt", "s2_shapemapper_log.txt"],
+                                    outputs.STAGE_PATTERN)
     assert set(lines) == {"s1_shapemapper_log.txt"}
-    assert outputs.shapemapper_stage(lines["s1_shapemapper_log.txt"]) == "counted"
+    assert outputs.shapemapper_progress(lines["s1_shapemapper_log.txt"]) == ("counted", False)
 
 
 def _units(workdir: Path, labels):
@@ -115,7 +117,7 @@ def test_only_mut_count_jobs_with_units_report_progress(tmp_path):
 def test_a_failed_read_keeps_the_last_progress(tmp_path):
     _units(tmp_path, ["s1"])
     executor = Mock()
-    executor.last_lines.side_effect = RuntimeError("ssh: connect to host quest: timed out")
+    executor.matching_lines.side_effect = RuntimeError("ssh: connect to host quest: timed out")
     assert progress.update(executor, JobSpec("true", tmp_path), ROW, "running") is None
     progress.update(LocalProcessExecutor(ExecutorProfile("laptop", "local")), JobSpec("true", tmp_path), ROW, "queued")
     assert progress.update(executor, JobSpec("true", tmp_path), ROW, "running", force=True) == "On quest: 1 queued"
@@ -137,16 +139,16 @@ def test_ssh_reads_every_log_in_one_call(tmp_path, monkeypatch):
     monkeypatch.setattr(executor, "_remote", fake_remote)
     spec = JobSpec("true", tmp_path / "local", remote_workdir=str(run_dir))
     files = ["s1_shapemapper_log.txt", "s2_shapemapper_log.txt", "s3_shapemapper_log.txt"]
-    lines = executor.last_lines(spec, files, outputs.STAGE_PATTERN)
+    lines = executor.matching_lines(spec, files, outputs.STAGE_PATTERN)
     assert len(calls) == 1 and calls[0][:2] == ["bash", "-c"]
-    assert {name: outputs.shapemapper_stage(line) for name, line in lines.items()} == {
+    assert {name: outputs.shapemapper_progress(found)[0] for name, found in lines.items()} == {
         "s1_shapemapper_log.txt": "counted", "s2_shapemapper_log.txt": "aligning"}
 
 
 def test_a_remote_jobs_log_is_copied_while_it_runs(tmp_path):
     _units(tmp_path, ["s1"])
     executor = Mock()
-    executor.last_lines.return_value = {"s1_shapemapper_log.txt": "Running process group 4 at x . . ."}
+    executor.matching_lines.return_value = {"s1_shapemapper_log.txt": ["Running process group 4 at x . . ."]}
     executor.logs.return_value = "# 6 - Run shapemapper\nRunning process group 4\n"
     row = {**ROW, "scheduler_id": "5429313"}
     assert progress.update(executor, JobSpec("true", tmp_path), row, "running") == "On quest: 1 aligning"
@@ -202,3 +204,71 @@ def test_the_web_server_follows_submitted_jobs_nothing_follows(tmp_path, monkeyp
     assert launch.resume(tmp_path, "ekc") == ["tsk_run"]
     launch._FOLLOWED["tsk_run"].join(5)
     assert followed == ["tsk_run"]
+
+
+N7_LOG = Path(__file__).parent / "data" / "shapemapper" / "HIV_A22G-A40C_rep2_tp1_p_shapemapper_2.3_N7_log.txt"
+
+
+def test_an_n7_run_counts_g_to_a_as_a_second_pass(tmp_path):
+    """A real Quest log with --dms --N7 --per-read-histograms: two CalcProfile/NormProfile passes."""
+    executor = LocalProcessExecutor(ExecutorProfile("laptop", "local"))
+    text = N7_LOG.read_text()
+    marks = {
+        "Running process group": "aligning",
+        "Running NormProfile at 2026-12-07 18:04:39": "counting",       # the first pass: every mutation
+        "Running NormProfile at 2026-12-07 18:04:40": "counting_n7",    # the second: G->A only
+        "Running RenderFigures": "counting_n7",
+        "ShapeMapper run completed": "counted",                         # after DMS QC's quality warning
+    }
+    for marker, stage in marks.items():
+        cut = text.index(marker) + len(marker)
+        (tmp_path / "s1_shapemapper_log.txt").write_text(text[:cut] + "\n")
+        found = executor.matching_lines(JobSpec("true", tmp_path), ["s1_shapemapper_log.txt"], outputs.STAGE_PATTERN)
+        assert outputs.shapemapper_progress(found["s1_shapemapper_log.txt"]) == (stage, True), marker
+    # Without --N7 the same log is one pass.
+    plain = LOG.read_text()
+    cut = plain.index("Running NormProfile") + 20
+    assert outputs.shapemapper_progress([l for l in plain[:cut].splitlines() if l.startswith(("Started", "args:", "Running", "ShapeMapper run"))]) == ("counting", False)
+
+
+def test_the_progress_file_says_which_samples_run_n7(tmp_path):
+    _units(tmp_path, ["s1", "s2"])
+    text = N7_LOG.read_text()
+    (tmp_path / "s1_shapemapper_log.txt").write_text(text[:text.index("Running TabToShape")])
+    executor = LocalProcessExecutor(ExecutorProfile("laptop", "local"))
+    assert progress.update(executor, JobSpec("true", tmp_path), ROW, "running") == "On quest: 1 counting N7, 1 waiting"
+    units = {u["label"]: u for u in progress.read(tmp_path)["units"]}
+    assert units["s1"]["n7"] is True and "n7" not in units["s2"]
+    progress.mark(tmp_path, "fetching")
+    assert {u["label"]: u.get("n7") for u in progress.read(tmp_path)["units"]} == {"s1": True, "s2": None}
+
+
+def test_per_read_histograms_come_from_the_log():
+    hist = outputs.extract_mutation_histograms(N7_LOG.read_text().splitlines())
+    assert set(hist) == {"modrate", "GAmodrate"}
+    assert hist["modrate"][:3] == [(0, 0.921387), (1, 0.077039), (2, 0.001554)]
+    assert hist["GAmodrate"][:2] == [(0, 0.966539), (1, 0.032738)]
+
+
+def test_a_mut_count_payload_has_its_mutations_per_read(tmp_path):
+    import shutil
+    import sqlite3
+
+    from nerd.services.payloads import mutation_histograms
+
+    run_dir = tmp_path / "run"
+    sample_dir = run_dir / "artifacts" / "HIV_A22G-A40C_rep2_tp1_p"
+    sample_dir.mkdir(parents=True)
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TEMP TABLE mut_count_details (result_id TEXT, output_dir TEXT)")
+    conn.execute("INSERT INTO temp.mut_count_details VALUES ('res_1', ?)", (str(sample_dir),))
+    assert mutation_histograms(conn, "res_1") is None  # no histograms asked for
+    # From the log, when nerd has not written the files ...
+    shutil.copy(N7_LOG, run_dir / "HIV_A22G-A40C_rep2_tp1_p_shapemapper_log.txt")
+    found = mutation_histograms(conn, "res_1")
+    assert set(found) == {"modrate", "GAmodrate"}
+    assert found["modrate"][1] == {"mutations": 1, "fraction": 0.077039}
+    # ... and from per_read_histogram.txt when it has.
+    outputs.write_histogram_file(sample_dir / "per_read_histogram.txt", [(0, 0.5), (1, 0.5)])
+    assert mutation_histograms(conn, "res_1") == {"modrate": [{"mutations": 0, "fraction": 0.5},
+                                                               {"mutations": 1, "fraction": 0.5}]}

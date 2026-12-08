@@ -14,6 +14,7 @@
   import DepthChart from "../components/charts/DepthChart.svelte";
   import Plot from "../components/charts/Plot.svelte";
   import ReactivityChart from "../components/charts/ReactivityChart.svelte";
+  import MutHistChart from "../components/charts/MutHistChart.svelte";
 
   const node = $derived(ctx.scope!);
   const seqs = $derived(node.rx!.samples);
@@ -82,6 +83,7 @@
     {#if full}
       <div style="margin-bottom:16px"><DepthChart r={full.payload.reactivity} warn={warnOf("median_depth")} /></div>
       <ReactivityChart r={full.payload.reactivity} untreated={untreated?.payload.reactivity ?? null} />
+      {#if full.payload.histograms && Object.keys(full.payload.histograms).length}<div style="margin-top:16px"><MutHistChart h={full.payload.histograms} /></div>{/if}
     {:else}<div class="loading">Loading the profile…</div>{/if}
   {/if}
 </ResultShell>

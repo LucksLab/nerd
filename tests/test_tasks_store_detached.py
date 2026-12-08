@@ -145,3 +145,87 @@ def test_two_groups_fan_out_into_parallel_local_jobs(tmp_path, monkeypatch):
     assert again.status == "completed"  # every unit a cache hit: the batch is done at once
     assert query(results_file(root), "SELECT COUNT(*) FROM core_tasks WHERE parent_task_id = ? AND state = 'cached'",
                  (again.task_id,))[0][0] == 2
+
+
+def test_one_failing_sample_does_not_stop_the_others_and_says_why(cluster_project, tmp_path, monkeypatch):
+    """Samples run one after another in one job; a failed one is recorded with ShapeMapper's error lines."""
+    root, remote, cluster = cluster_project
+    flaky = tmp_path / "flaky"
+    flaky.mkdir()
+    real = Path(__file__).resolve().parents[1] / "scripts" / "demo_stubs" / "shapemapper"
+    # The first sample this job runs fails the way ShapeMapper does; the rest run the stub.
+    (flaky / "shapemapper").write_text(
+        "#!/usr/bin/env bash\n"
+        "if [ ! -e .flaky-done ]; then touch .flaky-done; name=\"\"\n"
+        "  while [ $# -gt 0 ]; do [ \"$1\" = --name ] && name=$2; shift; done\n"
+        "  printf 'Started ShapeMapper v2.3.0 at x\\nRunning BowtieIndexBuilder at x . . .\\n"
+        "|BowtieIndexBuilder (RNA: r) output message:\\n| ERROR: target sequence contains invalid characters\\n"
+        "ShapeMapper run failed at x.\\n' > \"${name}_shapemapper_log.txt\"\n"
+        "  echo 'ShapeMapper run failed' >&2; exit 1; fi\n"
+        "exec %s \"$@\"\n" % __import__("shlex").quote(str(real)))
+    (flaky / "shapemapper").chmod(0o755)
+    monkeypatch.setenv("PATH", "%s:%s" % (flaky, __import__("os").environ["PATH"]))
+    config = write_config(root, "mc.yaml", mut_count_config(["70_3"]))
+    outcome = service.submit_task("mut_count", config, project=root, person="ekc", executor="quest")
+    session = _session(root, config)
+    done = service.wait(session, outcome.task_id, collect_outputs=True, poll_interval=0.01)
+    assert done["task_state"] == "partial_success"
+    assert statuses(root, "mut_count") == {"completed": 6, "failed": 1}
+    message = query(results_file(root), "SELECT message FROM results WHERE step = 'mut_count' AND status = 'failed'")
+    assert "ShapeMapper failed for" in message[0][0] and "(exit 1)" in message[0][0]
+    assert "ERROR: target sequence contains invalid characters" in message[0][0]
+    assert sorted(p.name for p in (outcome.run_dir / ".nerd-exit").iterdir()) and len(
+        list((outcome.run_dir / ".nerd-exit").iterdir())) == 7  # each sample's exit code, collected back
+
+
+def test_a_cancelled_job_keeps_the_samples_it_finished(cluster_project):
+    """Cancel after some samples ran: those are recorded, the rest fail saying they did not run."""
+    import json
+
+    from nerd.scheduler import progress
+    from nerd.scheduler.models import AttemptState, JobStatus
+
+    root, remote, cluster = cluster_project
+    cluster.run_jobs = False
+    config = write_config(root, "mc.yaml", mut_count_config(["70_3"]))
+    outcome = service.submit_task("mut_count", config, project=root, person="ekc", executor="quest")
+    session = _session(root, config)
+    assert service.reconcile(session, outcome.task_id)["task_state"] == "running"
+    # The job ran its first three samples before it was stopped: run the script, then keep those three.
+    remote_dir = remote / outcome.run_dir.name
+    labels = [u["label"] for u in json.loads((outcome.run_dir / ".nerd-units.json").read_text())["units"]]
+    cluster.run_script(remote_dir)
+    for label in labels[3:]:
+        (remote_dir / ".nerd-exit" / label).unlink()
+        for path in [*remote_dir.glob("artifacts/%s/*_profile.txt*" % label),
+                     *remote_dir.glob("%s_shapemapper_log.txt" % label)]:
+            path.unlink()
+    (remote_dir / ".nerd-job-result.json").unlink()
+    service.cancel(session, outcome.task_id)
+    row = service.reconcile(session, outcome.task_id)
+    assert row["task_state"] == "cancelled"
+    assert "what it finished is kept" in row["task_message"]
+    assert statuses(root, "mut_count") == {"completed": 3, "failed": 4}
+    messages = [r[0] for r in query(results_file(root),
+                                    "SELECT message FROM results WHERE step = 'mut_count' AND status = 'failed'")]
+    assert all("did not run" in m for m in messages)
+    stages = {u["label"]: u["stage"] for u in progress.read(outcome.run_dir)["units"]}
+    assert [stages[label] for label in labels] == ["done"] * 3 + ["not_run"] * 4
+
+
+def test_the_web_app_cancels_your_running_task(cluster_project, monkeypatch):
+    from nerd.errors import NerdUserError
+    from nerd.services import live
+
+    root, remote, cluster = cluster_project
+    cluster.run_jobs = False
+    config = write_config(root, "mc.yaml", mut_count_config(["70_3"]))
+    outcome = service.submit_task("mut_count", config, project=root, person="ekc", executor="quest")
+    monkeypatch.setattr(live, "_experiments", lambda: {"exp": root})
+    with pytest.raises(NerdUserError, match="only they can cancel it"):
+        live.cancel_task(outcome.task_id, person="someone")
+    item = live.cancel_task(outcome.task_id, person="ekc")
+    assert item["id"] == outcome.task_id and item["state"] == "cancelled"
+    assert ["scancel", "4000"] in cluster.commands
+    with pytest.raises(NerdUserError, match="already ended"):
+        live.cancel_task(outcome.task_id, person="ekc")

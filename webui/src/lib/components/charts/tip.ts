@@ -13,7 +13,15 @@ export function tip(node: Element, html: string) {
   };
 }
 /** "10⁻⁵"-style tick label parts for log axes */
-export const decadeTicks = (lo: number, hi: number) => { const out: number[] = []; for (let e = Math.ceil(lo); e <= Math.floor(hi); e++) out.push(e); return out; };
+/** Whole decades from lo to hi (log10 units), at most about 12 of them (every 2nd, 5th, … decade on a long axis). */
+export const decadeTicks = (lo: number, hi: number) => {
+  const out: number[] = [];
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo) return out;
+  const a = Math.ceil(lo), b = Math.floor(hi), span = b - a;
+  const step = span <= 12 ? 1 : [2, 5, 10, 20, 50, 100].find((s) => span / s <= 12) ?? Math.ceil(span / 12);
+  for (let e = Math.ceil(a / step) * step; e <= b; e += step) out.push(e);
+  return out;
+};
 export function csvOf(rows: Record<string, unknown>[]): string {
   if (!rows.length) return "";
   const cols = Object.keys(rows[0]);

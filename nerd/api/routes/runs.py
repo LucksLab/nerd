@@ -121,8 +121,9 @@ class Task(BaseModel):
 class TaskStage(BaseModel):
     label: str
     subject: str = ""
-    stage: str = Field(description="queued, waiting, started, aligning, counting, counted, fetching, done or failed.")
+    stage: str = Field(description="queued, waiting, started, aligning, counting, counted, fetching, done, failed or not_run.")
     since: Optional[str] = Field(None, description="When the sample reached this stage (UTC).")
+    message: Optional[str] = Field(None, description="Why the sample's result failed, when it did.")
 
 
 Task.model_rebuild()
@@ -225,6 +226,14 @@ def get_task(task_id: str, refresh: bool = Query(
     from nerd.services import live
 
     return live.show_task(task_id, refresh=refresh, person=deps.current_person())
+
+
+@router.post("/tasks/{task_id}/cancel", response_model=Task)
+def post_task_cancel(task_id: str) -> Dict[str, Any]:
+    """Stop your own submitted task: its job is cancelled; a mut_count job keeps the samples it finished."""
+    from nerd.services import live
+
+    return live.cancel_task(task_id, person=deps.current_person())
 
 
 @router.get("/tasks/{task_id}/logs", response_class=PlainTextResponse, responses=TEXT)

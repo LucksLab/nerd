@@ -1,0 +1,333 @@
+
+################################################################################
+Started ShapeMapper v2.3.0 at 2026-12-07 18:04:14
+Running from directory: /scratch/ekc5108/nerd-runs/mut_count_20261207_180319_862687__cfg-eb9b8bb
+args:  --name HIV_A22G-A40C_rep2_tp1_p --target artifacts/HIV_A22G-A40C_rep2_tp1_p/target.fa --out artifacts/HIV_A22G-A40C_rep2_tp1_p --modified --R1 /projects/b1044/Sequencing/SHAPE-Seq/EKC/261203_VH01990_96_AAGYHN5M5/PRIME_HIV_hsp17/HIV_A22G-A40C_r... --R2 /projects/b1044/Sequencing/SHAPE-Seq/EKC/261203_VH01990_96_AAGYHN5M5/PRIME_HIV_hsp17/HIV_A22G-A40C_r... --amplicon --dms --N7 --bypass_filters --per-read-histograms
+--bypass_filters flag passed - ignoring low N7 reactivity and setting per-NT threshold to 1.
+Using default DMS max-bg of 0.02
+	You can manually override using the max-bg flag
+Created pipeline at 2026-12-07 18:04:14
+Running PrimerLocator at 2026-12-07 18:04:14 . . .
+. . . done at 2026-12-07 18:04:14
+Running FastaFormatChecker at 2026-12-07 18:04:14 . . .
+. . . done at 2026-12-07 18:04:14
+Running BowtieIndexBuilder at 2026-12-07 18:04:14 . . .
+. . . done at 2026-12-07 18:04:15
+Running process group 4 at 2026-12-07 18:04:15 . . .
+  Including these components:
+    ProgressMonitor . . . started at 2026-12-07 18:04:15
+    QualityTrimmer1 . . . started at 2026-12-07 18:04:15
+    QualityTrimmer2 . . . started at 2026-12-07 18:04:15
+    Interleaver . . . started at 2026-12-07 18:04:15
+    Merger . . . started at 2026-12-07 18:04:15
+    Tab6Interleaver . . . started at 2026-12-07 18:04:15
+    BowtieAligner . . . started at 2026-12-07 18:04:15
+    MutationParser_Modified . . . started at 2026-12-07 18:04:15
+    MutationParserGA_Modified . . . started at 2026-12-07 18:04:15
+    MutationCounter_Modified . . . started at 2026-12-07 18:04:15
+    MutationCounterGA_Modified . . . started at 2026-12-07 18:04:15
+  /`````````````````````````````````````````````````````````````````````````````
+  |Merger (sample: Modified) output message: 
+  |----------------------------------------- 
+  | 
+  | java -Djava.library.path=/opt/shapemapper2/internals/thirdparty/miniconda/envs/shapemapper_make/opt/bbmap-37.78/jni/ -ea -Xmx1000m -Xmx1000m -cp /opt/shapemapper2/internals/thirdparty/miniconda/envs/shapemapper_make/opt/bbmap-37.78/current/ jgi.BBMerge vstrict=t in=stdin out=stdout outu=stdout interleaved=t usejni=t t=4
+  | Executing jgi.BBMerge [vstrict=t, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+  | Version 37.78 [vstrict=t, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+  | 
+  | Revised arguments: [maxbad=4, margin=3, minqo=8, qualiters=2, ratiomode=t, flatmode=f, minentropy=52, minoverlap=12, minoverlap0=4, maxratio=0.05, ratiomargin=12, ratiooffset=0.5, ratiominoverlapreduction=4, efilter=2, pfilter=0.008, minsecondratio=0.16, minapproxoverlap=22, in=stdin, out=stdout, outu=stdout, interleaved=t, usejni=t, t=4]
+  | 
+  | Set INTERLEAVED to true
+  | Set threads to 4
+  | Writing mergable reads merged.
+  | Unspecified format for output stdout; defaulting to fastq.
+  | Unspecified format for output stdout; defaulting to fastq.
+  | Started output threads.
+  | Unspecified format for input stdin; defaulting to fastq.
+  | Total time: 22.244 seconds.
+  | 
+  | Pairs:               	488375
+  | Joined:              	442376   	90.581%
+  | Ambiguous:           	44074   	9.025%
+  | No Solution:         	1925       	0.394%
+  | Too Short:           	0       	0.000%
+  | 
+  | Avg Insert:          	100.0
+  | Standard Deviation:  	0.3
+  | Mode:                	100
+  | 
+  | Insert range:        	57 - 134
+  | 90th percentile:     	100
+  | 75th percentile:     	100
+  | 50th percentile:     	100
+  | 25th percentile:     	100
+  | 10th percentile:     	100
+  \_____________________________________________________________________________
+  /`````````````````````````````````````````````````````````````````````````````
+  |BowtieAligner (sample: Modified) output message: 
+  |------------------------------------------------ 
+  | 
+  | 488375 reads; of these:
+  |   45999 (9.42%) were paired; of these:
+  |     9063 (19.70%) aligned concordantly 0 times
+  |     36930 (80.28%) aligned concordantly exactly 1 time
+  |     6 (0.01%) aligned concordantly >1 times
+  |     ----
+  |     9063 pairs aligned concordantly 0 times; of these:
+  |       88 (0.97%) aligned discordantly 1 time
+  |     ----
+  |     8975 pairs aligned 0 times concordantly or discordantly; of these:
+  |       17950 mates make up the pairs; of these:
+  |         10834 (60.36%) aligned 0 times
+  |         7116 (39.64%) aligned exactly 1 time
+  |         0 (0.00%) aligned >1 times
+  |   442376 (90.58%) were unpaired; of these:
+  |     44 (0.01%) aligned 0 times
+  |     442332 (99.99%) aligned exactly 1 time
+  |     0 (0.00%) aligned >1 times
+  | 97.96% overall alignment rate
+  \_____________________________________________________________________________
+  /`````````````````````````````````````````````````````````````````````````````
+  |MutationCounter_Modified (RNA: HIV_A22G-A40C_rep2_tp1_p) (sample: Modified) output message: 
+  |------------------------------------------------------------------------------------------- 
+  | 
+  | Read lengths
+  | --------------------
+  | bin_range	frequency
+  | [0,49]	0.002045
+  | [50,99]	0.997955
+  | [100,149]	0.000000
+  | [150,199]	0.000000
+  | [200,249]	0.000000
+  | [250,299]	0.000000
+  | [300,349]	0.000000
+  | [350,399]	0.000000
+  | [400,449]	0.000000
+  | [450,499]	0.000000
+  | [500,549]	0.000000
+  | [550,599]	0.000000
+  | [600,649]	0.000000
+  | [650,699]	0.000000
+  | [700,749]	0.000000
+  | [750,799]	0.000000
+  | [800,849]	0.000000
+  | [850,899]	0.000000
+  | [900,949]	0.000000
+  | [950,999]	0.000000
+  | >=1000	0.000000
+  | --------------------
+  | 
+  | Mutations per read
+  | --------------------
+  | bin_left	frequency
+  | 0	0.921387
+  | 1	0.077039
+  | 2	0.001554
+  | 3	0.000021
+  | 4	0.000000
+  | 5	0.000000
+  | 6	0.000000
+  | 7	0.000000
+  | 8	0.000000
+  | 9	0.000000
+  | 10	0.000000
+  | 11	0.000000
+  | 12	0.000000
+  | 13	0.000000
+  | 14	0.000000
+  | 15	0.000000
+  | 16	0.000000
+  | 17	0.000000
+  | 18	0.000000
+  | 19	0.000000
+  | 20	0.000000
+  | --------------------
+  \_____________________________________________________________________________
+  /`````````````````````````````````````````````````````````````````````````````
+  |MutationCounterGA_Modified (RNA: HIV_A22G-A40C_rep2_tp1_p) (sample: Modified) output message: 
+  |--------------------------------------------------------------------------------------------- 
+  | 
+  | Read lengths
+  | --------------------
+  | bin_range	frequency
+  | [0,49]	0.002045
+  | [50,99]	0.997955
+  | [100,149]	0.000000
+  | [150,199]	0.000000
+  | [200,249]	0.000000
+  | [250,299]	0.000000
+  | [300,349]	0.000000
+  | [350,399]	0.000000
+  | [400,449]	0.000000
+  | [450,499]	0.000000
+  | [500,549]	0.000000
+  | [550,599]	0.000000
+  | [600,649]	0.000000
+  | [650,699]	0.000000
+  | [700,749]	0.000000
+  | [750,799]	0.000000
+  | [800,849]	0.000000
+  | [850,899]	0.000000
+  | [900,949]	0.000000
+  | [950,999]	0.000000
+  | >=1000	0.000000
+  | --------------------
+  | 
+  | Mutations per read
+  | --------------------
+  | bin_left	frequency
+  | 0	0.966539
+  | 1	0.032738
+  | 2	0.000717
+  | 3	0.000006
+  | 4	0.000000
+  | 5	0.000000
+  | 6	0.000000
+  | 7	0.000000
+  | 8	0.000000
+  | 9	0.000000
+  | 10	0.000000
+  | 11	0.000000
+  | 12	0.000000
+  | 13	0.000000
+  | 14	0.000000
+  | 15	0.000000
+  | 16	0.000000
+  | 17	0.000000
+  | 18	0.000000
+  | 19	0.000000
+  | 20	0.000000
+  | --------------------
+  \_____________________________________________________________________________
+. . . done at 2026-12-07 18:04:38
+Running CalcProfile at 2026-12-07 18:04:38 . . .
+. . . done at 2026-12-07 18:04:39
+Running NormProfile at 2026-12-07 18:04:39 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|NormProfile (RNA: HIV_A22G-A40C_rep2_tp1_p) output message: 
+|----------------------------------------------------------- 
+| 
+| Signal for G = 0.001 is below acceptable level. All G nts ignored
+| calculated normalization factor: {'A': 0.00494675, 'C': 0.0021995, 'U': 0.002869, 'G': nan}
+\_______________________________________________________________________________
+. . . done at 2026-12-07 18:04:40
+Running CalcProfile at 2026-12-07 18:04:40 . . .
+. . . done at 2026-12-07 18:04:40
+Running NormProfile at 2026-12-07 18:04:40 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|NormProfile (RNA: HIV_A22G-A40C_rep2_tp1_p) output message: 
+|----------------------------------------------------------- 
+| 
+| calculated normalization factor: {'A': nan, 'C': nan, 'U': nan, 'G': 0.0044185000000000006, 'GPUR': 0.003204975, 'GPYR': 0.004930730769230769}
+| ignoring n7 quality check.
+\_______________________________________________________________________________
+. . . done at 2026-12-07 18:04:41
+Running TabToShape at 2026-12-07 18:04:41 . . .
+. . . done at 2026-12-07 18:04:41
+Running RenderFigures at 2026-12-07 18:04:41 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|RenderFigures (RNA: HIV_A22G-A40C_rep2_tp1_p) output message: 
+|------------------------------------------------------------- 
+| 
+| 
+| DMS mode quality control checks:
+| --------------------------------
+| 
+| ***************
+| *   Nt = A    *
+| ***************
+| 
+| Read depth check:
+| 71.4% (5/7) nucleotides meet the minimum read depth of 5000
+| FAIL: Read depths are too low for accurate reactivity profile creation.
+|       Check alignment stats to see the amount of target sequence present
+|       in each sample. Better target enrichment or recovery and/or
+|       additional sequencing could help solve this problem.
+| 
+| Normalized rate check:
+| PASS: Finite normalized rates present.
+| 
+| 
+| ***************
+| *   Nt = C    *
+| ***************
+| 
+| Read depth check:
+| 90.9% (10/11) nucleotides meet the minimum read depth of 5000
+| PASS
+| 
+| Normalized rate check:
+| PASS: Finite normalized rates present.
+| 
+| 
+| ***************
+| *   Nt = U    *
+| ***************
+| 
+| Read depth check:
+| 71.4% (5/7) nucleotides meet the minimum read depth of 5000
+| FAIL: Read depths are too low for accurate reactivity profile creation.
+|       Check alignment stats to see the amount of target sequence present
+|       in each sample. Better target enrichment or recovery and/or
+|       additional sequencing could help solve this problem.
+| 
+| Normalized rate check:
+| PASS: Finite normalized rates present.
+| 
+| 
+| ***************
+| *   Nt = G    *
+| ***************
+| 
+| Read depth check:
+| 100.0% (11/11) nucleotides meet the minimum read depth of 5000
+| PASS
+| 
+| Normalized rate check:
+| FAIL: No finite normalized rates present.
+|       This is either due to the nucleotide failing to
+|       pass the normalization factor cutoff of at least
+|       0.002 or due to the nucleotide having less than
+|       20 nucleotides with quality reactivity information.
+|       Please refer to the NormProfile section of this log
+|       file for clarification
+| 
+| 
+| -----------------------------------------------------------------
+| 
+|       Nucleotide passes all quality control checks: 
+|         A: False
+|         C: True
+|         U: False
+|         G: False
+| 
+| 
+|       G and/or U FAILURE, but other reactivities may be usable
+|       Possible causes:
+|        - improper pH control during DMS reaction
+|        - use of a different RT enzyme than MarathonRT
+|        - poor reverse transcription conditions, resulting
+|          in low adduct adduct read-through or detection
+|        - very highly structured or protein bound RNA
+| 
+\_______________________________________________________________________________
+. . . done at 2026-12-07 18:04:45
+Running RenderMappedDepths at 2026-12-07 18:04:45 . . .
+/```````````````````````````````````````````````````````````````````````````````
+|RenderMappedDepths (RNA: HIV_A22G-A40C_rep2_tp1_p) output message: 
+|------------------------------------------------------------------ 
+| 
+| Approximate maximum read depth for reads mapping near each amplicon primer pair
+| (See *_mapped_depths.pdf for plots)
+| (See *_per-amplicon_abundance.txt for exact numbers)
+| 
+| Modified:
+|   pair forward                       left    right   reverse                       left    right   depth  
+|   ---- ----------------------------- ------- ------- ----------------------------- ------- ------- ------ 
+|   1    GGCACCTCATAACATAAC            0       17      GATTGTGAGTGAGGTTAGT           55      73      486k   
+| 
+\_______________________________________________________________________________
+. . . done at 2026-12-07 18:04:47
+ShapeMapper run completed at 2026-12-07 18:04:47.
+WARNING: This RNA has a possible poor quality reactivity profile: HIV_A22G-A40C_rep2_tp1_p
+See quality control checks above for details.
+Deleting temp files. Use --output-temp to retain temp files.

@@ -253,7 +253,13 @@ export interface ResultSummary {
 }
 
 export interface Reactivity { site: number[]; base: string; modrate: number[]; depth: number[] }
-export interface MutCountPayload { reactivity: Reactivity; metrics: MutCountMetrics }
+/** One bin of ShapeMapper's mutations-per-read histogram (--per-read-histograms). */
+export interface MutHistBin { mutations: number; fraction: number }
+export interface MutCountPayload {
+  reactivity: Reactivity; metrics: MutCountMetrics;
+  /** mutations per read, by value type (modrate; GAmodrate with --N7), when the run asked for them */
+  histograms?: Partial<Record<"modrate" | "GAmodrate", MutHistBin[]>> | null;
+}
 
 export interface TimecourseSite {
   site: number;
@@ -391,9 +397,13 @@ export interface Task {
   results?: Id[];
   /** a submitted mut_count job: where each sample is, read from its ShapeMapper log while it runs */
   stages?: TaskStage[] | null;
+  /** the mock's own mark that a task was cancelled */
+  cancelled?: boolean;
 }
-export type SampleStage = "queued" | "waiting" | "started" | "aligning" | "counting" | "counted" | "fetching" | "done" | "failed";
-export interface TaskStage { label: string; subject: string; stage: SampleStage; since?: string | null }
+export type SampleStage = "queued" | "waiting" | "started" | "aligning" | "counting" | "counting_n7" | "counted" | "fetching" | "done" | "failed" | "not_run";
+/** message: why the sample's result failed (ShapeMapper's error lines, or that it did not run) */
+/** n7: the run counts G→A too (--N7), a second set of profiles after the first */
+export interface TaskStage { label: string; subject: string; stage: SampleStage; since?: string | null; message?: string | null; n7?: boolean }
 export interface ExecutorCheck { ok: boolean; host: string; user: string; message: string; checked_at: string }
 /** GET /setup/executor/NAME: defined is false until a lab (or experiment) defines the executor; lab is null with no lab joined */
 export interface ExecutorSetupStatus { name: string; defined: boolean; lab: string | null; account: string | null; partition: string | null;

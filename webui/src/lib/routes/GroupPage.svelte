@@ -21,11 +21,13 @@
   const versions = $derived(versionsOf(node.id, "timecourse"));
   const cur = $derived(versions.find((r) => route.q.r && r.id.endsWith(route.q.r)) ?? versions[0] ?? null);
   const staged = $derived(stagedFor(node.id));
+  let loadError = $state("");
   let full = $state<Result<TimecoursePayload> | null>(null), res = $state<Residuals | null>(null), kctx = $state<KdegContext | null>(null);
   $effect(() => {
     const id = cur?.id; full = null; res = null; kctx = null;
     if (!id) return;
-    fullResult(id).then((r) => { if (cur?.id === id) full = r as Result<TimecoursePayload>; });
+    loadError = "";
+    fullResult(id).then((r) => { if (cur?.id === id) full = r as Result<TimecoursePayload>; }).catch((e) => { if (cur?.id === id) loadError = (e as Error).message; });
     api().residuals(id).then((r) => { if (cur?.id === id) res = r; }).catch(() => {});
     api().kdegContext(id).then((k) => { if (cur?.id === id) kctx = k; }).catch(() => {});
   });
@@ -66,14 +68,21 @@
     {#if fail && fail.at > cur.created_at}<div class="notice fail" style="margin-bottom:12px"><Mark s="failed" /> {netid(fail.owner)}'s newer attempt {ago(fail.at, nowMs())} failed: {fail.message}</div>{/if}
     <VerdictBar {node} {cur} {staged} {res} payload={full?.payload} />
     {#if full}
+      <svelte:boundary failed={chartFailed}>
       {#if full.payload.kdeg}
         <KdegSection k={full.payload.kdeg} {kctx} groupId={node.id} groupLabel={node.name} temperature={full.payload.temperature_c} />
       {:else}
         <div class="notice" style="margin-bottom:16px">No global k<sub>deg</sub> in this fit: its best round ({full.payload.best_round}) fits each site on its own. Re-fit with a global round to check k<sub>deg</sub> against the NMR reference.</div>
       {/if}
-      {#if res}<ResidualGrid {res} groupId={node.id} version={vlabel(cur)} {staged} readonly={!cur.is_latest} />{/if}
-      <div style="margin-top:16px"><RatesChart p={full.payload} label={vlabel(cur)} /></div>
-      <div style="margin-top:16px"><TimecourseChart p={full.payload} {points} label={vlabel(cur)} /></div>
+      </svelte:boundary>
+      <svelte:boundary failed={chartFailed}>{#if res}<ResidualGrid {res} groupId={node.id} version={vlabel(cur)} {staged} readonly={!cur.is_latest} />{/if}</svelte:boundary>
+      <svelte:boundary failed={chartFailed}><div style="margin-top:16px"><RatesChart p={full.payload} label={vlabel(cur)} /></div></svelte:boundary>
+      <svelte:boundary failed={chartFailed}><div style="margin-top:16px"><TimecourseChart p={full.payload} {points} label={vlabel(cur)} /></div></svelte:boundary>
+    {:else if loadError}<div class="notice fail">Couldn't load this fit: {loadError}</div>
     {:else}<div class="loading">Loading the fit…</div>{/if}
   {/if}
 </ResultShell>
+
+{#snippet chartFailed(error: unknown)}
+  <div class="notice warn" style="margin:12px 0">This part of the page could not be drawn: {(error as Error)?.message ?? error}. The fit itself is unaffected; the rest of the page is below.</div>
+{/snippet}

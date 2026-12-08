@@ -12,8 +12,11 @@ in the job's run directory (one SSH call for a remote executor) and writes
 
 Stages, in order: ``queued`` (the job waits for Slurm), ``waiting`` (the
 job runs, but not this sample yet), ``started``, ``aligning``,
-``counting``, ``counted`` (ShapeMapper finished), ``fetching`` (nerd copies
-the outputs back), ``done``; or ``failed``. The task's message summarises
+``counting`` (the rate profiles), ``counting_n7`` (with ``--N7``: the
+G→A profiles, ShapeMapper's second pass over its counts; such a unit has
+``"n7": true``), ``counted`` (ShapeMapper finished), ``fetching`` (nerd copies
+the outputs back), ``done``; or ``failed``, or ``not_run`` (the job was
+cancelled before its turn). The task's message summarises
 them, so the task changes in the store (and the web UI hears of it) only
 when a sample moves on.
 
@@ -39,10 +42,11 @@ UNITS_FILE = ".nerd-units.json"
 #: The steps whose jobs report progress per sample.
 STEPS = ("mut_count",)
 #: Stages in order, and how they read in a task's message.
-STAGES = ("queued", "waiting", "started", "aligning", "counting", "counted", "fetching", "done", "failed")
+STAGES = ("queued", "waiting", "started", "aligning", "counting", "counting_n7", "counted", "fetching", "done",
+          "failed", "not_run")
 _WORDS = {"queued": "queued", "waiting": "waiting", "started": "started", "aligning": "aligning",
-          "counting": "counting", "counted": "counted", "fetching": "fetching", "done": "done",
-          "failed": "failed"}
+          "counting": "counting", "counting_n7": "counting N7", "counted": "counted", "fetching": "fetching", "done": "done",
+          "failed": "failed", "not_run": "not run"}
 #: Least seconds between two reads of a job's logs (``nerd task wait`` polls every second).
 MIN_INTERVAL = 15.0
 
@@ -95,6 +99,10 @@ def summary(units: Sequence[Mapping[str, Any]], where: Optional[str] = None) -> 
     return head + ", ".join(parts)
 
 
+def _old_unit(old: Optional[Mapping[str, Any]], label: str) -> Optional[Mapping[str, Any]]:
+    return next((u for u in (old or {}).get("units") or [] if u.get("label") == label), None)
+
+
 def _merge(old: Optional[Mapping[str, Any]], units: Sequence[Dict[str, str]],
            stages: Mapping[str, str]) -> List[Dict[str, Any]]:
     """Units with their new stage; ``since`` is kept while a unit's stage stays the same."""
@@ -104,9 +112,8 @@ def _merge(old: Optional[Mapping[str, Any]], units: Sequence[Dict[str, str]],
     for unit in units:
         stage = stages.get(unit["label"], "waiting")
         previous = before.get(unit["label"]) or {}
-        if previous.get("stage") == "failed" or (previous.get("stage") in STAGES and stage in STAGES
-                                                 and STAGES.index(previous["stage"]) > STAGES.index(stage)
-                                                 and stage != "failed"):
+        if (previous.get("stage") in STAGES and previous.get("stage") != "failed" and stage != "failed"
+                and STAGES.index(previous["stage"]) > STAGES.index(stage)):
             stage = str(previous["stage"])  # a log read late never moves a sample back
         since = previous.get("since") if previous.get("stage") == stage else now
         merged.append({**unit, "stage": stage, "since": since or now})
@@ -140,9 +147,15 @@ def update(executor: Any, spec: Any, row: Mapping[str, Any], attempt_state: str,
             from nerd.pipeline.plugins.mutcount import outputs
 
             names = {outputs.shapemapper_log_name(u["label"]): u["label"] for u in units}
-            lines = executor.last_lines(spec, list(names), outputs.STAGE_PATTERN)
-            stages = {names[name]: outputs.shapemapper_stage(line) for name, line in lines.items()}
+            found = executor.matching_lines(spec, list(names), outputs.STAGE_PATTERN)
+            seen = {names[name]: outputs.shapemapper_progress(lines) for name, lines in found.items()}
+            stages = {label: stage for label, (stage, _) in seen.items()}
             merged = _merge(old, units, stages)
+            for unit in merged:  # N7 runs count G→A as a second pass
+                if unit["label"] in seen:
+                    unit["n7"] = seen[unit["label"]][1]
+                elif (old_unit := _old_unit(old, unit["label"])) is not None and "n7" in old_unit:
+                    unit["n7"] = old_unit["n7"]
             _write(workdir, merged, read_logs=True)
             _copy_log(executor, spec, row)
             return summary(merged, where)
@@ -187,9 +200,39 @@ def mark(workdir: Path, stage: str, *, keep_failed: bool = True) -> None:
     for unit in units:
         previous = before.get(unit["label"]) or {}
         new = previous.get("stage") if keep_failed and previous.get("stage") == "failed" else stage
-        merged.append({**unit, "stage": new, "since": previous.get("since") if previous.get("stage") == new else now})
+        kept = {"n7": previous["n7"]} if "n7" in previous else {}
+        merged.append({**unit, **kept, "stage": new,
+                       "since": previous.get("since") if previous.get("stage") == new else now})
     try:
         _write(workdir, merged)
+    except OSError as exc:
+        _log.info("Could not write the progress of %s: %s", workdir, exc)
+
+
+def settle(workdir: Path) -> None:
+    """After a job ends (collected, or cancelled): each sample by its exit code: done, failed or not run.
+
+    A job from before nerd 0.3.11 wrote no exit codes: every sample is done.
+    """
+    workdir = Path(workdir)
+    units = units_of(workdir)
+    if not units:
+        return
+    if not (workdir / ".nerd-exit").is_dir():
+        mark(workdir, "done")
+        return
+    stages = {}
+    for unit in units:
+        try:
+            code = int((workdir / ".nerd-exit" / unit["label"]).read_text().strip())
+        except (OSError, ValueError):
+            stages[unit["label"]] = "not_run"
+            continue
+        stages[unit["label"]] = "done" if code == 0 else "failed"
+    now = _now()
+    try:
+        _write(workdir, [{**u, **({"n7": p["n7"]} if (p := _old_unit(read(workdir), u["label"])) and "n7" in p else {}),
+                          "stage": stages[u["label"]], "since": now} for u in units])
     except OSError as exc:
         _log.info("Could not write the progress of %s: %s", workdir, exc)
 
@@ -202,4 +245,4 @@ def _age(stamp: Any) -> float:
     return time.time() - then.timestamp()
 
 
-__all__ = ["PROGRESS_FILE", "STAGES", "units_of", "read", "summary", "update", "mark"]
+__all__ = ["PROGRESS_FILE", "STAGES", "units_of", "read", "summary", "update", "mark", "settle"]

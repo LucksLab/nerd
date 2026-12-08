@@ -335,3 +335,34 @@ test("group fit: choose the global round's sites by base and round-1 R²", async
   await expect(page.locator(".sh-foot")).toContainText("engine_options.global_filters.r2_threshold=0.99");
   await box.screenshot({ path: "test-results/global-sites.png" });
 });
+
+test("mutation count on Quest: cancel the rest, keeping what finished", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  const rows = page.locator("#view tbody tr.click input[type=checkbox]");
+  await expect(rows).toHaveCount(96);
+  for (const i of [0, 1, 2, 3]) await rows.nth(i).check();
+  await page.getByRole("button", { name: /^Run mut/i }).click();
+  const sheet = page.getByRole("dialog", { name: "Run" });
+  await sheet.getByRole("button", { name: "Quest", exact: true }).click();
+  await sheet.getByRole("button", { name: "Run on Quest" }).click();
+  const samples = page.getByRole("list", { name: "Samples" }).first();
+  await expect(samples.locator("li[data-stage=counted]")).toHaveCount(1, { timeout: 10_000 });
+  page.once("dialog", (d) => { expect(d.message()).toContain("3 of 4 samples have not finished"); d.accept(); });
+  await page.locator(".trow", { has: samples }).getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".toasts, body")).toContainText("Task cancelled");
+  const after = page.locator(".trow", { hasText: "Cancelled; what it finished is kept" }).getByRole("list", { name: "Samples" });
+  await expect(after.locator("li[data-stage=done]")).toHaveCount(1);
+  await expect(after.locator("li[data-stage=not_run]")).toHaveCount(3);
+  await expect(after).toContainText("not run (cancelled before its turn)");
+});
+
+test("count page: mutations per read, every mutation and G→A", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  await page.locator("#view tbody tr.click").nth(3).locator("td").nth(2).click();
+  await expect(page.getByText("Mutations per read")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("rect[data-series=modrate]").first()).toBeVisible();
+  await expect(page.locator("rect[data-series=GAmodrate]").first()).toBeVisible();
+  await expect(page.locator(".legend span", { hasText: "G→A only (N7)" })).toBeVisible();
+  await page.locator("rect[data-series=modrate]").first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/muthist.png" });
+});

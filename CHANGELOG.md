@@ -2,6 +2,58 @@
 
 ## Unreleased
 
+## 0.3.11 (2026-12-07)
+
+### Changed
+
+- A mut_count job's samples no longer stop at the first failure: each runs
+  in its own subshell, and its exit code goes to `.nerd-exit/<sample>`. The
+  job fails only when every sample failed; otherwise the task is
+  `partial_success` and each failed sample has a failed result.
+
+### Added
+
+- Progress follows `--N7` runs: ShapeMapper counts every mutation and G→A in
+  one pass over the reads, then makes the rate profiles twice (CalcProfile
+  and NormProfile for all mutations, then for G→A only). A sample of an N7
+  run has one more step in the Tasks panel, "ShapeMapper counting N7
+  (G→A)" (stage `counting_n7`; its stage has `n7: true`). nerd now reads
+  every stage line of each log (`Executor.matching_lines`, still one SSH
+  call) and the log's `args:` line to tell.
+- A mutation count run with `per_read_histograms` shows a Mutations per read
+  bar plot on its page (log scale; every mutation, and G→A only with N7).
+  The API's mut_count payload gains `histograms`, read from the run's
+  `per_read_histogram.txt[ga]` or ShapeMapper's log.
+- A failed sample's result says why: ShapeMapper's error lines from its log,
+  with the exit code; or that it failed before ShapeMapper wrote a log; or
+  that it did not run. The Tasks panel shows the reason on the sample's line
+  (the API's task stages gain `message`).
+- Cancel a running task from the Tasks panel (`POST /api/tasks/ID/cancel`,
+  your own tasks only). A cancelled mut_count job keeps the samples it
+  finished: nerd fetches and records them, and records the rest as not run
+  (a new `not_run` stage).
+
+### Fixed
+
+- A group fit's page stuck on "Loading the fit…" with no plots when one
+  site's fit could not pin its rate down (an s.e. of ln k_obs of 6.5×10⁸):
+  the rates plot tried to draw hundreds of millions of decade ticks. An axis
+  now has at most about 12 ticks, an error wider than 3 decades is drawn
+  dashed to the axis's edge without setting the axis, and each part of the
+  page is drawn on its own, so one that fails says so and the rest still
+  shows.
+- The k_deg flag in the review bar listed every check with its raw value
+  ("kdeg_ci95_rel: null, global_sites_fraction: 0.297…, …"). It now names
+  only the checks that warn, in words ("global fit uses 30 % of sites (warn
+  below 50 %)"). The k_deg card says "no s.e." instead of "± 0×10⁰" and
+  "± NaN %" when the global round reports no error.
+- Mutation count progress marked a sample "failed" when ShapeMapper finished
+  with a quality warning ("ShapeMapper run completed", not "successfully
+  completed"), which a `--dms` run with QC checks always prints when a base
+  fails them (with `--N7 --bypass_filters`, G usually does). It is "counted"; a sample marked failed that way is corrected
+  at the next look.
+- `NERD_NO_FOLLOW=1` keeps a second `nerd ui` from following submitted jobs.
+
 ## 0.3.10 (2026-12-07)
 
 ### Added
