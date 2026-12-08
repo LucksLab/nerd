@@ -148,11 +148,11 @@ def _check_settings(report: DoctorReport) -> None:
         return
     if not user.exists:
         report.add("settings", "user config", SKIP, "none at %s" % user_config_path(),
-                   "Run `nerd setup --name NAME --netid NETID`.")
+                   "Run `nerd ui` (first-run setup) or `nerd setup --name NAME --netid NETID`.")
     elif not user.netid:
         # `nerd init` records recent experiments without asking who you are.
         report.add("settings", "user config", SKIP, "%s has no [user].netid" % user.path,
-                   "Run `nerd setup --name NAME --netid NETID`.")
+                   "Run `nerd ui` (first-run setup) or `nerd setup --name NAME --netid NETID`.")
     else:
         report.add("settings", "user config", OK, "%s (%s) in %s" % (user.name, user.netid, user.path))
     if user.lab_path is None:

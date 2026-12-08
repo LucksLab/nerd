@@ -37,8 +37,9 @@ curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.
 It asks nothing and takes about a minute. It installs
 [uv](https://docs.astral.sh/uv/) if your Mac does not have it, then nerd with
 its own copy of Python, kept apart from any other Python on your Mac. The
-`nerd` command goes in `~/.local/bin`. Open a new Terminal window and check
-it:
+`nerd` command goes in `~/.local/bin`, and the installer ends with
+`next: nerd ui`. Open a new Terminal window (new windows find
+`~/.local/bin`) and check it:
 
 ```bash
 nerd --version

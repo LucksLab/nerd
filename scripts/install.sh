@@ -68,6 +68,6 @@ fi
 
 say "$("$bin_dir/nerd" --version) is installed at $bin_dir/nerd"
 case ":$PATH:" in
-    *":$bin_dir:"*) say "next: nerd setup" ;;
-    *) say "open a new terminal (or run: export PATH=\"$bin_dir:\$PATH\"), then: nerd setup" ;;
+    *":$bin_dir:"*) say "next: nerd ui (the web app opens and walks you through setup; nerd setup does it in the terminal)" ;;
+    *) say "open a new terminal (or run: export PATH=\"$bin_dir:\$PATH\"), then: nerd ui (the web app opens and walks you through setup; nerd setup does it in the terminal)" ;;
 esac

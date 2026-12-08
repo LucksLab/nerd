@@ -13,14 +13,16 @@ environment needed):
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh | sh
-nerd --version
 ```
 
-**2. Start the web app and set up, once per computer.**
+**2. Start the web app and set up, once per computer.** In a new Terminal
+window (so it finds the `nerd` command the installer added):
 
 ```bash
 nerd ui
 ```
+
+There is nothing else to install or run first.
 
 The web app opens on its first-run screens: who you are, the lab's shared
 folder in your Dropbox, and your Quest connection. For Quest it adds an SSH

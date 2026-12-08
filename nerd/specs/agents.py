@@ -128,7 +128,9 @@ def render_agents_md(*, project: bool = False) -> str:
         "installed and which is newest; `nerd upgrade` upgrades (`--to vX.Y.Z` installs another "
         "release, `--dry-run` shows the uv command). A git checkout is updated with `git pull` "
         "instead.",
-        "- `nerd ui` serves the web app at http://127.0.0.1:8424/ over the same experiment files.",
+        "- `nerd ui` serves the web app at http://127.0.0.1:8424/ over the same experiment files. "
+        "Right after installing, it opens first-run setup (you, the lab folder, Quest), which asks "
+        "what `nerd setup` asks.",
         "",
         "## Reading results",
         "",
