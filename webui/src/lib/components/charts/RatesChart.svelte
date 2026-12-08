@@ -10,8 +10,12 @@
   let { p, label, cmp = null, cmpLabel = "" }: { p: TimecoursePayload; label: string; cmp?: TimecoursePayload | null; cmpLabel?: string } = $props();
   const sel = $derived(+(route.q.site || p.sites[Math.min(28, p.sites.length - 1)]?.site || 0));
   const all = $derived([...p.sites, ...(cmp?.sites ?? [])]);
-  // log_kobs is natural log; the axis is in decades. A fit without an error has no bar.
-  const er = (d: { log_kobs_err: number }) => (Number.isFinite(d.log_kobs_err) ? d.log_kobs_err : 0);
+  // log_kobs is natural log; the axis is in decades. A fit without an error has no bar. An error wider than
+  // MAXERR (a site the fit could not pin down, with s.e. in the millions) is drawn to the axis's edge and
+  // does not set the axis.
+  const MAXERR = 3 * Math.LN10;
+  const er = (d: { log_kobs_err: number }) => (Number.isFinite(d.log_kobs_err) ? Math.min(d.log_kobs_err, MAXERR) : 0);
+  const wide = (d: { log_kobs_err: number }) => Number.isFinite(d.log_kobs_err) && d.log_kobs_err > MAXERR;
   const ok = $derived(all.filter((d) => Number.isFinite(d.log_kobs)));
   const lo = $derived((ok.length ? Math.min(...ok.map((d) => d.log_kobs - er(d))) : -10) / Math.LN10), hi = $derived((ok.length ? Math.max(...ok.map((d) => d.log_kobs + er(d))) : 0) / Math.LN10 + (ok.length > 1 ? 0 : 1));
   const n = $derived(p.sites.length), W = $derived(60 + n * 10 + 20), H = 260, top = 12, bot = H - 40;
@@ -32,10 +36,10 @@
         {#each res.sites as d, i (d.site)}
           {@const x = xs(i) + (cmp ? (si ? 2.5 : -2.5) : 0)}
           {@const c = col || ntColor(d.base)}
-          <g use:tip={`<b>${ntName(d.base)}${d.site}</b> · ${esc(lbl)}<br>k<sub>obs</sub> ${fmtK(d.kobs_per_s)}<br>R² ${d.r2} · round ${esc(d.round)}`} onclick={() => setQ({ site: d.site })} role="button" tabindex="-1" onkeydown={() => {}} style="cursor:pointer">
+          <g use:tip={`<b>${ntName(d.base)}${d.site}</b> · ${esc(lbl)}<br>k<sub>obs</sub> ${fmtK(d.kobs_per_s)}<br>R² ${d.r2} · round ${esc(d.round)}${wide(d) ? "<br>s.e. of ln k<sub>obs</sub> " + d.log_kobs_err.toPrecision(3) + ": not pinned down" : ""}`} onclick={() => setQ({ site: d.site })} role="button" tabindex="-1" onkeydown={() => {}} style="cursor:pointer">
             <rect x={x - 5} y={top} width="10" height={bot - top} fill="transparent" />
             {#if Number.isFinite(d.log_kobs)}
-            {#if er(d)}<line x1={x} x2={x} y1={ys(L10(d.log_kobs - er(d)))} y2={ys(L10(d.log_kobs + er(d)))} stroke={c} stroke-opacity=".5" stroke-width="1.5" />{/if}
+            {#if er(d)}<line x1={x} x2={x} y1={ys(Math.max(lo, L10(d.log_kobs - er(d))))} y2={ys(Math.min(hi, L10(d.log_kobs + er(d))))} stroke={c} stroke-opacity=".5" stroke-width="1.5" stroke-dasharray={wide(d) ? "2 2" : undefined} />{/if}
             <circle cx={x} cy={ys(L10(d.log_kobs))} r={d.site === sel ? 5 : 4} fill={c} stroke={d.site === sel ? "var(--ink)" : "var(--surface)"} stroke-width="2" />
             {/if}
           </g>

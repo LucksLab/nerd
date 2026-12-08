@@ -294,7 +294,15 @@ export class MockApi implements Api {
     await this.wait();
     const r = this.results_.find((x) => x.id === id);
     if (!r) throw new Error(`No result ${id}`);
-    return { ...this.summary(r), payload: clone(r.payload) };
+    const payload = clone(r.payload) as any;
+    // The mock's mut counts were run with --per-read-histograms: mutations per read about Poisson(rate × length).
+    if (r.step === "mut_count" && !payload.histograms) {
+      const m = payload.metrics ?? {}, n = payload.reactivity?.site?.length ?? 80;
+      const lam = Math.min(1.2, Math.max(0.05, (m.median_mutation_rate ?? 0.01) * n * 0.1));
+      const pois = (l: number) => Array.from({ length: 21 }, (_, k) => { let f = Math.exp(-l); for (let i = 1; i <= k; i++) f *= l / i; return { mutations: k, fraction: +f.toPrecision(6) }; });
+      payload.histograms = { modrate: pois(lam), GAmodrate: pois(lam * 0.4) };
+    }
+    return { ...this.summary(r), payload };
   }
   async resultLog(id: string): Promise<string> {
     await this.wait();
@@ -477,12 +485,13 @@ export class MockApi implements Api {
     this.emit(p, { type: "tree" });
     // A mut_count job on Quest says where each sample is (nerd reads each ShapeMapper log as it runs).
     const staged = body.step === "mut_count" && body.executor === "quest";
-    const stages = (...at: SampleStage[]) => { if (staged) t.stages = body.subjects.map((id, i) => ({ label: this.samples.find((x) => x.id === id)?.name ?? id, subject: id, stage: at[Math.min(i, at.length - 1)] })); };
+    const n7 = String((body.set as Record<string, unknown>)["params.output_N7"] ?? "") === "true";
+    const stages = (...at: SampleStage[]) => { if (staged) t.stages = body.subjects.map((id, i) => ({ label: this.samples.find((x) => x.id === id)?.name ?? id, subject: id, stage: at[Math.min(i, at.length - 1)], ...(n7 ? { n7: true } : {}) })); };
     stages("queued");
-    setTimeout(() => { t.state = "running"; t.progress = 0.2; stages("aligning", "waiting"); this.emit(p, { type: "task", task: clone(t) }); this.emit(p, { type: "tree" }); }, 1500 * this.speed);
-    setTimeout(() => { t.progress = 0.7; stages("counted", "counting", "aligning", "waiting"); this.emit(p, { type: "task", task: clone(t) }); }, 3800 * this.speed);
-    setTimeout(() => { if (!staged) return; t.state = "awaiting"; stages("fetching"); this.emit(p, { type: "task", task: clone(t) }); }, 5000 * this.speed);
-    setTimeout(() => this.finishTask(t, body.subjects, this.meId), 6000 * this.speed);
+    setTimeout(() => { if (t.cancelled) return; t.state = "running"; t.progress = 0.2; stages("aligning", "waiting"); this.emit(p, { type: "task", task: clone(t) }); this.emit(p, { type: "tree" }); }, 1500 * this.speed);
+    setTimeout(() => { if (t.cancelled) return; t.progress = 0.7; stages("counted", n7 ? "counting_n7" : "counting", "aligning", "waiting"); this.emit(p, { type: "task", task: clone(t) }); }, 3800 * this.speed);
+    setTimeout(() => { if (!staged || t.cancelled) return; t.state = "awaiting"; stages("fetching"); this.emit(p, { type: "task", task: clone(t) }); }, 5000 * this.speed);
+    setTimeout(() => { if (!t.cancelled) this.finishTask(t, body.subjects, this.meId); }, 6000 * this.speed);
     return { task_id: t.id };
   }
   private finishTask(t: Task, subjects: Id[], owner: Id) {
@@ -504,6 +513,15 @@ export class MockApi implements Api {
   }
   async tasks(p: string) { await this.wait(); return clone(this.tasks_.filter((t) => t.experiment === p)); }
   async task(id: string) { await this.wait(); return clone(this.tasks_.find((t) => t.id === id)!); }
+  async cancelTask(id: string) {
+    await this.wait();
+    const t = this.tasks_.find((x) => x.id === id)!;
+    t.cancelled = true;
+    t.state = "failed"; t.nerd_state = "cancelled"; t.message = "Cancelled; what it finished is kept";
+    if (t.stages) t.stages = t.stages.map((s) => ({ ...s, stage: s.stage === "counted" || s.stage === "done" ? "done" : "not_run", message: s.stage === "counted" || s.stage === "done" ? undefined : "Sample did not run: the job was cancelled before its turn." }));
+    this.emit(t.experiment, { type: "task", task: clone(t) });
+    return clone(t);
+  }
   async taskLogs(id: string) {
     await this.wait();
     const t = this.tasks_.find((x) => x.id === id)!;

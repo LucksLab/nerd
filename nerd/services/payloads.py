@@ -332,7 +332,49 @@ def mut_count_payload(conn, header: Mapping[str, Any]) -> Dict[str, Any]:
                                  (result_id,))),
         key=lambda m: (order.get(m["name"], len(order)), m["name"]))
     return {"reactivity": reactivity, "valtypes": sorted(values), "metrics": metrics,
+            "histograms": mutation_histograms(conn, result_id),
             "qc": qc_block(conn, result_id, header["status"])}
+
+
+def mutation_histograms(conn, result_id: str) -> Optional[Dict[str, List[Dict[str, float]]]]:
+    """Mutations per read (``--per-read-histograms``): valtype -> ``[{mutations, fraction}]``, or None.
+
+    Read from the run's ``per_read_histogram.txt`` (``.txtga`` for G→A,
+    with ``--N7``) next to the sample's profile, or else from ShapeMapper's
+    log; None when the run did not ask for them or its files are not on
+    this computer.
+    """
+    from nerd.pipeline.plugins.mutcount import outputs
+
+    try:
+        row = conn.execute("SELECT output_dir FROM temp.mut_count_details WHERE result_id = ?", (result_id,)).fetchone()
+    except Exception:
+        return None
+    if row is None or not row[0]:
+        return None
+    sample_dir = Path(str(row[0]))
+    found: Dict[str, List[Tuple[int, float]]] = {}
+    for valtype, name in (("modrate", "per_read_histogram.txt"), ("GAmodrate", "per_read_histogram.txtga")):
+        path = sample_dir / name
+        if not path.is_file():
+            continue
+        rows = []
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[1:]:
+            parts = line.split()
+            try:
+                rows.append((int(parts[0]), float(parts[1])))
+            except (IndexError, ValueError):
+                continue
+        if rows:
+            found[valtype] = rows
+    if not found:
+        log = outputs.find_shapemapper_log(sample_dir.parent.parent, sample_dir, sample_dir.name)
+        if log is not None and log.is_file():
+            found = outputs.extract_mutation_histograms(
+                log.read_text(encoding="utf-8", errors="replace").splitlines())
+    if not found:
+        return None
+    return {valtype: [{"mutations": b, "fraction": f} for b, f in rows] for valtype, rows in found.items()}
 
 
 def timecourse_payload(conn, header: Mapping[str, Any], thresholds: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:

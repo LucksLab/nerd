@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shlex
 import sqlite3
 import threading
@@ -437,6 +438,8 @@ def resume(root: Path, person: str) -> List[str]:
     """
     from nerd.steps.stores import results_path
 
+    if os.environ.get("NERD_NO_FOLLOW"):  # a second, look-only server
+        return []
     path = results_path(Path(root), person)
     if not path.is_file():
         return []

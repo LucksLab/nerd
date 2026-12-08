@@ -120,7 +120,7 @@ def parse_shapemapper_log(log_path: Optional[Path]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 #: ``grep -E`` pattern for the log lines that say where ShapeMapper is.
-STAGE_PATTERN = r"^(Started ShapeMapper|Running |ShapeMapper run )"
+STAGE_PATTERN = r"^(Started ShapeMapper|args:|Running |ShapeMapper run )"
 #: ShapeMapper components that run before reads are merged and aligned.
 _PREPARING = ("PrimerLocator", "FastaFormatChecker", "BowtieIndexBuilder")
 
@@ -128,6 +128,32 @@ _PREPARING = ("PrimerLocator", "FastaFormatChecker", "BowtieIndexBuilder")
 def shapemapper_log_name(sample_name: str) -> str:
     """The log ShapeMapper writes in its working directory for ``--name sample_name``."""
     return "%s_shapemapper_log.txt" % sample_name
+
+
+_PROFILE_STEPS = ("CalcProfile", "NormProfile")
+
+
+def shapemapper_progress(lines: Sequence[str]) -> Tuple[str, bool]:
+    """(stage, whether the run counts N7 G→A too) from a log's lines matching :data:`STAGE_PATTERN`.
+
+    With ``--N7`` ShapeMapper counts two kinds of mutation in the same pass
+    over the reads (``MutationCounter`` and ``MutationCounterGA``), then
+    makes the rate profiles twice: CalcProfile and NormProfile for every
+    mutation, then again for G→A only. Its second CalcProfile is the stage
+    ``counting_n7``. The last run in an appended log is the one read.
+    """
+    lines = [str(line).strip() for line in lines]
+    starts = [i for i, line in enumerate(lines) if line.startswith("Started ShapeMapper")]
+    if starts:
+        lines = lines[starts[-1]:]
+    args = next((line for line in reversed(lines) if line.startswith("args:")), "")
+    n7 = " --N7" in " " + args.split("args:", 1)[-1]
+    stage = shapemapper_stage(next((line for line in reversed(lines) if not line.startswith("args:")), None))
+    if stage == "counting" and n7:
+        calcs = sum(1 for line in lines if line.startswith("Running CalcProfile"))
+        if calcs >= 2:
+            stage = "counting_n7"
+    return stage, n7
 
 
 def shapemapper_stage(last_line: Optional[str]) -> str:
@@ -140,7 +166,8 @@ def shapemapper_stage(last_line: Optional[str]) -> str:
     """
     line = (last_line or "").strip()
     if line.startswith("ShapeMapper run"):
-        return "counted" if "success" in line.lower() else "failed"
+        # "successfully completed", or "completed" after a quality warning; "failed" otherwise
+        return "failed" if "fail" in line.lower() or "completed" not in line.lower() else "counted"
     if not line.startswith("Running "):
         return "started"
     component = line[len("Running "):].split(" at ", 1)[0].strip()
@@ -149,6 +176,28 @@ def shapemapper_stage(last_line: Optional[str]) -> str:
     if component.startswith("process group"):
         return "aligning"
     return "counting"
+
+
+_TROUBLE = re.compile(r"error|exception|traceback|fail|not found|no such file|cannot|can't|killed|"
+                      r"out of memory|oom|permission denied|invalid", re.IGNORECASE)
+
+
+def failure_reason(log_text: Optional[str], *, limit: int = 3) -> Optional[str]:
+    """Why a ShapeMapper run failed, from its log: its last few error lines, joined; None when it says nothing.
+
+    The last run in the log is read. Lines inside ShapeMapper's boxes lose
+    their ``|`` prefix; the closing "ShapeMapper run failed at ..." line is
+    left out (it says only that it failed). With no error line, the last
+    lines of the log are the reason.
+    """
+    lines = [line.strip().lstrip("|").strip() for line in last_run_lines(log_text or "")]
+    lines = [line for line in lines if line and not set(line) <= set("-_/\\`.")]
+    if not lines:
+        return None
+    trouble = [line for line in lines if _TROUBLE.search(line) and not line.startswith("ShapeMapper run failed")
+               and not line.startswith("Running ")]
+    picked = trouble[-limit:] if trouble else lines[-limit:]
+    return " · ".join(dict.fromkeys(line[:300] for line in picked))
 
 
 # ---------------------------------------------------------------------------
@@ -542,7 +591,7 @@ def read_depth_observations(
 
 
 __all__ = [
-    "find_profile", "find_shapemapper_log", "STAGE_PATTERN", "shapemapper_log_name", "shapemapper_stage", "parse_shapemapper_log", "extract_mutation_histograms",
+    "find_profile", "find_shapemapper_log", "STAGE_PATTERN", "shapemapper_log_name", "shapemapper_stage", "shapemapper_progress", "failure_reason", "parse_shapemapper_log", "extract_mutation_histograms",
     "Metric", "last_run_lines", "shapemapper_messages", "parse_bbmerge", "parse_bowtie2", "alignment_metrics",
     "profile_metrics",
     "parse_histogram_records", "write_histogram_file", "safe_float", "rate_columns", "ProfileMatch",

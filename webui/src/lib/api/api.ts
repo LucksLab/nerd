@@ -57,6 +57,8 @@ export interface Api {
   tasks(p: string): Promise<Task[]>;
   task(id: string): Promise<Task>;
   taskLogs(id: string): Promise<string>;
+  /** stop your own running task (scancel on Quest); a mut_count job keeps the samples it finished */
+  cancelTask(id: string): Promise<Task>;
   /** the SSE stream; returns an unsubscribe */
   subscribe(p: string, cb: (e: ServerEvent) => void): () => void;
   checkExecutor(name: string): Promise<ExecutorCheck>;

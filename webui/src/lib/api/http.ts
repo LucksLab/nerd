@@ -129,6 +129,26 @@ function changesOf(c: any) {
   };
 }
 
+/** The k_deg checks that reached warn or fail, in words ("uses 30 % of sites (warn below 50 %)"). */
+function kdegFlags(k: any): string[] {
+  const pc = (v: number) => `${Math.round(v * 100)} %`;
+  const say: Record<string, (v: number, c: any) => string> = {
+    kdeg_ci95_rel: (v, c) => `95 % CI ±${pc(v)} (warn above ±${pc(c.warn)})`,
+    global_sites_fraction: (v, c) => `global fit uses ${pc(v)} of sites (warn below ${pc(c.warn)})`,
+    global_chi2_red: (v, c) => `χ²_red ${v.toFixed(2)} (warn above ${c.warn})`,
+    kdeg_reference_fold: (v, c) => `${v.toFixed(1)}× from the NMR reference (warn above ${c.warn}×)`,
+  };
+  const out: string[] = [];
+  for (const c of k.checks ?? []) {
+    if (c.level !== "warn" && c.level !== "fail") continue;
+    const v = Number(c.value);
+    out.push(c.message ?? (say[c.name] && Number.isFinite(v) ? say[c.name](v, c) : `${c.name} ${c.value}`));
+  }
+  // a flag the server names that no check above covers
+  for (const name of k.flags ?? []) if (!(k.checks ?? []).some((c: any) => c.name === name && (c.level === "warn" || c.level === "fail"))) out.push(String(name));
+  return out;
+}
+
 function kdegOf(k: any): Kdeg | null {
   if (!k || k.value_per_s == null) return null;
   const value = num(k.value_per_s);
@@ -144,7 +164,7 @@ function kdegOf(k: any): Kdeg | null {
     chi2_red: num(k.chi2_red),
     nmr_per_s: ref?.kdeg_per_s != null ? num(ref.kdeg_per_s) : Number.isFinite(ratio) && ratio ? value / ratio : NaN,
     nmr_ratio: ratio,
-    flags: (k.checks ?? []).filter((c: any) => c.level && c.level !== "ok").map((c: any) => c.message ?? `${c.name}: ${c.value}`).concat(k.flags ?? []),
+    flags: kdegFlags(k),
     checks: k.checks ?? [],
   };
 }
@@ -155,7 +175,7 @@ function payloadOf(step: Step, p: any): any {
     const rx = p.reactivity ?? {};
     const vt = (p.valtypes ?? []).includes("modrate") ? "modrate" : p.valtypes?.[0] ?? "modrate";
     const nums = (a: any[] | undefined) => (a ?? []).map(num);
-    return { reactivity: { site: rx.site ?? [], base: rx.base ?? "", modrate: nums(rx[vt]), depth: nums(rx.depth) }, metrics: metricsObj(p.metrics ?? []), valtypes: p.valtypes ?? [] };
+    return { reactivity: { site: rx.site ?? [], base: rx.base ?? "", modrate: nums(rx[vt]), depth: nums(rx.depth) }, metrics: metricsObj(p.metrics ?? []), valtypes: p.valtypes ?? [], histograms: p.histograms ?? null };
   }
   if (step === "timecourse") {
     const site = (s: any) => ({
@@ -441,6 +461,7 @@ export class HttpApi implements Api {
   }
   task = async (id: string) => taskOf(await get(`/tasks/${id}`));
   taskLogs = (id: string) => get<string>(`/tasks/${id}/logs`);
+  cancelTask = async (id: string) => taskOf(await post(`/tasks/${id}/cancel`));
   subscribe(e: string, cb: (ev: ServerEvent) => void) {
     const es = new EventSource(`api${E(e)}/events`);
     es.onmessage = (m) => {

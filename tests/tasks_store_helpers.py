@@ -158,6 +158,13 @@ class FakeCluster:
     def _done(returncode: int = 0, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess([], returncode, stdout, stderr)
 
+    def run_script(self, workdir: Path) -> None:
+        """Run a submitted job's script now (for a cluster whose ``run_jobs`` is off)."""
+        workdir = Path(workdir)
+        with (workdir / "command.log").open("ab") as log:
+            subprocess.run(["bash", str(workdir / ".nerd-job.sh")], cwd=str(workdir), stdout=log,
+                           stderr=subprocess.STDOUT, check=False)
+
     def _local(self, text: str) -> str:
         prefix = "%s:" % self.host
         return text[len(prefix):] if text.startswith(prefix) else text

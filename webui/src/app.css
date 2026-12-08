@@ -286,6 +286,7 @@ table.tree tr.sel td { background: var(--accent-wash) !important; }
 .stages { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
 .stages li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
 .stages li .sw { grid-column: 1 / -1; margin-top: -2px; }
+.stages li .sw.why { color: var(--fail); white-space: normal; overflow-wrap: anywhere; }
 .stages .steps { display: inline-flex; gap: 2px; }
 .stages .steps i { width: 12px; height: 4px; border-radius: 2px; background: var(--surface-3); }
 .stages .steps i.done { background: var(--ok); }

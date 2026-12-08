@@ -1,14 +1,14 @@
 <script lang="ts">
   /** This reaction (its inputs), this result (from the page), and tasks. */
   import type { Task } from "../api/types";
-  import { STEPS, STEPWORD, stageWord, stagedProgress, stepClass } from "../stages";
+  import { stageWord, stagedProgress, stepClass, stepsOf, stepWord } from "../stages";
   import { ago, fmtConc, fmtTime, STEPNAME } from "../format";
   import { nodeUrl } from "../nodes";
   import { ctx } from "../stores/ctx.svelte";
   import { panel } from "../stores/panel.svelte";
   import { activeTasks, isOwner, proj, summaryOf } from "../stores/experiment.svelte";
-  import { api, netid, nowMs, vlabel } from "../stores/session.svelte";
-  import { setCollapsed, ui } from "../stores/ui.svelte";
+  import { api, meId, netid, nowMs, vlabel } from "../stores/session.svelte";
+  import { setCollapsed, toast, ui } from "../stores/ui.svelte";
   import Mark from "./Mark.svelte";
   import TicTac from "./TicTac.svelte";
 
@@ -34,6 +34,22 @@
     return n ? nodeUrl(n) : `#/p/${t.experiment}/${t.step === "mut_count" ? "count" : t.step === "timecourse" ? "group" : t.step === "tempgrad" ? "series" : "reaction"}`;
   }
   const isActive = (t: Task) => ["running", "queued", "awaiting"].includes(t.state);
+
+  let cancelling = $state("");
+  async function cancelTask(t: Task) {
+    const n = t.stages?.filter((s) => !["counted", "fetching", "done", "failed"].includes(s.stage)).length;
+    const what = t.stages?.length ? `${n} of ${t.stages.length} samples have not finished; they will not run. Samples already counted are kept.` : "Its job stops now.";
+    if (!confirm(`Cancel ${STEPNAME[t.step] ?? t.step} (${t.scope})?\n\n${what}`)) return;
+    cancelling = t.id;
+    try {
+      const done = await api().cancelTask(t.id);
+      proj.tasks = proj.tasks.map((x) => (x.id === done.id ? done : x));
+      toast({ icon: "■", title: "Task cancelled", body: done.message || "Its job was stopped." });
+    } catch (e) {
+      toast({ icon: "✕", title: "Couldn't cancel the task", body: (e as Error).message });
+    }
+    cancelling = "";
+  }
 
   // While a task's log is open and the task runs, fetch it again as the task changes, and every 15 s.
   $effect(() => {
@@ -109,7 +125,7 @@
     <div class="row" style="gap:6px"><Mark s={t.state} /><b>{STEPNAME[t.step] ?? t.step}</b><span class="grow ellip faint">{t.scope}</span></div>
     {#if isActive(t)}
       <div class="pbar"><i style="width:{(stagedProgress(t) ?? (t.state === 'queued' ? 0.05 : 0.4)) * 100}%"></i></div>
-      <div class="faint" style="font-size:11px">{t.state === "queued" ? "queued" : t.state === "awaiting" ? "collecting results…" : t.executor === "quest" ? "on Quest" : "running here"} · {netid(t.owner)}</div>
+      <div class="row faint" style="font-size:11px;gap:6px"><span class="grow">{t.state === "queued" ? "queued" : t.state === "awaiting" ? "collecting results…" : t.executor === "quest" ? "on Quest" : "running here"} · {netid(t.owner)}</span>{#if t.owner === meId() && t.state !== "awaiting"}<button class="btn linkish" style="font-size:11px" disabled={cancelling === t.id} onclick={(e) => { e.stopPropagation(); cancelTask(t); }}>{cancelling === t.id ? "cancelling…" : "Cancel"}</button>{/if}</div>
       {#if t.stages?.length}{@render stageList(t)}{/if}
     {/if}
     {#if t.state === "failed"}<div class="muted" style="font-size:12px">{t.message}</div>{#if t.stages?.length}{@render stageList(t)}{/if}{/if}
@@ -125,8 +141,8 @@
     {#each t.stages ?? [] as s (s.label)}
       <li data-stage={s.stage}>
         <span class="ellip" title={s.label}>{s.label}</span>
-        <span class="steps" aria-hidden="true">{#each STEPS as step, i (step)}<i class={stepClass(s, i)} title={STEPWORD[i]}></i>{/each}</span>
-        <span class="faint sw" title={s.since ? `since ${s.since}` : ""}>{stageWord(s, t)}{s.since && s.stage !== "done" ? ` · ${ago(s.since, nowMs())}` : ""}</span>
+        <span class="steps" aria-hidden="true">{#each stepsOf(s) as step, i (step)}<i class={stepClass(s, i)} title={stepWord(step)}></i>{/each}</span>
+        <span class="faint sw {s.stage === 'failed' ? 'why' : ''}" title={s.message ?? (s.since ? `since ${s.since}` : "")}>{stageWord(s, t)}{s.since && !["done", "failed", "not_run"].includes(s.stage) ? ` · ${ago(s.since, nowMs())}` : ""}</span>
       </li>
     {/each}
   </ul>

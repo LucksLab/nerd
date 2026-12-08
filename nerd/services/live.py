@@ -137,8 +137,20 @@ def _stages(conn: sqlite3.Connection, task_ids: Sequence[str], state: str) -> Op
         return None
     units = [{"label": str(u.get("label")), "subject": str(u.get("subject") or ""),
               "stage": str(u.get("stage")), "since": u.get("since")} for u in found_units]
-    if state in ("completed", "completed_with_warnings", "partial_success", "failed_qc"):
-        units = [{**u, "stage": "done" if u["stage"] != "failed" else "failed"} for u in units]
+    if state in ("completed", "completed_with_warnings", "failed_qc"):
+        units = [{**u, "stage": "done" if u["stage"] not in ("failed", "not_run") else u["stage"]} for u in units]
+    # A sample whose result failed says why (ShapeMapper's error lines, or that it did not run).
+    try:
+        failed = {str(r[0]): str(r[1] or "") for r in conn.execute(
+            "SELECT subject_id, message FROM results WHERE status = 'failed' AND task_id IN (%s)"
+            % _marks(task_ids), list(task_ids))}
+    except sqlite3.Error:
+        failed = {}
+    for unit in units:
+        if unit["subject"] in failed:
+            unit["message"] = failed[unit["subject"]]
+            if unit["stage"] not in ("failed", "not_run"):
+                unit["stage"] = "failed"
     return units
 
 
@@ -231,6 +243,47 @@ def find_task(task_id: str) -> Found:
 
 def find_result(result_id: str) -> Found:
     return _find("results", result_id, "result")
+
+
+def cancel_task(task_id: str, *, person: str) -> Dict[str, Any]:
+    """Stop the person's own submitted task (``nerd task cancel``); the task as listed afterwards.
+
+    Its job is cancelled at the executor (``scancel`` on Quest). What a
+    mut_count job finished before it stopped is recorded when nerd next
+    looks at it; the samples it did not reach are recorded as not run.
+    """
+    from nerd.errors import NerdUserError
+    from nerd.services import tasks
+
+    found = find_task(task_id)
+    conn = open_project_reader_for(found.root)
+    try:
+        row = conn.execute("SELECT owner, state FROM core_tasks WHERE id = ?", (task_id,)).fetchone()
+    finally:
+        conn.close()
+    if row["owner"] and str(row["owner"]) not in (person, "ppl_%s" % person):
+        raise NerdUserError("Task %s is %s's; only they can cancel it." % (task_id, row["owner"]),
+                            hint="Ask them, or run `nerd task cancel %s` as them." % task_id)
+    if str(row["state"]) in ENDED:
+        raise NerdUserError("Task %s has already ended (%s)." % (task_id, row["state"]),
+                            hint="There is nothing left to cancel.")
+    try:
+        tasks.act(found.root, task_id, "cancel", person=person)
+        tasks.act(found.root, task_id, "reconcile", person=person)
+    except ValueError as exc:
+        raise NerdUserError(str(exc), hint="`nerd task show %s` says where it is." % task_id) from exc
+    conn = open_project_reader_for(found.root)
+    try:
+        task = conn.execute("SELECT * FROM core_tasks WHERE id = ?", (task_id,)).fetchone()
+        return task_item(conn, task, found.experiment)
+    finally:
+        conn.close()
+
+
+def open_project_reader_for(root: Path):
+    from nerd.read import open_project_reader
+
+    return open_project_reader(root)
 
 
 def show_task(task_id: str, *, refresh: bool = False, person: Optional[str] = None) -> Dict[str, Any]:

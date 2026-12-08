@@ -286,6 +286,35 @@ def _metrics(log_path: Optional[Path], values: List[Tuple[str, int, Optional[flo
     return metrics
 
 
+def _no_profile(name: str, sample_dir: Path, run_dir: Path) -> str:
+    """Why sample ``name`` has no profile: ShapeMapper's own error lines, its exit code, or that it never ran.
+
+    A job that runs several samples writes each one's exit code to
+    ``.nerd-exit/<name>`` (``nerd.tasks.mut_count.unit_block``); a job that
+    ended (failed, or cancelled) before a sample has none for it.
+    """
+    exit_code = None
+    try:
+        exit_code = int((Path(run_dir) / ".nerd-exit" / name).read_text().strip())
+    except (OSError, ValueError):
+        pass
+    log_path = mc_outputs.find_shapemapper_log(Path(run_dir), Path(sample_dir), name)
+    reason = None
+    if log_path is not None:
+        try:
+            reason = mc_outputs.failure_reason(log_path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            reason = None
+    if reason:
+        return "ShapeMapper failed for %s%s: %s" % (name, " (exit %d)" % exit_code if exit_code else "", reason)
+    if exit_code:
+        return ("Sample %s failed (exit %d) before ShapeMapper wrote a log; command.log in %s has its output."
+                % (name, exit_code, run_dir))
+    if log_path is None and exit_code is None and (Path(run_dir) / ".nerd-exit").is_dir():
+        return "Sample %s did not run: the job ended (failed or was cancelled) before its turn." % name
+    return "No profile for sample %s under %s." % (name, sample_dir)
+
+
 def _import_profiles(unit: Unit, sample_dir: Path, run_dir: Path) -> Tuple[Optional[_Imported], Optional[str]]:
     """Read the sample's profiles: (imported values, None) or (None, why nothing was imported)."""
     data: MutCountInput = unit.data
@@ -293,7 +322,7 @@ def _import_profiles(unit: Unit, sample_dir: Path, run_dir: Path) -> Tuple[Optio
     name = data.sample_name
     profile = mc_outputs.find_profile(sample_dir, run_dir, name, ga=False)
     if profile is None:
-        return None, "No profile for sample %s under %s." % (name, sample_dir)
+        return None, _no_profile(name, sample_dir, run_dir)
     ga_profile = mc_outputs.find_profile(sample_dir, run_dir, name, ga=True)
     log_path = mc_outputs.find_shapemapper_log(run_dir, sample_dir, name)
     meta = mc_outputs.parse_shapemapper_log(log_path) if log_path else {}

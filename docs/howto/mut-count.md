@@ -90,8 +90,14 @@ ShapeMapper files are there, and records one mut_count result per sample in
 your results file. The task becomes `completed` only after these checks pass.
 
 **Web app.** The **Tasks** panel shows each job's state (queued, running,
-collecting, done); click a task for its log. The web app collects the
-results itself when the job ends, as long as the `nerd ui` server is running.
+collecting, done) and, for a job on Quest, where each sample is: job
+started, ShapeMapper aligning, ShapeMapper counting, fetching results, done.
+With `output_N7` there is one more step after counting, ShapeMapper counting
+N7 (G→A): ShapeMapper makes a second set of profiles from G→A mutations only.
+The Mutation count table shows the same stage on each sample's row. Click a
+task for its log; while the task runs, the log follows it. The web app
+collects the results itself when the job ends, as long as the `nerd ui`
+server is running (a server started later picks the job up again).
 
 **Terminal.**
 
@@ -108,6 +114,39 @@ The states you will see are `submitted` or `queued` (waiting for Quest),
 `nerd task cancel` stops a job; `nerd task retry` reruns a failed, cancelled
 or validation-failed one and keeps the earlier attempt's logs. See
 [task](../cli/task.md) for every command and state.
+
+### When a sample fails
+
+A job runs its samples one after another, and one sample's failure does not
+stop the ones after it. Each sample's exit code goes to
+`.nerd-exit/<sample>` in the run directory. A failed sample is recorded as a
+failed result whose message says why: ShapeMapper's own error lines from its
+log (for example `ShapeMapper failed for S1 (exit 1): ERROR: target sequence
+contains invalid characters`), or that it failed before ShapeMapper wrote a
+log (`command.log` then has its output). The task ends `partial_success`
+when some samples failed, and `failed` only when all of them did.
+
+To read why:
+
+- **Web app:** the sample's line in the Tasks panel turns red with the
+  reason; the task's log has the full output.
+- **Terminal:** `nerd results list --step mut_count --sample S1 --all-versions`
+  then `nerd results show RESULT_ID`; or `nerd task logs <task-id>`; or the
+  sample's `<sample>_shapemapper_log.txt` in the run directory.
+
+With `per_read_histograms`, the sample's page also plots mutations per read
+(every mutation, and G→A only with `output_N7`).
+
+A sample that finished with ShapeMapper's quality warning ("possible poor
+quality reactivity profile") is counted, not failed; its QC says the rest.
+
+### Cancel the rest of a job
+
+**Web app:** **Cancel** on your running task in the Tasks panel.
+**Terminal:** `nerd task cancel <task-id>`. The Slurm job is stopped
+(`scancel`). The samples it had already counted are fetched and recorded;
+the others are recorded as failed, saying they did not run. Count them again
+later by selecting them (the Not run filter) and running again.
 
 ## 5. Review the counts
 
