@@ -497,10 +497,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-log-into-quest-once" class="md-nav__link">
+  <a href="#2-start-the-web-app" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2. Log into Quest once
+        2. Start the web app
       
     </span>
   </a>
@@ -508,10 +508,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#3-run-nerd-setup" class="md-nav__link">
+  <a href="#3-who-you-are" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3. Run nerd setup
+        3. Who you are
       
     </span>
   </a>
@@ -530,10 +530,32 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#5-check-the-web-app" class="md-nav__link">
+  <a href="#5-connect-to-quest" class="md-nav__link">
     <span class="md-ellipsis">
       
-        5. Check the web app
+        5. Connect to Quest
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-the-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. The checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#set-up-in-the-terminal-instead" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set up in the Terminal instead
       
     </span>
   </a>
@@ -1974,10 +1996,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-log-into-quest-once" class="md-nav__link">
+  <a href="#2-start-the-web-app" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2. Log into Quest once
+        2. Start the web app
       
     </span>
   </a>
@@ -1985,10 +2007,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#3-run-nerd-setup" class="md-nav__link">
+  <a href="#3-who-you-are" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3. Run nerd setup
+        3. Who you are
       
     </span>
   </a>
@@ -2007,10 +2029,32 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#5-check-the-web-app" class="md-nav__link">
+  <a href="#5-connect-to-quest" class="md-nav__link">
     <span class="md-ellipsis">
       
-        5. Check the web app
+        5. Connect to Quest
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-the-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. The checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#set-up-in-the-terminal-instead" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set up in the Terminal instead
       
     </span>
   </a>
@@ -2067,14 +2111,17 @@ the slow ShapeMapper work to Quest, checks on it, and brings the results
 back. You do not need ShapeMapper, Docker or Singularity on your Mac.</p>
 <p>To run nerd on a Quest login node instead, see
 <a href="#on-a-quest-login-node">On a Quest login node</a>.</p>
+<p>Most people set up in the web app: install nerd, start it, and its first-run
+screens ask what <code>nerd setup</code> asks in the Terminal. The Terminal works just as
+well; see <a href="#set-up-in-the-terminal-instead">Set up in the Terminal instead</a>.</p>
 <p>The whole setup, in order:</p>
 <div class="codehilite"><pre><span></span><code>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
-ssh<span class="w"> </span>abc123@login.quest.northwestern.edu<span class="w">        </span><span class="c1"># log into Quest once, by hand</span>
-nerd<span class="w"> </span>setup<span class="w">                                     </span><span class="c1"># you, the lab, Quest</span>
-nerd<span class="w"> </span>lab<span class="w"> </span>join<span class="w">                                  </span><span class="c1"># only if you skipped the lab in setup</span>
-nerd<span class="w"> </span>ui<span class="w">                                        </span><span class="c1"># check that the web app opens</span>
+nerd<span class="w"> </span>ui<span class="w">                                        </span><span class="c1"># opens the first-run screens</span>
 </code></pre></div>
 
+<p>Then, in the web app: <strong>Who you are</strong>, <strong>Join the lab</strong>, <strong>Quest connection</strong>
+(an SSH alias, one login in the Terminal, a connection test) and the final
+checks.</p>
 <p>You need your Northwestern NetID and password (and Duo) and the Terminal
 application (<code>Applications &gt; Utilities &gt; Terminal</code>). You do not need Python,
 git or a virtual environment: the installer brings its own.</p>
@@ -2085,26 +2132,118 @@ git or a virtual environment: the installer brings its own.</p>
 <p>It asks nothing and takes about a minute. It installs
 <a href="https://docs.astral.sh/uv/">uv</a> if your Mac does not have it, then nerd with
 its own copy of Python, kept apart from any other Python on your Mac. The
-<code>nerd</code> command goes in <code>~/.local/bin</code>. Open a new Terminal window and check
-it:</p>
+<code>nerd</code> command goes in <code>~/.local/bin</code>, and the installer ends with
+<code>next: nerd ui</code>. Open a new Terminal window (new windows find
+<code>~/.local/bin</code>) and check it:</p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>--version
 </code></pre></div>
 
-<p>The web app (<code>nerd ui</code>) is part of the install; there is no environment to
-activate. <code>nerd upgrade</code> installs a newer release later; see
+<p>The web app is part of the install; there is no environment to activate.
+<code>nerd upgrade</code> installs a newer release later; see
 <a href="../../cli/setup/#installing-and-nerd-upgrade">Installing and <code>nerd upgrade</code></a>
 for pinning a release, uninstalling and working from a git checkout.</p>
-<h2 id="2-log-into-quest-once">2. Log into Quest once<a class="headerlink" href="#2-log-into-quest-once" title="Permanent link">&para;</a></h2>
-<p>Replace <code>abc123</code> with your lowercase NetID:</p>
-<div class="codehilite"><pre><span></span><code>ssh<span class="w"> </span>abc123@login.quest.northwestern.edu
+<h2 id="2-start-the-web-app">2. Start the web app<a class="headerlink" href="#2-start-the-web-app" title="Permanent link">&para;</a></h2>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>ui
 </code></pre></div>
 
-<p>The first connection asks whether you trust the Quest computer. Compare the
+<p><code>nerd ui</code> starts a small server on your Mac and opens the web app at
+<code>http://127.0.0.1:8424/</code>. Only your Mac can reach it. The first time, before
+nerd knows who you are, it opens the first-run screens (later: the menu
+under your name › <strong>First-run setup</strong>). Keep the Terminal window open while
+you use the web app; Ctrl-C stops it. If the port is busy, use
+<code>nerd ui --port 8431</code>.</p>
+<h2 id="3-who-you-are">3. Who you are<a class="headerlink" href="#3-who-you-are" title="Permanent link">&para;</a></h2>
+<p>Your full name, as labmates know you, and your lowercase NetID. They mark
+every result you make, and the NetID fills <code>{user}</code> in Quest paths such as
+<code>/scratch/{user}/nerd-runs</code>. <strong>Continue</strong> saves them to your user config
+(<code>~/.config/nerd/config.toml</code>), as <code>nerd setup --name --netid</code> does.</p>
+<h2 id="4-join-the-lab">4. Join the lab<a class="headerlink" href="#4-join-the-lab" title="Permanent link">&para;</a></h2>
+<p>The lab's shared folder in Dropbox, with <code>lab.toml</code>:
+<code>LucksLab/DataDrop/nerd_main</code> inside your Dropbox folder. When Dropbox syncs
+it, nerd finds it and fills it in; otherwise <strong>Choose…</strong> it. Joining brings
+the Quest allocation (<code>account: b1044</code>, <code>partition: buyin</code>), the ShapeMapper
+image, analysis defaults, QC thresholds and the registry of constructs,
+buffers, sequencing runs and probes. If nerd does not find the folder, check
+that Dropbox syncs <code>LucksLab/DataDrop</code>.</p>
+<p>A lab is optional: the probes <code>dms</code> and <code>etoh</code> are built in, and without a
+lab the Quest settings go into each experiment. A lab maintainer creates the
+lab once with <code>nerd lab init PATH --name "Lucks Lab"</code> (see <a href="../../cli/lab/">lab</a>).</p>
+<h2 id="5-connect-to-quest">5. Connect to Quest<a class="headerlink" href="#5-connect-to-quest" title="Permanent link">&para;</a></h2>
+<p>nerd sends long jobs to Quest over SSH, as you, with your Mac's own <code>ssh</code>. It
+never asks for or stores your password. The <strong>Quest connection</strong> screen has
+three parts; do them in order.</p>
+<ol>
+<li>
+<p><strong>An SSH alias for Quest.</strong> If a <code>Host</code> in <code>~/.ssh/config</code> already reaches
+   <code>login.quest.northwestern.edu</code>, nerd lists it. Otherwise it shows the block
+   it would add and adds it when you click <strong>Add it to ~/.ssh/config</strong>:</p>
+<p><code>sshconfig
+Host quest
+    HostName login.quest.northwestern.edu
+    User abc123
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+    ControlMaster auto
+    ControlPath ~/.ssh/nerd-%C
+    ControlPersist 15m</code></p>
+<p>It holds no password. The <code>ControlMaster</code> lines let one login cover every
+nerd connection for 15 minutes.</p>
+</li>
+<li>
+<p><strong>Log in once, in the Terminal.</strong> Open a Terminal window and run the
+   command the screen shows (<strong>Copy</strong> copies it):</p>
+<p><code>bash
+ssh quest</code></p>
+<p>The first time, it asks whether you trust the Quest computer: compare the
 message with Northwestern's
 <a href="https://rcdsdocs.it.northwestern.edu/systems/quest/user-guide/login/login-quest.html">Quest login instructions</a>,
-then enter <code>yes</code>. Enter your password (it does not appear while you type) and
-approve the Duo request. Return to your Mac with <code>exit</code>.</p>
-<h2 id="3-run-nerd-setup">3. Run <code>nerd setup</code><a class="headerlink" href="#3-run-nerd-setup" title="Permanent link">&para;</a></h2>
+then enter <code>yes</code>. Enter your password (it does not appear while you type)
+and approve the Duo request. Leave that window open (or <code>exit</code>; the login
+stays usable for 15 minutes).</p>
+</li>
+<li>
+<p><strong>Check the connection.</strong> Click <strong>Test connection</strong>. It saves your alias
+   (and, when the lab does not define Quest yet, adds it to the lab after you
+   confirm) and checks that nerd reaches Quest without a prompt. You should
+   see <strong>Connected to quest as abc123</strong>. Otherwise:</p>
+<ul>
+<li><em>could not connect without a prompt</em>: the login from step 2 is missing
+  or older than 15 minutes. Run <code>ssh quest</code> again, then test again.</li>
+<li><em>connected, but cannot list /scratch/abc123/nerd-runs</em>: your folders
+  on Quest are not there yet. Click <strong>Create them (mkdir -p)</strong>; nerd makes
+  <code>/scratch/abc123/nerd-runs</code> (task work) and
+  <code>/scratch/abc123/nerd-container-cache</code> (container images) and tests
+  again. Quest's <code>/scratch</code> is not backed up and removes files after 30
+  days without use; nerd copies the results back to your Mac.</li>
+</ul>
+</li>
+</ol>
+<p>Do not skip the test: until it passes, nerd cannot send jobs to Quest.</p>
+<h2 id="6-the-checks">6. The checks<a class="headerlink" href="#6-the-checks" title="Permanent link">&para;</a></h2>
+<p><strong>Continue</strong> shows <strong>You're set</strong> with the checks <code>nerd setup</code> ends with,
+one line each: you, the lab, the jobs (SSH and the Slurm commands <code>sbatch</code>,
+<code>squeue</code>, <code>sacct</code>, <code>scancel</code>), your folders on Quest, and the ShapeMapper
+image. Each should have a green mark; a red one says what to fix. <strong>Check
+again</strong> runs them again.</p>
+<p>You can run the same checks any time: <strong>Settings</strong> (the menu under your name)
+› <strong>Quest</strong> › <strong>Test connection</strong> for a quick test, or <strong>Full check</strong> for all of
+them (<code>nerd executor test quest</code> in the Terminal).</p>
+<p>The web app keeps the lab's values for the per-job CPUs, memory and time
+limit, the Singularity module and the folder locations. Change them in
+<strong>Settings</strong>, or answer <code>nerd setup</code>'s questions for them in the Terminal.</p>
+<p>Setup is done. Next: <a href="../import-samples/">Import samples</a>.</p>
+<h2 id="set-up-in-the-terminal-instead">Set up in the Terminal instead<a class="headerlink" href="#set-up-in-the-terminal-instead" title="Permanent link">&para;</a></h2>
+<p>Everything above also works in the Terminal, for those who prefer it or who
+set up with an assistant such as Claude Code. <code>nerd setup</code> asks the same
+questions, plus the per-job resources, the Singularity module and the folder
+locations; then check the connection with <code>nerd executor test quest</code>.</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup<span class="w">                                     </span><span class="c1"># you, the lab, Quest</span>
+nerd<span class="w"> </span>lab<span class="w"> </span>join<span class="w">                                  </span><span class="c1"># only if you skipped the lab in setup</span>
+nerd<span class="w"> </span>executor<span class="w"> </span><span class="nb">test</span><span class="w"> </span>quest<span class="w">                       </span><span class="c1"># SSH, Slurm, folders, Singularity, the image</span>
+</code></pre></div>
+
+<p>Press Enter to keep the value shown in a question; Ctrl-C stops at any
+point. A session looks like this:</p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup
 </code></pre></div>
 
@@ -2183,7 +2322,7 @@ next: nerd experiment new PATH
   <code>LucksLab/DataDrop/nerd_main</code> inside your Dropbox folder. When Dropbox
   syncs it, nerd finds it and offers it. It brings the Quest allocation,
   analysis defaults, QC thresholds and the registry of constructs, buffers
-  and probes. Leave it empty to skip (see <a href="#4-join-the-lab">step 4</a>).</li>
+  and probes. Leave it empty to skip, and join later with <code>nerd lab join</code>.</li>
 <li><strong>SSH alias.</strong> nerd connects to Quest with your Mac's own <code>ssh</code>, through a
   <code>Host</code> alias in <code>~/.ssh/config</code>. If you already have one that reaches
   <code>login.quest.northwestern.edu</code>, nerd lists it; otherwise it shows the block
@@ -2211,39 +2350,34 @@ next: nerd experiment new PATH
 <p>Your answers go to your user config (<code>~/.config/nerd/config.toml</code>). Nothing
 in it is a password. Run <code>nerd setup</code> again at any time: it shows your saved
 answers and asks whether to go through Quest again.</p>
-<p>In a script, <code>nerd setup</code> asks nothing; give the answers as flags:</p>
+<p>If you skipped the lab folder in <code>nerd setup</code>, join it with <code>nerd lab join</code>
+(nerd looks for <code>LucksLab/DataDrop/nerd_main</code> in your Dropbox, or give it:
+<code>nerd lab join "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"</code>). If you
+have not answered the Quest questions yet, <code>nerd executor add quest</code> asks
+only for your own part (SSH alias, connection test, folders) and never
+changes the lab.</p>
+<p><strong>Check Quest.</strong> Whichever way you set up, finish with:</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>executor<span class="w"> </span><span class="nb">test</span><span class="w"> </span>quest
+</code></pre></div>
+
+<p>It checks the SSH connection, the Slurm commands, your scratch folders,
+Singularity and the ShapeMapper image, one line each, and creates nothing on
+Quest. It exits 0 when everything is OK, 3 with warnings and 1 when a check
+fails; each warning or failure has a hint.</p>
+<p><strong>With an assistant, or in a script</strong>, <code>nerd setup</code> asks nothing when given
+flags (or with <code>--no-input</code>), so an assistant can run it for you. Two things
+stay yours: the <code>Host quest</code> block in <code>~/.ssh/config</code> (see
+<a href="#setting-up-the-ssh-alias-by-hand">Setting up the SSH alias by hand</a>; the
+web app or plain <code>nerd setup</code> adds it for you), and logging into Quest once
+(<code>ssh quest</code>, with your password and Duo), which an assistant cannot answer.</p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>setup<span class="w"> </span>--name<span class="w"> </span><span class="s2">"Jay Bee Ell"</span><span class="w"> </span>--netid<span class="w"> </span>abc123<span class="w"> </span>--lab<span class="w"> </span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"</span>
 nerd<span class="w"> </span>executor<span class="w"> </span>add<span class="w"> </span>quest<span class="w"> </span>--preset<span class="w"> </span>quest<span class="w"> </span>--netid<span class="w"> </span>abc123<span class="w"> </span>--ssh-host<span class="w"> </span>quest<span class="w"> </span>--no-input
+ssh<span class="w"> </span>quest<span class="w"> </span><span class="s1">'mkdir -p /scratch/$USER/nerd-runs /scratch/$USER/nerd-container-cache'</span>
+nerd<span class="w"> </span>executor<span class="w"> </span><span class="nb">test</span><span class="w"> </span>quest
 </code></pre></div>
 
-<p>The web app's first-run screens (user menu › <strong>First-run setup</strong>) save your
-name and NetID, join the lab and record your SSH alias, but do not edit
-<code>~/.ssh/config</code> or create the Quest folders: run <code>nerd setup</code> for those.</p>
-<h2 id="4-join-the-lab">4. Join the lab<a class="headerlink" href="#4-join-the-lab" title="Permanent link">&para;</a></h2>
-<p>If you skipped the lab folder in <code>nerd setup</code>, join it now:</p>
-<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>lab<span class="w"> </span>join
-</code></pre></div>
-
-<p>nerd looks for <code>LucksLab/DataDrop/nerd_main</code> inside your Dropbox folder. If
-it does not find it, check that Dropbox syncs <code>LucksLab/DataDrop</code>, or give
-the folder: <code>nerd lab join "$HOME/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"</code>.</p>
-<p>If you have not answered the Quest questions yet, run <code>nerd executor add
-quest</code>: it asks only for your own part (SSH alias, connection test, folders)
-and never changes the lab.</p>
-<p>A lab is optional: the probes <code>dms</code> and <code>etoh</code> are built in, and without a
-lab the Quest settings go into each experiment. A lab maintainer creates the
-lab once with <code>nerd lab init PATH --name "Lucks Lab"</code> (see <a href="../../cli/lab/">lab</a>).</p>
-<h2 id="5-check-the-web-app">5. Check the web app<a class="headerlink" href="#5-check-the-web-app" title="Permanent link">&para;</a></h2>
-<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>ui
-</code></pre></div>
-
-<p><code>nerd ui</code> starts a small server on your Mac and opens the web app at
-<code>http://127.0.0.1:8424/</code>. Only your Mac can reach it. Its Home page lists the
-experiments you have opened (none yet). Your name in the lower left opens
-<strong>Settings</strong>, which lists every step default and Quest setting with where it
-comes from; <strong>Settings › Test Quest</strong> runs <code>nerd executor test quest</code>. Stop
-the server with Ctrl-C. If the port is busy, use <code>nerd ui --port 8431</code>.</p>
-<p>Setup is done. Next: <a href="../import-samples/">Import samples</a>.</p>
+<p><code>AGENTS.md</code> in the nerd repository (and in each experiment folder) tells an
+assistant how to drive nerd.</p>
 <h2 id="on-a-quest-login-node">On a Quest login node<a class="headerlink" href="#on-a-quest-login-node" title="Permanent link">&para;</a></h2>
 <p>Instead of a Mac, you can run nerd on Quest itself, when your FASTQs are
 already on Quest. nerd runs on the login node and submits ShapeMapper as a

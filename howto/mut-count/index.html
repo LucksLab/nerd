@@ -583,6 +583,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="4. Follow the job and collect the results">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-a-sample-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a sample fails
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cancel-the-rest-of-a-job" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cancel the rest of a job
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2004,6 +2032,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="4. Follow the job and collect the results">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-a-sample-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a sample fails
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cancel-the-rest-of-a-job" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cancel the rest of a job
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2068,7 +2124,13 @@ ShapeMapper measures and how nerd runs it, see
 <p>Before you start: <a href="../import-samples/">samples are imported</a>, and
 <a href="../setup/">setup</a> connected you to Quest.</p>
 <h2 id="1-check-quest">1. Check Quest<a class="headerlink" href="#1-check-quest" title="Permanent link">&para;</a></h2>
-<p>From inside the experiment folder:</p>
+<p>Check that nerd still reaches Quest before you submit (the login from setup
+lasts 15 minutes; run <code>ssh quest</code> again in the Terminal when it has run out).</p>
+<p><strong>Web app.</strong> The Run dialog checks the connection when you choose <strong>Quest</strong>
+and says <em>Quest connected as abc123</em>; <strong>Run on Quest</strong> stays off until it
+does. For everything at once, use <strong>Settings</strong> (the menu under your name) ›
+<strong>Quest</strong> › <strong>Full check</strong>.</p>
+<p><strong>Terminal.</strong> From inside the experiment folder:</p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>executor<span class="w"> </span><span class="nb">test</span><span class="w"> </span>quest
 </code></pre></div>
 
@@ -2092,8 +2154,11 @@ so <code>nerd run … --detach</code> sends jobs there:</p>
 <h2 id="2-choose-shapemappers-settings">2. Choose ShapeMapper's settings<a class="headerlink" href="#2-choose-shapemappers-settings" title="Permanent link">&para;</a></h2>
 <p>The options come from the step defaults of the lab and the experiment; the
 starting values suit a first run.</p>
-<p><strong>Web app.</strong> Your name (lower left) › <strong>Settings</strong> lists each default with
-where it comes from. Changing a value there saves it.</p>
+<p><strong>Web app.</strong> Your name (lower left) › <strong>Settings</strong> › <strong>Mutation count</strong>
+lists each ShapeMapper option (DMS mode, amplicon, N7 counts, mutations per
+read, …) with what it does and where its value comes from. Pick <strong>Lab</strong> or
+<strong>Experiment</strong> at the top for where a change goes; a switch or a field saves
+as you change it, and <strong>reset</strong> puts the level below back.</p>
 <p><strong>Terminal.</strong></p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>defaults<span class="w"> </span>show<span class="w"> </span>mut_count
 nerd<span class="w"> </span>defaults<span class="w"> </span><span class="nb">set</span><span class="w"> </span>mut_count<span class="w"> </span>params.dms_mode<span class="o">=</span><span class="nb">true</span><span class="w"> </span>params.n_proc<span class="o">=</span><span class="m">8</span>
@@ -2127,8 +2192,14 @@ the jobs keep running.</p>
 ShapeMapper files are there, and records one mut_count result per sample in
 your results file. The task becomes <code>completed</code> only after these checks pass.</p>
 <p><strong>Web app.</strong> The <strong>Tasks</strong> panel shows each job's state (queued, running,
-collecting, done); click a task for its log. The web app collects the
-results itself when the job ends, as long as the <code>nerd ui</code> server is running.</p>
+collecting, done) and, for a job on Quest, where each sample is: job
+started, ShapeMapper aligning, ShapeMapper counting, fetching results, done.
+With <code>output_N7</code> there is one more step after counting, ShapeMapper counting
+N7 (G→A): ShapeMapper makes a second set of profiles from G→A mutations only.
+The Mutation count table shows the same stage on each sample's row. Click a
+task for its log; while the task runs, the log follows it. The web app
+collects the results itself when the job ends, as long as the <code>nerd ui</code>
+server is running (a server started later picks the job up again).</p>
 <p><strong>Terminal.</strong></p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>task<span class="w"> </span>list
 nerd<span class="w"> </span>task<span class="w"> </span>show<span class="w"> </span>&lt;task-id&gt;
@@ -2142,6 +2213,33 @@ nerd<span class="w"> </span>task<span class="w"> </span><span class="nb">wait</s
 <code>nerd task cancel</code> stops a job; <code>nerd task retry</code> reruns a failed, cancelled
 or validation-failed one and keeps the earlier attempt's logs. See
 <a href="../../cli/task/">task</a> for every command and state.</p>
+<h3 id="when-a-sample-fails">When a sample fails<a class="headerlink" href="#when-a-sample-fails" title="Permanent link">&para;</a></h3>
+<p>A job runs its samples one after another, and one sample's failure does not
+stop the ones after it. Each sample's exit code goes to
+<code>.nerd-exit/&lt;sample&gt;</code> in the run directory. A failed sample is recorded as a
+failed result whose message says why: ShapeMapper's own error lines from its
+log (for example <code>ShapeMapper failed for S1 (exit 1): ERROR: target sequence
+contains invalid characters</code>), or that it failed before ShapeMapper wrote a
+log (<code>command.log</code> then has its output). The task ends <code>partial_success</code>
+when some samples failed, and <code>failed</code> only when all of them did.</p>
+<p>To read why:</p>
+<ul>
+<li><strong>Web app:</strong> the sample's line in the Tasks panel turns red with the
+  reason; the task's log has the full output.</li>
+<li><strong>Terminal:</strong> <code>nerd results list --step mut_count --sample S1 --all-versions</code>
+  then <code>nerd results show RESULT_ID</code>; or <code>nerd task logs &lt;task-id&gt;</code>; or the
+  sample's <code>&lt;sample&gt;_shapemapper_log.txt</code> in the run directory.</li>
+</ul>
+<p>With <code>per_read_histograms</code>, the sample's page also plots mutations per read
+(every mutation, and G→A only with <code>output_N7</code>).</p>
+<p>A sample that finished with ShapeMapper's quality warning ("possible poor
+quality reactivity profile") is counted, not failed; its QC says the rest.</p>
+<h3 id="cancel-the-rest-of-a-job">Cancel the rest of a job<a class="headerlink" href="#cancel-the-rest-of-a-job" title="Permanent link">&para;</a></h3>
+<p><strong>Web app:</strong> <strong>Cancel</strong> on your running task in the Tasks panel.
+<strong>Terminal:</strong> <code>nerd task cancel &lt;task-id&gt;</code>. The Slurm job is stopped
+(<code>scancel</code>). The samples it had already counted are fetched and recorded;
+the others are recorded as failed, saying they did not run. Count them again
+later by selecting them (the Not run filter) and running again.</p>
 <h2 id="5-review-the-counts">5. Review the counts<a class="headerlink" href="#5-review-the-counts" title="Permanent link">&para;</a></h2>
 <p><strong>Web app.</strong> The Mutation count page lists each sample with its QC status;
 open one for read depth, the reactivity profile and its QC checks. <strong>Drop

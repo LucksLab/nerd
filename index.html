@@ -1996,16 +1996,27 @@ web app or the Terminal.</p>
 <p><strong>1. Install</strong> (on a Mac or Linux computer; no Python, git or virtual
 environment needed):</p>
 <div class="codehilite"><pre><span></span><code>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
-nerd<span class="w"> </span>--version
 </code></pre></div>
 
-<p><strong>2. Set up, once per computer.</strong> <code>nerd setup</code> asks who you are, finds the
-lab's shared folder in your Dropbox and connects you to Quest:
-<a href="howto/setup/">Set up</a>.</p>
-<p><strong>3. Run an experiment.</strong> In the web app (<code>nerd ui</code>) or the Terminal:
+<p><strong>2. Start the web app and set up, once per computer.</strong> In a new Terminal
+window (so it finds the <code>nerd</code> command the installer added):</p>
+<div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>ui
+</code></pre></div>
+
+<p>There is nothing else to install or run first.</p>
+<p>The web app opens on its first-run screens: who you are, the lab's shared
+folder in your Dropbox, and your Quest connection. For Quest it adds an SSH
+alias, asks you to log in once in the Terminal (<code>ssh quest</code>, with your
+password and Duo), and <strong>tests the connection</strong>: don't go on until it says
+<em>Connected</em>. See <a href="howto/setup/">Set up</a>.</p>
+<p><strong>3. Run an experiment</strong> in the web app:
 <a href="howto/import-samples/">Import samples</a>, then
 <a href="howto/mut-count/">Count mutations</a> on Quest, then
 <a href="howto/timecourse/">Fit timecourses</a>.</p>
+<p><strong>Prefer the Terminal?</strong> Everything has a command, and assistants such as
+Claude Code can drive it: <code>nerd setup</code>, then check Quest with
+<code>nerd executor test quest</code> (<a href="howto/setup/#set-up-in-the-terminal-instead">Set up in the Terminal</a>).
+Each how-to page gives the web app and the Terminal side by side.</p>
 <p>Working on Quest itself, with no Mac in the loop? See
 <a href="howto/setup/#on-a-quest-login-node">Set up › On a Quest login node</a>.
 To try every step on example data first, see the

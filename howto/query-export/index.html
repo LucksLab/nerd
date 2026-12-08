@@ -2009,7 +2009,18 @@ nerd<span class="w"> </span>results<span class="w"> </span>show<span class="w"> 
 
 <p>In the web app, the sidebar shows the same review state, and the
 <strong>Interpret</strong> switch (top left) compares accepted results across groups and
-labmates.</p>
+labmates:</p>
+<ul>
+<li>Tick results in Interpret's sidebar (a group, series or reaction fit, or a
+  reaction's mut count under its group), from any experiment you have open,
+  then <strong>Compare</strong>. Any number can be compared; each kind (group fits, mut
+  counts, series fits, reaction fits) is compared on its own, coloured A, B,
+  C…, with a settings table that has a column per result.</li>
+<li>Group fits show <strong>Rates along the sequence</strong> beside the <strong>Time courses</strong>.
+  Click a site to see its time course; shift-click (or ⌘/ctrl-click) to add or
+  remove sites, or use <strong>add a site…</strong>. Each site gets its own chart with every
+  compared fit's curve and points. The sites stay in the link (<code>?sites=12,15</code>).</li>
+</ul>
 <p>Each run directory, <code>outputs/&lt;label&gt;/&lt;step&gt;/&lt;step&gt;_&lt;time&gt;__cfg-&lt;hash&gt;/</code>,
 holds <code>report.html</code> (plots) and <code>qc.json</code> (checks) for that run.</p>
 <h2 id="export-csv">Export CSV<a class="headerlink" href="#export-csv" title="Permanent link">&para;</a></h2>

@@ -2442,7 +2442,9 @@ own Python, the <code>nerd</code> command in <code>~/.local/bin</code>. It asks 
 variables change it: <code>NERD_VERSION=v0.3.1</code> installs that tag or branch,
 <code>NERD_SOURCE=URL|PATH</code> another git URL or a local checkout's committed code,
 and <code>NERD_NO_MODIFY_PATH=1</code> leaves the shell's startup files alone. Running it
-again reinstalls (a repair).</p>
+again reinstalls (a repair). It ends with <code>next: nerd ui</code>: right after
+installing, <code>nerd ui</code> opens the web app's first-run setup, which asks what
+<code>nerd setup</code> asks (<a href="../../howto/setup/">Set up</a>).</p>
 <div class="codehilite"><pre><span></span><code>nerd<span class="w"> </span>upgrade<span class="w"> </span>--check<span class="w"> </span><span class="o">[</span>--json<span class="o">]</span><span class="w">   </span><span class="c1"># the installed and the newest version; changes nothing</span>
 nerd<span class="w"> </span>upgrade<span class="w">                    </span><span class="c1"># uv tool upgrade nerd</span>
 nerd<span class="w"> </span>upgrade<span class="w"> </span>--to<span class="w"> </span>v0.3.0<span class="w">        </span><span class="c1"># another release; --to latest follows main again</span>
