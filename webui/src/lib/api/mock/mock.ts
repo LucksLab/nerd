@@ -11,7 +11,7 @@ import type { Api } from "../api";
 import type {
   CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownEntry, AssignableType, StagedFiles, DraftGroup, DraftRow, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, Id, ImportOutcome, Inputs,
   KdegContext, Ladder, Me, MutCountPayload, NmrReaction, PatternPreview, Person, Progress, ExperimentHeader, ExperimentSummary,
-  Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest, Sample, SequencingRun, ServerEvent, Settings, SheetColumn,
+  Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest, Sample, SequencingRun, ServerEvent, Settings, SettingRow, SheetColumn,
   SampleStage, StageRequest, Staged, Step, StepProgress, StepSpec, Task, TimecoursePayload, Token, Tree, TreeGroup, TreeNmrReaction,
   TreeReaction, TreeSample, TreeSeries,
 } from "../types";
@@ -900,12 +900,35 @@ export class MockApi implements Api {
     return this.newExperiment({ path });
   }
   async importSheet(_p: string, _path: string) { await this.wait(); return { ok: true, status: "completed", task_id: null, counts: { samples: 0 }, errors: [], warnings: [] }; }
-  async saveSetting(_s: string, _k: string, _v: string, _c?: boolean) { await this.wait(); }
+  async saveSetting(section: string, key: string, value: string, _c?: boolean, experiment?: string | null) {
+    await this.wait();
+    const row = this.settings_.sections.find((x) => x.section === section)?.rows.find((r) => r.key === key);
+    if (!row) throw new Error(`The Settings page has no ${section} ${key}.`);
+    // an empty value removes it here: the default comes back
+    const def = this.settingDefaults.get(`${section}|${key}`) ?? "";
+    row.value = value === "" ? def : value; row.source = value === "" ? "built-in" : section.startsWith("executor ") && ["host", "remote_base_dir", "container_cache_dir"].includes(key) ? "you" : experiment === null ? "lab" : "experiment";
+  }
   async saveIdentity(_n: string, _id: string) { await this.wait(); }
   async joinLab(_p: string) { await this.wait(); }
   async executorSetupStatus(name: string): Promise<ExecutorSetupStatus> { await this.wait(); return { name, defined: true, lab: null, account: "b1044", partition: "buyin", container_sif: "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif", suggested_container_sif: "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif", host: "quest" }; }
   async saveExecutorLogin(_n: string, _h: string, _id?: string, _lab?: { account?: string; partition?: string; containerSif?: string; confirmLab?: boolean }) { await this.wait(); }
-  async sshAliases() { await this.wait(); return ["quest"]; }
+  async sshAliases() { await this.wait(); return this.mockHosts.slice(); }
+  /** the mock's ~/.ssh/config: empty until "Add to ~/.ssh/config" (?ssh=none starts without a Quest host) */
+  private mockHosts = typeof location !== "undefined" && location.hash.includes("ssh=none") ? [] as string[] : ["quest"];
+  async labFolder() { await this.wait(); return "~/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"; }
+  async questSsh(netid: string) {
+    await this.wait();
+    const alias = "quest";
+    return { config: "~/.ssh/config", login: "login.quest.northwestern.edu", reaching: this.mockHosts.slice(),
+      suggested: this.mockHosts.length ? null : { alias, block: `Host ${alias}\n    HostName login.quest.northwestern.edu\n    User ${netid}\n    ServerAliveInterval 60\n    ServerAliveCountMax 3\n    ControlMaster auto\n    ControlPath ~/.ssh/nerd-%C\n    ControlPersist 15m\n` } };
+  }
+  async addQuestSsh(_netid: string, alias = "quest") { await this.wait(); this.mockHosts.push(alias); return { alias, message: `Added Host ${alias} to ~/.ssh/config. Log in once with \`ssh ${alias}\` (password and Duo).` }; }
+  async makeExecutorFolders(_name: string) { await this.wait(); return { ok: true, message: "Created (or found) /scratch/ekc/nerd-runs, /scratch/ekc/nerd-container-cache on quest." }; }
+  async setupChecks(_executor = "quest") {
+    await this.wait();
+    return { executor: "quest", summary: ["You: Edric Choi (ekc)", "Lab: LucksLab", "Jobs: nerd connected to quest; Slurm answers (sbatch, squeue)", "Folders: /scratch/ekc/nerd-runs is writable", "Containers: the ShapeMapper image is readable"],
+      checks: [{ section: "executors", name: "ssh", status: "ok", message: "nerd connected to quest." }] };
+  }
   async addRegistryEntry(kind: string, fields: Record<string, unknown>) {
     await this.wait();
     if (kind === "seqrun") {
@@ -915,6 +938,30 @@ export class MockApi implements Api {
     }
     return { status: "added", id: `${kind}_${String(fields.name ?? "new")}` };
   }
-  async settings(): Promise<Settings> { await this.wait(); return clone((uiJ as any).settings); }
+  /** the Settings page's sections as the server gives them: each step's defaults, then each executor */
+  private settings_: Settings = {
+    sections: [
+      { section: "mut_count defaults", rows: [
+        ["plugin", "shapemapper", "built-in"], ["tool.version", "", "built-in"], ["tool.execution", "", "built-in"], ["tool.container.image", "", "built-in"], ["tool.container.sif", "", "built-in"],
+        ["params.amplicon", "true", "built-in"], ["params.dms_mode", "true", "lab"], ["params.output_N7", "false", "built-in"], ["params.output_parsed_mutations", "false", "built-in"],
+        ["params.per_read_histograms", "false", "built-in"], ["params.unpaired_mode", "", "built-in"], ["params.n_proc", "8", "experiment"],
+      ].map(([key, value, source]) => ({ key, value, source: source as SettingRow["source"], overrides: source === "experiment" ? "built-in: none" : "" })) },
+      { section: "timecourse defaults", rows: [
+        ["engine", "python_baseline"], ["rounds", ""], ["valtype", "modrate"], ["min_points", "3"], ["kdeg_seed", ""], ["engine_options.initial_kdeg", ""], ["engine_options.initialize_kdeg_arrhenius", ""],
+        ["engine_options.constrained_kdeg", ""], ["engine_options.global_selection", ""], ["engine_options.global_filters.bases", ""], ["engine_options.global_filters.r2_threshold", ""],
+        ["engine_options.global_profiled_bounds_pad", "3.0"],
+      ].map(([key, value]) => ({ key, value, source: "built-in" as const, overrides: "" })) },
+      { section: "tempgrad defaults", rows: ["data_source", "mode", "engine", "model", "view"].map((key) => ({ key, value: "", source: "built-in" as const, overrides: "" })) },
+      { section: "nmr_kinetic_fit defaults", rows: ["fit_type", "plugin", "species", "substrates", "model"].map((key) => ({ key, value: "", source: "built-in" as const, overrides: "" })) },
+      { section: "executor quest", rows: [
+        ["type", "ssh_slurm", "built-in"], ["preset", "quest", "lab"], ["host", "quest", "you"], ["remote_base_dir", "/scratch/ekc/nerd-runs", "built-in"],
+        ["container_cache_dir", "/scratch/ekc/nerd-container-cache", "built-in"], ["container_runtime", "singularity", "built-in"],
+        ["container_sif", "/projects/b1044/Software/nerd-containers/shapemapper2/shapemapper2-v2.3-release.sif", "lab"], ["preamble", '["module load singularityce/4.3.1-gcc-8.5.0"]', "built-in"],
+        ["account", "b1044", "lab"], ["partition", "buyin", "lab"], ["resources.cpus", "8", "lab"], ["resources.memory", "32G", "lab"], ["resources.time", "04:00:00", "lab"],
+      ].map(([key, value, source]) => ({ key, value, source: source as SettingRow["source"], overrides: "" })) },
+    ],
+  };
+  private settingDefaults = new Map(this.settings_.sections.flatMap((s) => s.rows.filter((r) => r.source === "built-in").map((r) => [`${s.section}|${r.key}`, r.value] as const)));
+  async settings(_experiment?: string | null): Promise<Settings> { await this.wait(); return clone(this.settings_); }
   async registry(): Promise<Registry> { await this.wait(); return clone(this.registry_); }
 }

@@ -41,13 +41,18 @@ uv pip install -e ".[dev]"             # or pip install -e ".[dev]"
 ## Getting started
 
 1. **Install** with the line above.
-2. **Set up, once per computer:** `nerd setup` asks who you are, finds the
-   lab's shared folder in your Dropbox and connects you to Quest. See
-   [Set up](docs/howto/setup.md).
-3. **Run an experiment:** [import samples](docs/howto/import-samples.md),
+2. **Start the web app: `nerd ui`.** Its first-run screens ask who you are,
+   find the lab's shared folder in your Dropbox and connect you to Quest: they
+   add an SSH alias, have you log in once (`ssh quest`, password and Duo) and
+   test the connection. See [Set up](docs/howto/setup.md).
+3. **Run an experiment** in the web app:
+   [import samples](docs/howto/import-samples.md),
    [count mutations](docs/howto/mut-count.md) on Quest and
-   [fit the timecourses](docs/howto/timecourse.md), in the web app
-   (`nerd ui`) or the Terminal.
+   [fit the timecourses](docs/howto/timecourse.md).
+
+Prefer the Terminal (or setting up with an assistant such as Claude Code)?
+`nerd setup` asks the same questions, and `nerd executor test quest` checks
+Quest; every step has a command, and each how-to page shows both.
 
 Working on Quest itself, with no Mac in the loop? See
 [On a Quest login node](docs/howto/setup.md#on-a-quest-login-node). To try

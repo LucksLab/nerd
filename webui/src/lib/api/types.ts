@@ -409,6 +409,10 @@ export type SampleStage = "queued" | "waiting" | "started" | "aligning" | "count
 /** message: why the sample's result failed (ShapeMapper's error lines, or that it did not run) */
 /** n7: the run counts G→A too (--N7), a second set of profiles after the first */
 export interface TaskStage { label: string; subject: string; stage: SampleStage; since?: string | null; message?: string | null; n7?: boolean }
+/** GET /setup/quest-ssh: the aliases that reach Quest, or the Host block nerd would add */
+export interface QuestSsh { config: string; login: string; reaching: string[]; suggested: { alias: string; block: string } | null }
+/** GET /setup/checks: what nerd setup ends with (doctor's checks of you, the lab and Quest) */
+export interface SetupChecks { summary: string[]; checks: { section: string; name: string; status: string; message: string; hint?: string | null }[]; executor: string | null }
 export interface ExecutorCheck { ok: boolean; host: string; user: string; message: string; checked_at: string }
 /** GET /setup/executor/NAME: defined is false until a lab (or experiment) defines the executor; lab is null with no lab joined */
 export interface ExecutorSetupStatus { name: string; defined: boolean; lab: string | null; account: string | null; partition: string | null;

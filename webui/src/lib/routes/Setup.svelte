@@ -1,8 +1,11 @@
 <script lang="ts">
-  /** First run: who you are, join the lab, Quest, done. Continue saves each step (nerd setup, nerd lab join, nerd executor add quest). */
+  /**
+   * First run, as `nerd setup` asks it: who you are, join the lab, Quest (an SSH Host for it, one login,
+   * a connection test, its folders), then the checks nerd setup ends with. Continue saves each step.
+   */
   import { untrack } from "svelte";
   import type { ApiError } from "../api/http";
-  import type { ExecutorCheck, ExecutorSetupStatus, Registry } from "../api/types";
+  import type { ExecutorCheck, ExecutorSetupStatus, QuestSsh, Registry, SetupChecks } from "../api/types";
   import { go, hrefOf, route } from "../router.svelte";
   import { api, session } from "../stores/session.svelte";
   import Mark from "../components/Mark.svelte";
@@ -12,14 +15,42 @@
   let reg = $state<Registry | null>(null);
   let quest = $state<{ state: "idle" | "checking" | "done"; check?: ExecutorCheck }>({ state: "idle" });
   $effect(() => { untrack(() => api().registry().then((r) => (reg = r)).catch(() => {})); });
+  /** Save your alias (and Quest for the lab, when it has none), then check nerd can reach Quest without a prompt. */
   async function test() {
-    quest = { state: "checking" };
-    try { quest = { state: "done", check: await api().checkExecutor("quest") }; }
-    catch (e) { quest = { state: "done", check: { ok: false, host: "quest", user: "", message: (e as Error).message, checked_at: "" } }; }
+    quest = { state: "checking" }; error = ""; folders = null;
+    try { await saveQuest(); quest = { state: "done", check: await api().checkExecutor("quest") }; }
+    catch (e) { quest = { state: "done", check: { ok: false, host: alias, user: "", message: (e as Error).message, checked_at: "" } }; }
   }
+  /** Connected, but its folders are missing: mkdir -p them (as nerd setup offers), then check again. */
+  let folders = $state<{ ok: boolean; message: string; hint?: string } | null>(null);
+  async function makeFolders() {
+    busy = true;
+    try { folders = await api().makeExecutorFolders("quest"); if (folders.ok) quest = { state: "done", check: await api().checkExecutor("quest") }; }
+    catch (e) { folders = { ok: false, message: (e as Error).message }; }
+    finally { busy = false; }
+  }
+  const needsFolders = $derived(!!quest.check && !quest.check.ok && /^nerd connected to .*cannot list/.test(quest.check.message));
+  // ~/.ssh/config: an alias that reaches Quest, or the Host block nerd adds for you
+  let ssh = $state<QuestSsh | null>(null);
+  async function loadSsh() { try { ssh = await api().questSsh(nid.trim() || me?.netid || ""); if (ssh.reaching.length && !ssh.reaching.includes(alias)) alias = ssh.reaching[0]; } catch { ssh = null; } }
+  $effect(() => { if (s === 3) untrack(() => loadSsh()); });
+  async function addHost() {
+    busy = true; error = "";
+    try { const r = await api().addQuestSsh(nid.trim() || me?.netid || "", ssh?.suggested?.alias); alias = r.alias; await loadSsh(); }
+    catch (e) { error = (e as Error).message; }
+    finally { busy = false; }
+  }
+  function copy(text: string) { navigator.clipboard?.writeText(text).catch(() => {}); }
+  // the last step: the checks nerd setup ends with
+  let checks = $state<SetupChecks | null>(null), checking = $state(false);
+  async function runChecks() { checking = true; try { checks = await api().setupChecks("quest"); } catch (e) { checks = { summary: [(e as Error).message], checks: [], executor: null }; } finally { checking = false; } }
+  $effect(() => { if (s === 4) untrack(() => runChecks()); });
   const me = $derived(session.me?.person);
   let name = $state(untrack(() => session.me?.person.name ?? "")), nid = $state(untrack(() => session.me?.person.netid ?? ""));
-  let labPath = $state(untrack(() => session.me?.lab?.path ?? "~/LucksLab Dropbox/LucksLab/DataDrop/nerd_main"));
+  let labPath = $state(untrack(() => session.me?.lab?.path ?? ""));
+  // as nerd setup does: offer the lab folder found in your Dropbox
+  let foundLab = $state(false);
+  $effect(() => { if (s === 2 && !labPath) untrack(() => api().labFolder().then((f) => { if (f && !labPath) { labPath = f; foundLab = true; } }).catch(() => {})); });
   let aliases = $state<string[]>([]), alias = $state("quest");
   let busy = $state(false), error = $state("");
   /** Whether the lab defines quest yet; when it does not, Continue also adds it to lab.toml. */
@@ -52,7 +83,7 @@
     try {
       if (s === 1) await api().saveIdentity(name.trim(), nid.trim());
       else if (s === 2) { await api().joinLab(labPath.trim()); reg = await api().registry().catch(() => reg); }
-      else if (s === 3) await saveQuest();
+      else if (s === 3 && quest.state !== "done") await saveQuest();
       session.me = await api().me();
       go(hrefOf("/setup", { s: s + 1 }));
     } catch (e) { error = (e as Error).message; }
@@ -74,7 +105,7 @@
       </div>
     {:else if s === 2}
       <h2>Join the lab</h2>
-      <p class="muted">Pick the lab folder in Dropbox. Joining brings the lab's settings and registry.</p>
+      <p class="muted">Pick the lab folder in Dropbox (<span class="mono">LucksLab/DataDrop/nerd_main</span>). Joining brings the lab's settings and registry.{foundLab ? " nerd found it in your Dropbox." : ""}</p>
       <div class="row"><input class="input grow mono" bind:value={labPath} /><button class="btn" onclick={chooseLab}>Choose…</button></div>
       <div class="card" style="margin-top:12px;background:var(--surface-2)">
         <h3>{session.me?.lab?.name ?? "The lab"} brings</h3>
@@ -98,17 +129,38 @@
         </div>
         <label class="f" style="margin-bottom:12px"><span>ShapeMapper image <span class="faint">a .sif on Quest everyone can read; empty to pull one</span></span><input class="input mono" bind:value={sif} /></label>
       {/if}
-      <label class="f"><span>SSH alias <span class="faint">found in ~/.ssh/config</span></span>{#if aliases.length}<select class="input mono" bind:value={alias}>{#each aliases as a (a)}<option>{a}</option>{/each}</select>{:else}<input class="input mono" bind:value={alias} />{/if}</label>
-      <div class="row" style="margin-top:10px">
+      <h3 class="qs-h"><span class="n7">1</span> An SSH alias for Quest</h3>
+      {#if ssh && !ssh.reaching.length && ssh.suggested}
+        <p class="muted" style="margin:4px 0 6px">No Host in <span class="mono">{ssh.config}</span> reaches {ssh.login}. nerd can add this one; it holds no password.</p>
+        <pre class="log" style="max-height:none">{ssh.suggested.block}</pre>
+        <button class="btn" onclick={addHost} disabled={busy}>Add it to ~/.ssh/config</button>
+      {:else}
+        <label class="f"><span>SSH alias <span class="faint">{ssh?.reaching.length ? `reaches ${ssh.login}` : "a Host in ~/.ssh/config"}</span></span>{#if ssh?.reaching.length || aliases.length}<select class="input mono" bind:value={alias}>{#each ssh?.reaching.length ? ssh.reaching : aliases as a (a)}<option>{a}</option>{/each}</select>{:else}<input class="input mono" bind:value={alias} />{/if}</label>
+      {/if}
+      <h3 class="qs-h"><span class="n7">2</span> Log in once, in Terminal</h3>
+      <p class="muted" style="margin:4px 0 6px">Quest asks for your password and Duo, which nerd never sees. Log in once; the alias keeps that login open for 15 minutes, and nerd connects through it.</p>
+      <div class="row" style="gap:6px"><code class="mono qs-cmd">ssh {alias}</code><button class="btn ghost sm" onclick={() => copy(`ssh ${alias}`)}>Copy</button></div>
+      <h3 class="qs-h"><span class="n7">3</span> Check the connection</h3>
+      <div class="row" style="margin-top:6px">
         <button class="btn" onclick={test} disabled={quest.state === "checking"}>Test connection</button>
         <span class="muted row" style="gap:4px">
           {#if quest.state === "idle"}not tested{:else if quest.state === "checking"}<span class="mk run"></span> checking…
           {:else if quest.check}<Mark s={quest.check.ok ? "completed" : "failed"} /> {quest.check.ok ? `Connected to ${quest.check.host} as ${quest.check.user} · ${quest.check.message}` : quest.check.message}{/if}
         </span>
       </div>
+      {#if quest.check && !quest.check.ok && !needsFolders}<div class="faint" style="font-size:12px;margin-top:6px">Run <span class="mono">ssh {alias}</span> in Terminal (step 2), then test again.</div>{/if}
+      {#if needsFolders}
+        <div class="notice" style="margin-top:10px">Connected, but your folders on Quest aren't there yet. <button class="btn sm" onclick={makeFolders} disabled={busy}>Create them (mkdir -p)</button></div>
+      {/if}
+      {#if folders}<div class="faint" style="font-size:12px;margin-top:6px"><Mark s={folders.ok ? "completed" : "failed"} /> {folders.message}{folders.hint ? ` ${folders.hint}` : ""}</div>{/if}
     {:else}
       <h2>You're set</h2>
-      <p class="muted">nerd is ready. Everything here can be changed later in Settings, and each value shows where it comes from.</p>
+      <p class="muted">The checks <span class="mono">nerd setup</span> ends with. Everything here can be changed later in Settings, and each value shows where it comes from.</p>
+      {#if checking && !checks}<div class="muted row" style="gap:6px"><span class="mk run"></span> Checking you, the lab and Quest (SSH, Slurm, folders, ShapeMapper image)…</div>
+      {:else if checks}
+        <ul class="setup-checks">{#each checks.summary as line (line)}<li><Mark s={/not set up|fail|could not|cannot|not readable|missing/i.test(line) ? "failed" : /not checked|none joined/i.test(line) ? "notrun" : "completed"} /> {line}</li>{/each}</ul>
+        <button class="btn ghost sm" onclick={runChecks} disabled={checking}>{checking ? "Checking…" : "Check again"}</button>
+      {/if}
     {/if}
     {#if error}<div class="notice warn" style="margin-top:14px">{error}</div>{/if}
     <div class="row between" style="margin-top:24px">

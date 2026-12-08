@@ -526,3 +526,59 @@ test("group fit: the k_deg card's R² strip outlines the sites in the global fit
   await expect(page.locator("#plot-kdeg")).not.toContainText("global fit uses");
   await strip.screenshot({ path: "test-results/r2strip.png" });
 });
+
+test("first-run setup asks what nerd setup asks: an SSH Host for Quest, one login, a test, then the checks", async ({ page }) => {
+  await page.goto("/#/setup?s=3&ssh=none");
+  await expect(page.getByRole("heading", { name: "Quest connection" })).toBeVisible();
+  await expect(page.locator("pre.log")).toContainText("HostName login.quest.northwestern.edu");
+  await expect(page.locator("pre.log")).toContainText("ControlMaster auto");
+  await page.getByRole("button", { name: "Add it to ~/.ssh/config" }).click();
+  await expect(page.locator("pre.log")).toHaveCount(0);
+  await expect(page.getByLabel(/SSH alias/)).toHaveValue("quest");
+  await expect(page.locator(".qs-cmd")).toHaveText("ssh quest");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.locator(".card")).toContainText(/Connected to/);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "You're set" })).toBeVisible();
+  await expect(page.locator(".setup-checks li")).toHaveCount(5);
+  await expect(page.locator(".setup-checks")).toContainText("Jobs: nerd connected to quest");
+});
+
+test("settings: sections in the order you meet them, search, switches, where each value comes from", async ({ page }) => {
+  await open(page, `#/p/${P}/count`); // an experiment is open: changes go to its defaults unless you pick Lab
+  await page.locator(".lb-foot .ubtn").click();
+  await page.getByRole("dialog", { name: "Your menu" }).getByText("Settings", { exact: true }).click();
+  await expect(page.getByRole("tab", { name: /Experiment: / })).toHaveAttribute("aria-selected", "true");
+  const nav = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(nav.locator(".st-nl b")).toHaveText(["You and the lab", "Quest", "Mutation count", "Group fit", "Series fit", "Reaction fit"]);
+  const sections = page.locator(".st-sec h2");
+  await expect(sections.first()).toHaveText("You and the lab");
+  // Quest: the connection first, with the lab's values marked
+  const quest = page.locator("#set-quest");
+  await expect(quest.locator(".st-gh")).toHaveText(["Connection", "Jobs", "ShapeMapper on Quest"]);
+  await expect(quest.locator(".st-row[data-key=account] .st-src")).toHaveText("Lab");
+  await expect(quest.locator(".st-row[data-key=host] .st-src")).toHaveText("You");
+  // a switch saves at once, and the value then comes from the experiment … reset puts the default back
+  const n7 = page.locator("#set-mut_count .st-row[data-key='params.output_N7']");
+  await expect(n7.locator(".st-src")).toHaveCount(0);
+  await n7.locator(".switch").click();
+  await expect(n7.locator(".st-src")).toHaveText("Experiment");
+  await expect(n7.locator("input[type=checkbox]")).toBeChecked();
+  await n7.getByRole("button", { name: "reset" }).click();
+  await expect(n7.locator(".st-src")).toHaveCount(0);
+  // the Lab tab saves to lab.toml
+  await page.getByRole("tab", { name: "Lab" }).click();
+  await expect(page.locator(".st-scope")).toContainText("lab.toml");
+  await n7.locator(".switch").click();
+  await expect(n7.locator(".st-src")).toHaveText("Lab");
+  await n7.getByRole("button", { name: "reset" }).click();
+  // search: only matching settings, advanced ones unfolded
+  await page.getByLabel("Search settings").fill("round-1");
+  await expect(page.locator(".st-row:visible")).toHaveCount(1);
+  await expect(page.locator(".st-row:visible .st-label")).toHaveText("Minimum round-1 R²");
+  await page.getByLabel("Search settings").fill("");
+  // the section list jumps
+  await nav.getByRole("button", { name: /Group fit/ }).click();
+  await expect(page.locator("#set-timecourse")).toBeInViewport();
+  await page.screenshot({ path: "test-results/settings.png" });
+});

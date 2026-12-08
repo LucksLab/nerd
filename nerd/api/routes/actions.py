@@ -11,6 +11,10 @@
 * ``POST /setup/executor``: your SSH alias and NetID for an executor (and, when
   the lab does not define it yet, its shared part in lab.toml)
 * ``GET /setup/ssh-aliases``: the Host aliases in ~/.ssh/config
+* ``GET /setup/quest-ssh``: the aliases that reach Quest, or the Host block nerd would add
+* ``POST /setup/quest-ssh``: add that Host block to ~/.ssh/config
+* ``POST /setup/executor/{name}/folders``: ``mkdir -p`` the executor's folders on the cluster
+* ``GET /setup/checks``: the checks ``nerd setup`` ends with
 * ``POST /lab/registry``: ``nerd lab add KIND``
 
 Each route calls one function of :mod:`nerd.services.actions`, which calls
@@ -183,6 +187,58 @@ def ssh_aliases() -> Dict[str, Any]:
     from nerd.services import actions
 
     return {"aliases": actions.ssh_aliases()}
+
+
+class QuestSsh(BaseModel):
+    config: str = Field(description="The SSH config file read (~/.ssh/config).")
+    login: str = Field(description="Quest's login node.")
+    reaching: List[str] = Field(description="Aliases whose Host connects to Quest.")
+    suggested: Optional[Dict[str, str]] = Field(None, description="{alias, block}: the Host nerd would add, when none reaches Quest.")
+
+
+class QuestSshBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    netid: str
+    alias: Optional[str] = None
+
+
+@router.get("/setup/lab-folder")
+def lab_folder() -> Dict[str, Any]:
+    """The lab folder nerd finds in your Dropbox (as `nerd setup` offers it), or null."""
+    from nerd.services import actions
+
+    return {"path": actions.found_lab_folder()}
+
+
+@router.get("/setup/quest-ssh", response_model=QuestSsh)
+def quest_ssh(netid: Optional[str] = None) -> Dict[str, Any]:
+    from nerd.services import actions
+
+    return actions.quest_ssh(netid)
+
+
+@router.post("/setup/quest-ssh", response_model=Saved)
+def add_quest_ssh(body: QuestSshBody) -> Dict[str, Any]:
+    """Add the Quest Host block (ControlMaster, no password) to ~/.ssh/config, as `nerd setup` offers."""
+    from nerd.services import actions
+
+    return actions.add_quest_ssh_host(body.netid, body.alias)
+
+
+@router.post("/setup/executor/{name}/folders", response_model=Saved)
+def make_folders(name: str) -> Dict[str, Any]:
+    """Create the executor's task and container folders on the cluster (mkdir -p), as `nerd setup` offers."""
+    from nerd.services import actions
+
+    return actions.make_executor_folders(name)
+
+
+@router.get("/setup/checks")
+def setup_checks(executor: Optional[str] = "quest") -> Dict[str, Any]:
+    """The checks `nerd setup` ends with: you, the lab, the executor (SSH, Slurm, folders, image); can take ~30 s."""
+    from nerd.services import actions
+
+    return actions.setup_checks(executor)
 
 
 @router.post("/lab/registry", response_model=RegistryAdded)

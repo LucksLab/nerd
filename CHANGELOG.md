@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## 0.3.13 (2026-12-08)
+
+### Added
+
+- The web app's first-run screens now ask what `nerd setup` asks, so a new
+  user can start `nerd ui` right after installing:
+  - the lab folder is found in your Dropbox, as `nerd setup` finds it;
+  - Quest: the aliases in `~/.ssh/config` that reach Quest, or the Host block
+    nerd would add, with **Add it to ~/.ssh/config**; the `ssh ALIAS` to run
+    once in the Terminal (password and Duo); **Test connection** (it saves
+    your alias first); and, when the folders on Quest are missing, **Create
+    them (mkdir -p)**;
+  - **You're set** runs the checks `nerd setup` ends with (you, the lab,
+    SSH and Slurm, folders, the ShapeMapper image).
+  - The web app opens the first-run screens when nerd does not know who you
+    are yet.
+  - API: `GET|POST /setup/quest-ssh`, `GET /setup/lab-folder`,
+    `POST /setup/executor/{name}/folders`, `GET /setup/checks`.
+- Settings is laid out as VS Code's or the Claude app's: a section list on
+  the left in the order you meet them (You and the lab, Quest, Mutation
+  count, Group fit, Series fit, Reaction fit), a search, and **Lab** /
+  **Experiment** tabs for where a change goes. Each setting has a plain
+  label, what it does (from the step's spec), a switch, menu or field, and
+  where its value comes from (You, Experiment, Lab; Default otherwise), with
+  **reset**. Quest has **Test connection** and **Full check**
+  (`nerd executor test quest`); less used keys fold under Advanced. The API's
+  settings and saves take `experiment` (null for the lab's).
+
+### Changed
+
+- The docs assume the web app: Quick Start and Set up start `nerd ui` after
+  installing; `nerd setup` is under "Set up in the Terminal instead", with
+  flags for assistants and scripts. Set up and Count mutations make the Quest
+  connection check a step (Test connection, or `nerd executor test quest`).
+
 ## 0.3.12 (2026-12-08)
 
 ### Added

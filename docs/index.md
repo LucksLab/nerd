@@ -16,14 +16,27 @@ curl -LsSf https://raw.githubusercontent.com/LucksLab/nerd/main/scripts/install.
 nerd --version
 ```
 
-**2. Set up, once per computer.** `nerd setup` asks who you are, finds the
-lab's shared folder in your Dropbox and connects you to Quest:
-[Set up](howto/setup.md).
+**2. Start the web app and set up, once per computer.**
 
-**3. Run an experiment.** In the web app (`nerd ui`) or the Terminal:
+```bash
+nerd ui
+```
+
+The web app opens on its first-run screens: who you are, the lab's shared
+folder in your Dropbox, and your Quest connection. For Quest it adds an SSH
+alias, asks you to log in once in the Terminal (`ssh quest`, with your
+password and Duo), and **tests the connection**: don't go on until it says
+*Connected*. See [Set up](howto/setup.md).
+
+**3. Run an experiment** in the web app:
 [Import samples](howto/import-samples.md), then
 [Count mutations](howto/mut-count.md) on Quest, then
 [Fit timecourses](howto/timecourse.md).
+
+**Prefer the Terminal?** Everything has a command, and assistants such as
+Claude Code can drive it: `nerd setup`, then check Quest with
+`nerd executor test quest` ([Set up in the Terminal](howto/setup.md#set-up-in-the-terminal-instead)).
+Each how-to page gives the web app and the Terminal side by side.
 
 Working on Quest itself, with no Mac in the loop? See
 [Set up › On a Quest login node](howto/setup.md#on-a-quest-login-node).

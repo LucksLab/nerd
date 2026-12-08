@@ -1,6 +1,6 @@
 /** One interface over §4 of docs/design/ui-handoff-v7.md, with two adapters: MockApi and HttpApi. */
 import type {
-  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownEntry, AssignableType, StagedFiles, DryRun, ExecutorCheck, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
+  CheckItem, Draft, EntityFields, EntityType, NtRow, RegistryStatus, KnownEntry, AssignableType, StagedFiles, DryRun, ExecutorCheck, QuestSsh, SetupChecks, ExecutorSetupStatus, ExternalAccepted, HistoryEvent, ImportOutcome, Inputs, KdegContext, Ladder, Me,
   PatternPreview, ExperimentHeader, ExperimentSummary, Registry, Residuals, Result, ResultQuery, ResultSummary, RunRequest,
   ServerEvent, Settings, Folder, NewExperiment, SheetImported, RegistryKind, SheetColumn, StageRequest, Staged, Step, StepSpec, Task, Token, Tree,
 } from "./types";
@@ -23,7 +23,8 @@ export interface Api {
   /** nerd create samples SHEET, all or nothing */
   importSheet(p: string, path: string): Promise<SheetImported>;
   /** one Settings value; a lab change needs confirmLab (else the server refuses with LabWriteNotConfirmed) */
-  saveSetting(section: string, key: string, value: string, confirmLab?: boolean): Promise<void>;
+  /** experiment: whose defaults (an exp_ ID); null for the lab's; omitted, the open experiment's */
+  saveSetting(section: string, key: string, value: string, confirmLab?: boolean, experiment?: string | null): Promise<void>;
   saveIdentity(name: string, netid: string): Promise<void>;
   joinLab(path: string): Promise<void>;
   /** whether the lab defines an executor yet (GET /setup/executor/NAME) */
@@ -32,6 +33,16 @@ export interface Api {
    *  partition) to lab.toml (with containerSif, the ShapeMapper image), which needs confirmLab (else the server refuses with LabWriteNotConfirmed) */
   saveExecutorLogin(name: string, sshHost: string, netid?: string, lab?: { account?: string; partition?: string; containerSif?: string; confirmLab?: boolean }): Promise<void>;
   sshAliases(): Promise<string[]>;
+  /** the ~/.ssh/config aliases that reach Quest, or the Host block nerd would add for netid */
+  questSsh(netid: string): Promise<QuestSsh>;
+  /** the lab folder nerd finds in your Dropbox, or null */
+  labFolder(): Promise<string | null>;
+  /** add that Host block (ControlMaster, no password) to ~/.ssh/config; its alias */
+  addQuestSsh(netid: string, alias?: string): Promise<{ alias: string; message: string }>;
+  /** mkdir -p the executor's task and container folders on the cluster */
+  makeExecutorFolders(name: string): Promise<{ ok: boolean; message: string; hint?: string }>;
+  /** the checks nerd setup ends with (can take ~30 s) */
+  setupChecks(executor?: string): Promise<SetupChecks>;
   addRegistryEntry(kind: RegistryKind, fields: Record<string, string | number | string[]>): Promise<{ status: string; id: string }>;
   // tree and progress (S7)
   tree(p: string): Promise<Tree>;
@@ -99,6 +110,7 @@ export interface Api {
   // interpret, settings, lab
   accepted(p: string, step?: Step): Promise<ResultSummary[]>;
   externalAccepted(): Promise<ExternalAccepted[]>;
-  settings(): Promise<Settings>;
+  /** experiment: whose levels (an exp_ ID); null for the lab's alone; omitted, the open experiment's */
+  settings(experiment?: string | null): Promise<Settings>;
   registry(): Promise<Registry>;
 }
