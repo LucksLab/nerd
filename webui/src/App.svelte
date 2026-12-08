@@ -11,7 +11,10 @@
   import { setCollapsed, ui } from "./lib/stores/ui.svelte";
   import ActionBar from "./lib/components/ActionBar.svelte";
   import HelpDialog from "./lib/components/HelpDialog.svelte";
+  import EmptyExperiment from "./lib/components/EmptyExperiment.svelte";
   import NewExperimentDialog from "./lib/components/NewExperimentDialog.svelte";
+  import NewSamplesWindow from "./lib/components/NewSamplesWindow.svelte";
+  import Resizer from "./lib/components/Resizer.svelte";
   import RightPanel from "./lib/components/RightPanel.svelte";
   import RunDialog from "./lib/components/RunDialog.svelte";
   import SearchDialog from "./lib/components/SearchDialog.svelte";
@@ -25,7 +28,6 @@
   import GroupPage from "./lib/routes/GroupPage.svelte";
   import History from "./lib/routes/History.svelte";
   import Home from "./lib/routes/Home.svelte";
-  import Import from "./lib/routes/Import.svelte";
   import Interpret from "./lib/routes/Interpret.svelte";
   import Lab from "./lib/routes/Lab.svelte";
   import NotLoaded from "./lib/routes/NotLoaded.svelte";
@@ -51,6 +53,11 @@
     b.toggle("lc", ui.leftCollapsed); b.toggle("rc", ui.rightCollapsed); b.toggle("setup", ctx.module === "setup");
     b.toggle("m-proc", ctx.mode === "process"); b.toggle("m-interp", ctx.mode === "interpret");
   });
+  // the sidebars' widths (dragged with their edges), for #app's grid and what sits beside them
+  $effect(() => {
+    const r = document.documentElement.style;
+    r.setProperty("--lw", ui.leftW + "px"); r.setProperty("--rw", ui.rightW + "px");
+  });
   $effect(() => { if (ctx.mode && ctx.module !== "history") ui.mode = ctx.mode; });
   $effect(() => { if (ctx.experiment && ctx.isStepTab) ui.lastTab[ctx.experiment] = ctx.module; });
   // a different table clears the selection
@@ -68,6 +75,8 @@
     if (!proj.ix) return "loading";
     const m = ctx.module, sc = ctx.scope;
     if (m === "interpret" || m === "history" || m === "import") return m;
+    // nothing imported yet: say so on every step tab
+    if (m in OWN && !proj.ix.reactions.length && !proj.ix.nmrs.length) return "empty";
     if (m in OWN) {
       const own = sc && sc.level === OWN[m as keyof typeof OWN];
       return own && (route.q.d || m === "count" || m === "reaction") ? m + "-page" : m + "-list";
@@ -88,11 +97,12 @@
     if (t.matches?.("input, textarea, select, [contenteditable=true]")) { if (e.key === "Escape") t.blur(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "Escape") {
+      if (ctx.module === "import" && !ui.umenu && !route.q.run && !document.querySelector(".modal-bg")) { go(`#/p/${ctx.experiment}/${defaultTab(ctx.experiment)}`); return; }
       if (route.q.run) go(hrefOf("/" + route.parts.join("/"), { ...route.q, run: "", on: "", uses: "", all: "", set: "", ex: "", where: "" }));
       ui.newexp = false; ui.umenu = false; ui.gsOpen = ""; ui.help = false; ui.igbOpen = false; ui.logFor = "";
       return;
     }
-    if (route.q.run || ui.newexp) return;
+    if (route.q.run || ui.newexp || ctx.module === "import") return;
     if (e.key === "/") { e.preventDefault(); ui.search = true; return; }
     if (e.key === "?") { ui.help = !ui.help; return; }
     if (e.key === "[") { setCollapsed("left", !ui.leftCollapsed); return; }
@@ -126,7 +136,7 @@
 
 <div id="app" class:lc={ui.leftCollapsed} class:rc={ui.rightCollapsed} class:setup={ctx.module === "setup"}>
   <header id="top"><TopBar /></header>
-  <aside id="left"><Sidebar /></aside>
+  <aside id="left"><Sidebar /><Resizer side="left" /></aside>
   <div id="center">
     <main id="view" bind:this={view} class:full={page.endsWith("-page")}>
       {#if session.error}
@@ -140,7 +150,10 @@
       {:else if page === "notloaded"}<NotLoaded />
       {:else if page === "interpret"}<Interpret />
       {:else if page === "history"}<History />
-      {:else if page === "import"}<Import />
+      {:else if page === "import"}
+        <!-- New samples opens as a window over the experiment -->
+        {#if !proj.ix?.reactions.length && !proj.ix?.nmrs.length}<EmptyExperiment />{:else if ctx.kind === "nmr"}<ReactionList />{:else}<CountList />{/if}
+      {:else if page === "empty"}<EmptyExperiment />
       {:else if page === "count-list"}<CountList />
       {:else if page === "count-page"}<CountPage />
       {:else if page === "group-list"}<GroupList />
@@ -152,8 +165,9 @@
       {:else}<div class="empty">Nothing here. <a href="#/">All experiments</a></div>{/if}
     </main>
   </div>
-  <aside id="right"><RightPanel /></aside>
+  <aside id="right"><Resizer side="right" /><RightPanel /></aside>
 </div>
+{#if page === "import"}<NewSamplesWindow />{/if}
 <RunDialog />
 <ActionBar />
 <Toasts />

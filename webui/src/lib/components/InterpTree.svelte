@@ -22,9 +22,14 @@
     return [...m.entries()].map(([k, list]) => [k, list.sort((a, b) => ORDER[a.level] - ORDER[b.level])] as const);
   });
   const TAG = { series: "series", group: "group", nmr: "reaction" };
+  /** the result a tick compares: the item's most recent accepted fit, or a reaction's accepted mut count */
+  const latestOf = (it: SavedItem) => it.results.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
+  const countOf = (exp: string, c: Node) => (lab.accepted[exp] ?? []).filter((r) => r.step === "mut_count" && c.rx?.samples.some((s) => s.id === r.subject.id))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
+  const tick = (id: string) => (ui.icmp = toggleIn(ui.icmp, id));
 </script>
 
-<div class="lh row between" style="position:relative">Saved results
+<div class="lh row between" style="position:relative"><span>Saved results{#if ui.icmp.length} <span class="tag accent" style="text-transform:none;letter-spacing:0">{ui.icmp.length} ticked</span>{/if}</span>
   <button class="btn ghost sm" onclick={() => (ui.igbOpen = !ui.igbOpen)} style="text-transform:none;letter-spacing:0;font-weight:400">⇅ by {IGB.find((x) => x[0] === ui.igb)![1].toLowerCase()}</button>
   {#if ui.igbOpen}
     <div class="gsmenu" style="top:26px;left:auto;right:0;width:180px">
@@ -53,14 +58,17 @@
         {#each list as it (it.exp + (it.node?.id ?? it.ext?.id ?? it.label))}
           {@const gk = "I:" + it.exp + it.label}
           {@const kopen = ui.lopen.includes(gk)}
+          {@const lr = latestOf(it)}
           <div class="ti {it.node && ctx.scope?.id === it.node.id ? 'on' : ''}" style="padding-left:10px">
             {#if it.kids.length}<button class="tc" onclick={() => (ui.lopen = toggleIn(ui.lopen, gk))}>{kopen ? "▾" : "▸"}</button>{:else}<span class="tc"></span>{/if}
+            {#if lr}<input class="itree-ck" type="checkbox" checked={ui.icmp.includes(lr.id)} onchange={() => tick(lr.id)} aria-label="Compare {it.label}" title="Tick to compare" />{/if}
             <a href={iUrl(it.exp, it.node)} class="ellip">{#if ui.igb !== "exp"}<span class="faint">{expName(it.exp)} · </span>{/if}<b class={it.level === "group" ? "gl" : ""}>{it.label}</b> <span class="faint">{it.sub}</span></a>
             <span class="ltag">{TAG[it.level]}</span><span class="lab">◆</span>
           </div>
           {#if kopen}
             {#each it.kids as c (c.key)}
-              <div class="ti {ctx.scope?.id === c.id ? 'on' : ''}" style="padding-left:24px"><span class="tc"></span><a href={iUrl(it.exp, c)} class="ellip">{c.short} · {c.sub}</a><span class="lab">◆</span></div>
+              {@const cr = countOf(it.exp, c)}
+              <div class="ti {ctx.scope?.id === c.id ? 'on' : ''}" style="padding-left:24px"><span class="tc"></span>{#if cr}<input class="itree-ck" type="checkbox" checked={ui.icmp.includes(cr.id)} onchange={() => tick(cr.id)} aria-label="Compare {it.label} {c.short}" title="Tick to compare its mut count" />{/if}<a href={iUrl(it.exp, c)} class="ellip">{c.short} · {c.sub}</a><span class="lab">◆</span></div>
             {/each}
           {/if}
         {/each}

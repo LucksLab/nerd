@@ -1,5 +1,6 @@
 """The review services without HTTP: verdicts, progress, staged drops, refit, residuals, k_deg, history."""
 
+import json
 import math
 
 import pytest
@@ -174,6 +175,21 @@ def test_a_sample_the_fit_left_out_is_excluded(project):
         cell = {row.label: row for row in status_matrix(conn).groups}["37_4"].cells["mut_count"]
     assert cell.subjects[sample].state == P.EXCLUDED
     assert cell.progress.counts[P.EXCLUDED] == 1 and cell.progress.state == P.ACCEPTED
+    # left out of the fit, it keeps its mut count: the table shows its result and metrics, not "not run"
+    left = cell.subjects[sample]
+    assert left.result_id and left.result_id.startswith("res_") and left.version
+    assert left.to_dict()["result_id"] == left.result_id
+
+
+def test_a_mut_count_list_carries_its_metrics(project):
+    rows = review.list_results(project.root, step="mut_count")
+    with open_project_reader(project.root) as conn:
+        stored: dict = {}
+        for rid, name in conn.execute("SELECT result_id, name FROM temp.mut_count_metrics"):
+            stored.setdefault(str(rid), set()).add(str(name))
+    assert stored, "the fixture's mut counts recorded metrics"
+    for r in rows:
+        assert set(r.get("metrics") or {}) == stored.get(r["id"], set())
 
 
 def test_aggregate_states():
@@ -318,8 +334,13 @@ def test_result_payloads_by_step(project):
     kdeg = tcp["kdeg"]
     assert kdeg["n_sites"] == kdeg["n_sites_total"] == 16
     assert math.isclose(kdeg["half_life_s"], math.log(2) / kdeg["value_per_s"])
-    assert {c["name"] for c in kdeg["checks"]} == {"kdeg_ci95_rel", "global_sites_fraction", "global_chi2_red",
-                                                   "kdeg_reference_fold"}
+    # the share of sites in the global fit is shown (and which sites, below), not judged
+    assert {c["name"] for c in kdeg["checks"]} == {"kdeg_ci95_rel", "global_chi2_red", "kdeg_reference_fold"}
+    # the fit records the sites it fitted with one k_deg: every site here (no filters), as the count says
+    assert kdeg["sites_used_from"] == "fit"
+    assert len(kdeg["sites_used"]) == kdeg["n_sites"] == 16
+    round1 = next(r for r in tcp["rounds"] if r["round_id"] == "round1_free")
+    assert {s["site"] for s in kdeg["sites_used"]} <= {s["site"] for s in round1["sites"]}
     assert all(c["source"] == "default" for c in kdeg["checks"])
     tg = review.get_result(project.root, project.results["ekc_tempgrad"])["payload"]
     assert tg["series"]["source"] == "timecourse" and tg["sites"]
@@ -483,3 +504,23 @@ def test_history_merges_everyone_with_runs_and_pages(project):
     assert runs and all(e["derived"] for e in runs)
     times = [e["at"] for e in everything]
     assert times == sorted(times, reverse=True)
+
+
+def test_an_older_fit_s_global_sites_are_worked_out_from_its_settings(project):
+    """Fits from before 0.3.12 did not record their global sites: the payload applies the same filters to round 1."""
+    from nerd.services import payloads
+    from nerd.steps import timecourse as tc
+
+    rid = project.results["ekc_tc_37_4"]
+    with open_project_reader(project.root) as conn:
+        header = dict(conn.execute("SELECT * FROM temp.v_results WHERE result_id = ?", (rid,)).fetchone())
+        found = tc.group_kdeg(conn, rid)
+        recorded = {s for s, _ in found["global_sites"]}
+        inferred, source = payloads._global_sites(conn, header, {k: v for k, v in found.items() if k != "global_sites"})
+        assert source == "settings" and {s["site"] for s in inferred} == recorded
+        # with an A/C filter and an R² threshold, only those sites
+        header["settings_json"] = json.dumps({"engine_options": {"global_filters": {"bases": ["A", "C"], "r2_threshold": 0.9}}})
+        picked, _ = payloads._global_sites(conn, header, {})
+        bases = payloads._bases(conn, rid)
+        r1 = {f["site"]: f["params"].get("diag:r2") for f in payloads.fits(conn, rid) if f["round"] == "round1_free"}
+        assert {s["site"] for s in picked} == {s for s in recorded if bases[s] in "AC" and (r1[s] or 0) >= 0.9}

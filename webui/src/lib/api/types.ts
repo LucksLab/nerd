@@ -264,6 +264,7 @@ export interface MutCountPayload {
 export interface TimecourseSite {
   site: number;
   base: string;
+  valtype?: string | null;
   kobs_per_s: number;
   log_kobs: number;
   log_kobs_err: number;
@@ -290,9 +291,13 @@ export interface Kdeg {
   /** failed checks, worded (D4 thresholds) */
   flags: string[];
   checks?: { name: string; value: number | null; warn: number | null; level: string }[];
+  /** the sites the global round fitted; from the fit (0.3.12 on) or worked out from its settings */
+  sites_used?: { site: number; valtype: string | null }[];
+  sites_used_from?: "fit" | "settings" | null;
 }
+export interface TimecourseRound { round_id: string; round: string; status: string | null; sites: TimecourseSite[] }
 /** kdeg is null when no round estimated it (a free fit with a fixed k_deg) */
-export interface TimecoursePayload { temperature_c: number; sites: TimecourseSite[]; best_round: string; kdeg: Kdeg | null }
+export interface TimecoursePayload { temperature_c: number; sites: TimecourseSite[]; best_round: string; kdeg: Kdeg | null; rounds?: TimecourseRound[] }
 
 export interface MeltSite { site: number; base: string; tm_c: number; dh_kcal_per_mol: number; r2: number }
 export interface ArrheniusSite { site: number; base: string; activation_energy_kcal_per_mol: number; ln_prefactor: number }

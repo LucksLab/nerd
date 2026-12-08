@@ -129,8 +129,11 @@ def subject_progress(step: str, every: Sequence[Mapping[str, Any]], chosen: Opti
                     n_failed=n_failed, warned=_warned(current))
 
 
-def excluded() -> Progress:
-    return Progress(EXCLUDED)
+def excluded(kept: Optional[Progress] = None) -> Progress:
+    """Left out of the group's chosen fit; ``kept``'s result (the sample's mut count) is still named."""
+    if kept is None or not kept.result_id:
+        return Progress(EXCLUDED)
+    return Progress(EXCLUDED, kept.result_id, kept.owner, kept.version, kept.status, warned=kept.warned)
 
 
 def not_applicable() -> Progress:

@@ -8,7 +8,6 @@
   import { toggleIn, ui } from "../stores/ui.svelte";
   import Mark from "../components/Mark.svelte";
   import RunTable from "../components/RunTable.svelte";
-  import ScopeNote from "../components/ScopeNote.svelte";
   import SelectAll from "../components/SelectAll.svelte";
 
   const sc = $derived(ctx.scope);
@@ -24,8 +23,8 @@
 </script>
 
 <h1>Reaction fit</h1>
-<div class="muted" style="margin-bottom:12px">One kinetic fit per NMR reaction<ScopeNote {sc} experiment={proj.id} tab="reaction" /></div>
-<RunTable {counts} hint="Select reactions to fit them." />
+<div class="muted" style="margin-bottom:12px">One kinetic fit per NMR reaction</div>
+<RunTable {counts} hint="Select reactions to fit them." scope={sc} experiment={proj.id} tab="reaction" />
 <div class="tablewrap">
   <table class="t ptab">
     <thead><tr><th class="ck"><SelectAll keys={shownKeys} label="Select every reaction shown" /></th><th>Reaction</th><th>Substrate</th><th>Result</th><th>QC</th></tr></thead>

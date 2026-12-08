@@ -165,6 +165,8 @@ function kdegOf(k: any): Kdeg | null {
     nmr_per_s: ref?.kdeg_per_s != null ? num(ref.kdeg_per_s) : Number.isFinite(ratio) && ratio ? value / ratio : NaN,
     nmr_ratio: ratio,
     flags: kdegFlags(k),
+    sites_used: k.sites_used ?? [],
+    sites_used_from: k.sites_used_from ?? null,
     checks: k.checks ?? [],
   };
 }

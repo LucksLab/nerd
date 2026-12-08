@@ -18,8 +18,9 @@
   import ReactivityChart from "../components/charts/ReactivityChart.svelte";
   import Spark from "../components/charts/Spark.svelte";
   import TempgradCharts from "../components/charts/TempgradCharts.svelte";
-  import TimecourseChart from "../components/charts/TimecourseChart.svelte";
-  import type { TcPoint } from "../components/charts/types";
+  import TcSites from "../components/charts/TcSites.svelte";
+  import { letter, seriesColor } from "../components/charts/series";
+  import type { TcFit, TcPoint } from "../components/charts/types";
 
   const p = $derived(ctx.experiment);
   const sc = $derived(ctx.scope);
@@ -30,7 +31,13 @@
     n.level === "reaction" ? accepted.filter((r) => r.step === "mut_count" && n.rx!.samples.some((s) => s.id === r.subject.id)) : accepted.filter((r) => r.subject.id === n.id && r.step !== "mut_count");
   const iUrl = (n: Node | null, extra: Record<string, string> = {}) => (n ? hrefOf(`/p/${p}/interpret`, { [PARAM[n.level]]: n.key, ...extra }) : `#/p/${p}/interpret`);
   const procUrl = (n: Node | null) => (n ? hrefOf(`/p/${p}/${n.level === "series" ? "series" : n.level === "group" ? "group" : n.level === "nmr" ? "reaction" : "count"}`, { [PARAM[n.level]]: n.key }) : `#/p/${p}/${defaultTab(p)}`);
-  const nodeOfR = (r: ResultSummary) => proj.ix?.byId.get(r.subject.id) ?? proj.ix?.bySample.get(r.subject.id) ?? null;
+  const nodeOfR = (r: ResultSummary) => {
+    for (const ix of [proj.ix, lab.ix[r.experiment], ...Object.values(lab.ix)]) {
+      const n = ix?.byId.get(r.subject.id) ?? ix?.bySample.get(r.subject.id);
+      if (n) return n;
+    }
+    return null;
+  };
 
   // full payloads, fetched on demand and kept
   let fulls = $state<Record<string, Result>>({});
@@ -83,13 +90,38 @@
   }
 
   // ---------------------------------------------------------------- compare
-  const cmpRs = $derived((route.q.cmp ?? "").split(",").filter(Boolean).map((s) => accepted.find((r) => r.id.endsWith(s)) ?? proj.results.find((r) => r.id.endsWith(s))).filter((r): r is ResultSummary => !!r));
-  const nameOf = (r: ResultSummary) => { const n = nodeOfR(r); return n ? (n.level === "nmr" ? n.short : n.name) : r.subject.id; };
-  const settingRows = (a: ResultSummary, b: ResultSummary) =>
-    [...new Set([...Object.keys(a.settings), ...Object.keys(b.settings)])].filter((k) => typeof a.settings[k] !== "object" || Array.isArray(a.settings[k]))
-      .map((k) => [k, String(a.settings[k] ?? "–"), String(b.settings[k] ?? "–")] as const);
+  // results from every experiment the lab view has loaded (the sidebar can tick any of them), then this one's
+  const anyResults = $derived([...Object.values(lab.accepted).flat(), ...proj.results]);
+  const cmpRs = $derived([...new Set((route.q.cmp ?? "").split(",").filter(Boolean))].map((s) => anyResults.find((r) => r.id.endsWith(s))).filter((r): r is ResultSummary => !!r));
+  /** the compared results by step, in the order first ticked */
+  const cmpSteps = $derived([...new Set(cmpRs.map((r) => r.step))].map((step) => [step, cmpRs.filter((r) => r.step === step)] as const));
+  const nameOf = (r: ResultSummary) => { const n = nodeOfR(r); const name = n ? (n.level === "nmr" ? n.short : n.name) : r.subject.id; return r.experiment && r.experiment !== p ? `${expName(r.experiment)} · ${name}` : name; };
+  const tagOf = (rs: readonly ResultSummary[], r: ResultSummary) => `${letter(rs.indexOf(r))} ${nameOf(r)}`;
+  const flat = (v: unknown) => (v === undefined || v === null ? "–" : typeof v === "object" ? JSON.stringify(v) : String(v));
+  /** settings by key (nested ones as key.sub), one column per result */
+  function settingRows(rs: readonly ResultSummary[]): [string, string[]][] {
+    const flatten = (o: Record<string, unknown>, pre = ""): [string, unknown][] => Object.entries(o ?? {}).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flatten(v as Record<string, unknown>, `${pre}${k}.`) : [[`${pre}${k}`, v] as [string, unknown]]));
+    const maps = rs.map((r) => new Map(flatten(r.settings as Record<string, unknown>)));
+    const keys = [...new Set(maps.flatMap((m) => [...m.keys()]))].filter((k) => k !== "notes" && !k.startsWith("notes."));
+    return keys.map((k) => [k, maps.map((m) => flat(m.get(k)))]);
+  }
   function doneCompare() { ui.icmp = []; location.hash = `#/p/${p}/interpret`; }
   const siteOf = (f: Result<TimecoursePayload> | null) => +(route.q.site || f?.payload.sites[Math.min(28, (f?.payload.sites.length ?? 1) - 1)]?.site || 0);
+
+  // ---------------------------------------------------------------- sites for the time courses (?sites=12,15)
+  const MAXSITES = 12;
+  function sitesFor(f: Result<TimecoursePayload> | null): number[] {
+    const listed = (route.q.sites ?? "").split(",").filter((s) => s.trim() !== "").map(Number).filter(Number.isFinite);
+    return listed.length ? listed.slice(0, MAXSITES) : [siteOf(f)];
+  }
+  function setSites(list: number[]) { setQ({ sites: list.length ? list.join(",") : "", site: "" }); }
+  function pickSite(current: number[], site: number, add: boolean) {
+    if (!add) return setSites([site]);
+    const next = current.includes(site) ? current.filter((s) => s !== site) : [...current, site].sort((a, b) => a - b).slice(0, MAXSITES);
+    setSites(next.length ? next : [site]);
+  }
+  const tcFit = (n: Node | null, r: ResultSummary, f: Result<TimecoursePayload>, color: string, label: string): TcFit =>
+    ({ p: f.payload, label, color, pointsAt: (site) => (n ? pointsOf(n, r, site) : []) });
 </script>
 
 {#snippet emptyFor(label: string, n: Node | null)}
@@ -118,55 +150,54 @@
   <div class="row between" style="margin-bottom:12px">
     <div>
       <h1>Compare</h1>
-      <div class="muted">{#each cmpRs as r, i (r.id)}<b>{"AB"[i] ?? i + 1}</b> {nameOf(r)} · {r.step === "tempgrad" ? `${r.settings.mode} · ` : ""}{vlabel(r)}&nbsp;&nbsp; {/each}</div>
+      <div class="muted">{cmpRs.length} result{cmpRs.length === 1 ? "" : "s"}{cmpSteps.length > 1 ? `, ${cmpSteps.length} kinds: each kind is compared on its own` : ""}</div>
     </div>
     <button class="btn ghost" onclick={doneCompare}>Done</button>
   </div>
   {#if cmpRs.length < 2}
-    <div class="empty">Pick two accepted results to compare.</div>
+    <div class="empty">Tick two or more accepted results to compare, in the sidebar or on the cards.</div>
   {:else}
-    {@const a = cmpRs[0]}
-    {@const b = cmpRs[1]}
-    {#if a.step !== b.step}
-      <div class="notice">A {STEPNAME[a.step].toLowerCase()} and a {STEPNAME[b.step].toLowerCase()} can't be compared directly. Pick two of the same level.</div>
-    {:else}
-      {@const fa = need(a.id)}
-      {@const fb = need(b.id)}
-      {#if !fa || !fb}
-        <div class="loading">Loading…</div>
-      {:else if a.step === "tempgrad" && a.settings.mode !== b.settings.mode}
-        <div class="notice" style="margin-bottom:12px">Different fit modes: shown side by side.</div>
-        <div class="i2"><div>{@render tempgrad(a)}</div><div>{@render tempgrad(b)}</div></div>
-      {:else if a.step === "tempgrad"}
-        <TempgradCharts p={fa.payload as TempgradPayload} mode={String(a.settings.mode)} label="A {vlabel(a)}" used={usedOf(a)} cmp={fb.payload as TempgradPayload} cmpLabel="B {vlabel(b)}" />
-      {:else if a.step === "timecourse"}
-        {@const na = nodeOfR(a)}
-        <RatesChart p={fa.payload as TimecoursePayload} label="A {nameOf(a)}" cmp={fb.payload as TimecoursePayload} cmpLabel="B {nameOf(b)}" />
-        {#if na}
-          <div style="margin-top:16px"><TimecourseChart p={fa.payload as TimecoursePayload} points={pointsOf(na, a, siteOf(fa as Result<TimecoursePayload>))} label="A {nameOf(a)}" cmp={fb.payload as TimecoursePayload} cmpLabel="B {nameOf(b)}" /></div>
+    {#each cmpSteps as [step, rs] (step)}
+      {@const fs = rs.map((r) => need(r.id))}
+      <section class="cmpstep" data-step={step}>
+        {#if cmpSteps.length > 1}<h2 class="sh">{STEPNAME[step]}</h2>{/if}
+        <div class="row wrap" style="gap:10px;margin-bottom:10px">{#each rs as r, i (r.id)}<span class="cmptag"><i style="background:{seriesColor(i)}"></i><b>{letter(i)}</b> {nameOf(r)} <span class="faint">· {r.step === "tempgrad" ? `${r.settings.mode} · ` : ""}{vlabel(r)}</span></span>{/each}</div>
+        {#if rs.length < 2}
+          <div class="notice">Only one {STEPNAME[step].toLowerCase()} is ticked; tick another to compare it.</div>
+        {:else if fs.some((f) => !f)}
+          <div class="loading">Loading…</div>
+        {:else if step === "timecourse"}
+          {@const f0 = fs[0] as Result<TimecoursePayload>}
+          {@const sites = sitesFor(f0)}
+          <div class="i2tc">
+            <div><RatesChart p={f0.payload} label={tagOf(rs, rs[0])} others={rs.slice(1).map((r, i) => ({ p: (fs[i + 1] as Result<TimecoursePayload>).payload, label: tagOf(rs, r) }))} picked={sites} onpick={(site, add) => pickSite(sites, site, add)} /></div>
+            <div><TcSites {sites} onsites={setSites} fits={rs.map((r, i) => tcFit(nodeOfR(r), r, fs[i] as Result<TimecoursePayload>, seriesColor(i), tagOf(rs, r)))} /></div>
+          </div>
+        {:else if step === "mut_count" && rs.length === 2}
+          <ReactivityChart r={(fs[0]!.payload as MutCountPayload).reactivity} cmp={(fs[1]!.payload as MutCountPayload).reactivity} label={tagOf(rs, rs[0])} cmpLabel={tagOf(rs, rs[1])} />
+        {:else if step === "mut_count"}
+          <div class="col" style="gap:12px">{#each rs as r, i (r.id)}<div><div class="row" style="gap:6px;margin-bottom:4px"><b>{letter(i)}</b> {nameOf(r)}</div><ReactivityChart r={(fs[i]!.payload as MutCountPayload).reactivity} label={tagOf(rs, r)} /></div>{/each}</div>
+        {:else if step === "tempgrad" && rs.length === 2 && rs[0].settings.mode === rs[1].settings.mode}
+          <TempgradCharts p={fs[0]!.payload as TempgradPayload} mode={String(rs[0].settings.mode)} label={tagOf(rs, rs[0])} used={usedOf(rs[0])} cmp={fs[1]!.payload as TempgradPayload} cmpLabel={tagOf(rs, rs[1])} />
+        {:else if step === "tempgrad"}
+          {#if new Set(rs.map((r) => r.settings.mode)).size > 1}<div class="notice" style="margin-bottom:12px">Different fit modes: shown side by side.</div>{/if}
+          <div class="i2">{#each rs as r, i (r.id)}<div><div class="row" style="gap:6px;margin-bottom:4px"><b>{letter(i)}</b> {nameOf(r)}</div>{@render tempgrad(r)}</div>{/each}</div>
+        {:else}
+          <div class="i2">{#each rs as r, i (r.id)}<div><NmrTraceChart p={fs[i]!.payload as NmrPayload} sub="{letter(i)} {nameOf(r)}" /></div>{/each}</div>
         {/if}
-      {:else if a.step === "mut_count"}
-        <ReactivityChart r={(fa.payload as MutCountPayload).reactivity} cmp={(fb.payload as MutCountPayload).reactivity} label="A {nameOf(a)}" cmpLabel="B {nameOf(b)}" />
-      {:else}
-        <div class="i2">
-          {#each [a, b] as r, i (r.id)}
-            {@const f = i ? fb : fa}
-            <div><NmrTraceChart p={f.payload as NmrPayload} sub={nameOf(r)} /></div>
-          {/each}
+        <h3 class="sh">Settings</h3>
+        <div class="tablewrap">
+          <table class="t">
+            <thead><tr><th></th>{#each rs as r, i (r.id)}<th>{letter(i)}</th>{/each}</tr></thead>
+            <tbody>
+              {#each settingRows(rs) as [k, vals] (k)}
+                <tr><td class="muted">{k}</td>{#each vals as v, i (i)}<td class="mono" class:diff={i > 0 && v !== vals[0]}>{v}</td>{/each}</tr>
+              {/each}
+            </tbody>
+          </table>
         </div>
-      {/if}
-      <h3 class="sh">Settings</h3>
-      <div class="tablewrap" style="max-width:640px">
-        <table class="t">
-          <thead><tr><th></th><th>A</th><th>B</th></tr></thead>
-          <tbody>
-            {#each settingRows(a, b) as [k, va, vb] (k)}
-              <tr><td class="muted">{k}</td><td class="mono">{va}</td><td class="mono" class:diff={va !== vb}>{vb}</td></tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
+      </section>
+    {/each}
   {/if}
 
 {:else if !sc}
@@ -178,7 +209,7 @@
     {@render emptyFor(p, null)}
   {:else}
     <div class="muted" style="margin-bottom:6px">Accepted results in {expName(p)}. They're final: to change one, process it again and accept the new version.</div>
-    <div class="faint" style="margin-bottom:16px;font-size:12px">Tick any two to compare them: two groups, two people's fits, or two fit modes of one series.</div>
+    <div class="faint" style="margin-bottom:16px;font-size:12px">Tick two or more to compare them, here or in the sidebar: groups, people's fits, fit modes of one series, or mut counts.</div>
     {#if seriesCards.length}
       <h3 class="sh">Series fits</h3>
       <div class="igrid">{#each seriesCards as { n, r } (r.id)}{@render card(n, r, `${n.name} · temperature series`)}{/each}</div>
@@ -237,8 +268,12 @@
       </div>
     {/if}
     {#if f}
-      <RatesChart p={f.payload} label={sc.name} cmp={wf?.payload ?? null} cmpLabel={withNode?.name ?? ""} />
-      <div style="margin-top:16px"><TimecourseChart p={f.payload} points={pointsOf(sc, gCur, siteOf(f))} label={sc.name} cmp={wf?.payload ?? null} cmpLabel={withNode?.name ?? ""} /></div>
+      {@const sites = sitesFor(f)}
+      {@const fits = [tcFit(sc, gCur, f, seriesColor(0), sc.name), ...(withR && wf && withNode ? [tcFit(withNode, withR, wf, seriesColor(1), withNode.name)] : [])]}
+      <div class="i2tc">
+        <div><RatesChart p={f.payload} label={sc.name} cmp={wf?.payload ?? null} cmpLabel={withNode?.name ?? ""} picked={sites} onpick={(site, add) => pickSite(sites, site, add)} /></div>
+        <div><TcSites {sites} onsites={setSites} {fits} /></div>
+      </div>
     {:else}<div class="loading">Loading…</div>{/if}
   {/if}
 

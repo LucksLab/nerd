@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
@@ -217,6 +218,21 @@ def list_results(project: ProjectLike = None, *, step: Optional[str] = None, sub
                                                     and row["version"] == row["latest_version"])):
                 continue
             rows.append(row)
+        # a mut count's metrics (median depth, median mutation rate, % aligned, …), for the run table
+        counts = [r["id"] for r in rows if r["step"] == "mut_count"]
+        if counts:
+            found: Dict[str, Dict[str, float]] = {}
+            for i in range(0, len(counts), 500):
+                part = counts[i:i + 500]
+                try:
+                    for m in conn.execute("SELECT result_id, name, value FROM temp.mut_count_metrics WHERE result_id IN (%s)"
+                                          % ",".join("?" * len(part)), part):
+                        found.setdefault(str(m[0]), {})[str(m[1])] = m[2]
+                except sqlite3.Error:
+                    break
+            for r in rows:
+                if r["id"] in found:
+                    r["metrics"] = found[r["id"]]
     rows.sort(key=lambda r: (STEP_ORDER.get(r["step"], 9), _natural(r["subject"]["label"]), r["person"]["netid"],
                              r["version"]))
     return rows

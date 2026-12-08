@@ -199,7 +199,7 @@ def _cell(step: str, subjects: Iterable[str], results: _Results, excluded: Itera
         every, picked = results.subject(step, subject)
         progress = P.subject_progress(step, every, picked)
         if subject in left_out and progress.state != P.RUNNING:
-            progress = P.excluded()
+            progress = P.excluded(progress)
         cell.subjects[subject] = progress
         state = _subject_state(every, picked)
         cell.n_done += state == DONE

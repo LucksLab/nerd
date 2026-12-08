@@ -19,6 +19,7 @@ within one result; across results the default is the most recent result.
 
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 from dataclasses import dataclass, field
@@ -485,6 +486,11 @@ def group_kdeg(conn: sqlite3.Connection, result_id: str) -> Optional[Dict[str, A
         for name, value in fitted.items():
             if name.startswith("qc:"):
                 out[name[3:]] = value
+        if isinstance(fitted.get("global_sites"), str):
+            try:
+                out["global_sites"] = [(int(s), v) for s, v in json.loads(fitted["global_sites"])]
+            except (ValueError, TypeError):
+                pass
         return out
     return None
 

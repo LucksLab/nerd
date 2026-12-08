@@ -19,7 +19,7 @@ const ROUTES: [string, string, RegExp][] = [
   ["home", "#/", /Experiments/],
   ["setup", "#/setup?s=2", /Join the lab/],
   ["settings", "#/settings", /user\.netid/],
-  ["lab accepted", "#/lab", /Accepted results/],
+  ["lab accepted", "#/lab", /Saved results/],
   ["lab registry", "#/lab?tab=registry&kind=buffers", /composition/],
   ["lab sequencing runs", "#/lab?tab=registry&kind=seqruns", /260904_VH01990/],
   ["count list", `#/p/${P}/count`, /Mutation count|sequencing/i],
@@ -49,7 +49,8 @@ for (const [name, hash, text] of ROUTES) {
       h = href!;
     }
     await open(page, h);
-    await expect(page.locator("#view")).toContainText(text);
+    // New samples opens as a window over the experiment
+    await expect(page.locator(h.includes("/import") ? ".wz-body" : "#view")).toContainText(text);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 }
@@ -115,10 +116,10 @@ test("group fit: stage suggestions, re-fit, accept", async ({ page }) => {
 test("create wizard: list, read names, fill, group, import", async ({ page }) => {
   await open(page, `#/p/${P}/import?step=source`);
   await page.getByRole("button", { name: "List folder and pair reads" }).click();
-  await expect(page.locator("#view")).toContainText("84 pairs");
+  await expect(page.locator(".wz-body")).toContainText("84 pairs");
   await page.getByRole("link", { name: /Extract from names/ }).first().click();
   await page.getByRole("button", { name: "Apply to table" }).click();
-  const view = page.locator("#view");
+  const view = page.locator(".wz-body");
   for (let i = 0; i < 5 && !(await view.textContent())!.includes("84 of 84 names read"); i++) {
     const add = page.getByRole("button", { name: "Add a pattern for names like this" });
     await add.click({ timeout: 5000 });
@@ -131,7 +132,7 @@ test("create wizard: list, read names, fill, group, import", async ({ page }) =>
   // each construct name the experiment doesn't know: use the one it does
   const use = page.getByRole("button", { name: /^Use 4U_wt/ });
   while (await use.count()) { const n = await use.count(); await use.first().click(); await expect(use).toHaveCount(n - 1); }
-  await expect(page.locator("#view")).toContainText("nothing ✓");
+  await expect(page.locator(".wz-body")).toContainText("nothing ✓");
   await page.getByRole("link", { name: /Reaction groups/ }).first().click();
   await page.getByRole("button", { name: "Find time courses" }).click();
   // type the times for one group, save a ladder, then fill the rest
@@ -148,7 +149,7 @@ test("create wizard: list, read names, fill, group, import", async ({ page }) =>
   await page.getByRole("link", { name: /^\d?Create$|Create/ }).last().click();
   await expect(page.locator(".checks7 a.bad")).toHaveCount(0);
   await page.getByRole("button", { name: `Import into ${P}` }).click();
-  await expect(page.locator("#view")).toContainText("84 samples created in 12 reaction groups");
+  await expect(page.locator(".wz-body")).toContainText("84 samples created in 12 reaction groups");
 });
 
 test("create wizard: create a construct and a sequencing run the sheet names", async ({ page }) => {
@@ -156,7 +157,7 @@ test("create wizard: create a construct and a sequencing run the sheet names", a
   await page.getByRole("button", { name: "List folder and pair reads" }).click();
   await page.getByRole("link", { name: /Extract from names/ }).first().click();
   await page.getByRole("button", { name: "Apply to table" }).click();
-  const view = page.locator("#view");
+  const view = page.locator(".wz-body");
   await page.getByRole("link", { name: /Fill details/ }).first().click();
   await expect(view).toContainText("Not in this experiment or the lab registry yet");
   await page.getByRole("button", { name: /Create construct/ }).first().click();
@@ -183,7 +184,7 @@ test("create wizard: assign an existing construct, and add entries from files", 
   await page.getByRole("button", { name: "List folder and pair reads" }).click();
   await page.getByRole("link", { name: /Extract from names/ }).first().click();
   await page.getByRole("button", { name: "Apply to table" }).click();
-  const view = page.locator("#view");
+  const view = page.locator(".wz-body");
   await page.getByRole("link", { name: /Fill details/ }).first().click();
   await page.getByRole("button", { name: /Use an existing construct/ }).first().click();
   const dialog = page.getByRole("dialog", { name: "New construct" });
@@ -209,7 +210,7 @@ test("create wizard: use an existing buffer for a name the lab doesn't know", as
   await page.getByRole("button", { name: "List folder and pair reads" }).click();
   await page.getByRole("link", { name: /Extract from names/ }).first().click();
   await page.getByRole("button", { name: "Apply to table" }).click();
-  const view = page.locator("#view");
+  const view = page.locator(".wz-body");
   await page.getByRole("link", { name: /Fill details/ }).first().click();
   await view.locator(".fillbar select").selectOption("buffer");
   await view.locator(".fillbar input").fill("pH6.4_old");
@@ -324,6 +325,9 @@ test("group fit: choose the global round's sites by base and round-1 R²", async
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText(/\d+ of \d+ sites/);
   const all = Number((await rows.first().locator("td.tabnum").innerText()).match(/of (\d+)/)![1]);
+  // the defaults: A and C only, round-1 R² ≥ 0.5
+  await expect(box).toContainText("Bases A, C, R² ≥ 0.5 (the defaults)");
+  await expect(page.locator(".sh-foot")).toContainText("engine_options.global_filters.r2_threshold=0.5");
   await box.getByRole("button", { name: "A/C only", exact: true }).click();
   await expect(box.getByRole("button", { name: "A", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(box.getByRole("button", { name: "G", exact: true })).toHaveAttribute("aria-pressed", "false");
@@ -365,4 +369,160 @@ test("count page: mutations per read, every mutation and G→A", async ({ page }
   await expect(page.locator(".legend span", { hasText: "G→A only (N7)" })).toBeVisible();
   await page.locator("rect[data-series=modrate]").first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/muthist.png" });
+});
+
+test("interpret: tick three group fits in the sidebar, compare them, and pick several sites", async ({ page }) => {
+  await open(page, `#/p/${P}/interpret`);
+  const ticks = page.locator("#ltree input[type=checkbox][aria-label^='Compare']");
+  await expect(ticks.first()).toBeVisible();
+  // the group fits (the sidebar lists series, then groups, then reactions)
+  const groups = page.locator("#ltree .ti", { has: page.locator(".ltag", { hasText: "group" }) }).locator("input[type=checkbox]");
+  for (const i of [0, 1, 2]) await groups.nth(i).check();
+  await expect(page.locator(".lh", { hasText: "Saved results" })).toContainText("3 ticked");
+  await page.getByRole("link", { name: "Compare", exact: true }).click();
+  await expect(page.locator("#view h1")).toHaveText("Compare");
+  await expect(page.locator("#view .cmptag")).toHaveCount(3);
+  // rates beside the time course
+  const side = page.locator("#view .i2tc");
+  await expect(side.locator("#plot-rates")).toBeVisible();
+  await expect(side.locator("#plot-tc")).toBeVisible();
+  await expect(side.locator("#plot-rates .legend span")).toHaveCount(4); // A, B, C and the hint
+  await expect(side.locator(".tcpanel")).toHaveCount(1);
+  // shift-click two more sites on the rates chart: three time courses
+  const dots = side.locator("#plot-rates svg g[role=button]");
+  // (dispatched on the site itself: neighbouring results' dots overlap at a click's coordinates)
+  await dots.nth(5).dispatchEvent("click", { shiftKey: true });
+  await dots.nth(9).dispatchEvent("click", { shiftKey: true });
+  await expect(side.locator(".tcpanel")).toHaveCount(3);
+  await expect(side.locator(".tcpanel").first().locator("path[stroke]")).toHaveCount(3); // one curve per fit
+  // add one from the menu, remove one by its chip
+  await side.getByLabel("Add a site").selectOption({ index: 3 });
+  await expect(side.locator(".tcpanel")).toHaveCount(4);
+  await side.getByRole("button", { name: /^Remove site/ }).first().click();
+  await expect(side.locator(".tcpanel")).toHaveCount(3);
+  await page.screenshot({ path: "test-results/interpret-compare.png" });
+  // a plain click picks one site again
+  await dots.nth(2).dispatchEvent("click");
+  await expect(side.locator(".tcpanel")).toHaveCount(1);
+  await expect(page.locator("#view table.t thead th")).toHaveCount(4); // settings: key, A, B, C
+});
+
+test("interpret group: rates and time course side by side", async ({ page }) => {
+  await open(page, `#/p/${P}/interpret?g=10_1`);
+  await expect(page.locator("#view .i2tc #plot-rates")).toBeVisible();
+  await expect(page.locator("#view .i2tc #plot-tc")).toBeVisible();
+  const a = await page.locator("#view .i2tc > div").nth(0).boundingBox(), b = await page.locator("#view .i2tc > div").nth(1).boundingBox();
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(4); // side by side, not stacked
+  expect(b!.x).toBeGreaterThan(a!.x + 100);
+});
+
+test("your menu: a small window with task history, new samples, saved results and the registry", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  // the top bar: Saved results in place of History; no Tasks button (the right sidebar's arrow opens it)
+  await expect(page.locator("#top").getByRole("link", { name: "Saved results" })).toBeVisible();
+  await expect(page.locator("#top").getByRole("link", { name: "History" })).toHaveCount(0);
+  await expect(page.locator("#top").getByRole("button", { name: /Tasks/ })).toHaveCount(0);
+  await page.locator(".lb-foot .ubtn").click();
+  const menu = page.getByRole("dialog", { name: "Your menu" });
+  await expect(menu).toBeVisible();
+  for (const l of ["Task history", "New samples", "Saved results", "Lab registry", "Settings", "Keyboard shortcuts"]) await expect(menu.getByText(l, { exact: true })).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: "test-results/user-menu.png" });
+  await menu.getByText("Task history", { exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(page).toHaveURL(/\/history/);
+  await page.locator(".lb-foot .ubtn").click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Your menu" })).toHaveCount(0);
+});
+
+test("new samples: a window over the experiment, with the lab registry beside it; ✕ and Esc close it", async ({ page }) => {
+  await open(page, `#/p/${P}/import?step=source`);
+  const win = page.getByRole("dialog", { name: "New samples" });
+  await expect(win).toBeVisible();
+  await expect(page.locator("#view")).toContainText("Mutation count"); // the experiment, behind it
+  await win.getByRole("button", { name: "Lab registry" }).click();
+  const reg = win.getByRole("complementary", { name: "Lab registry" });
+  await expect(reg).toContainText("4U_wt");
+  await reg.getByRole("button", { name: "buffers" }).click();
+  await expect(reg).toContainText("pH6.5_A");
+  await page.screenshot({ path: "test-results/new-samples-window.png" });
+  await win.getByRole("button", { name: "Close New samples" }).click();
+  await expect(win).toHaveCount(0);
+  await expect(page).toHaveURL(/\/count/);
+  await open(page, `#/p/${P}/import?step=source`);
+  await page.locator("body").click({ position: { x: 5, y: 5 } }); // the scrim
+  await expect(page.getByRole("dialog", { name: "New samples" })).toHaveCount(0);
+  await open(page, `#/p/${P}/import?step=source`);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "New samples" })).toHaveCount(0);
+});
+
+test("the sidebars resize by dragging their edges, and keep their width", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  const left = page.locator("#left"), right = page.locator("#right");
+  const l0 = (await left.boundingBox())!.width, r0 = (await right.boundingBox())!.width;
+  const edge = page.getByRole("separator", { name: "Resize the left sidebar" });
+  const b = (await edge.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 80, b.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await left.boundingBox())!.width).toBeGreaterThan(l0 + 60);
+  const rEdge = page.getByRole("separator", { name: "Resize the right sidebar" });
+  const rb = (await rEdge.boundingBox())!;
+  await page.mouse.move(rb.x + rb.width / 2, rb.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(rb.x + rb.width / 2 - 60, rb.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await right.boundingBox())!.width).toBeGreaterThan(r0 + 40);
+  await page.reload();
+  await expect.poll(async () => (await left.boundingBox())!.width).toBeGreaterThan(l0 + 60); // remembered
+  await edge.dblclick();
+  await expect.poll(async () => Math.round((await left.boundingBox())!.width)).toBe(Math.round(l0));
+});
+
+test("mutation count table: construct names, run names, % aligned; dropped is QC; scope as a pill", async ({ page }) => {
+  await open(page, `#/p/${P}/count`);
+  const rows = page.locator("#view tbody tr.click");
+  await expect(rows).toHaveCount(96);
+  await expect(page.locator("#view thead")).toContainText("Aligned");
+  const first = rows.first();
+  await expect(first.locator("td").nth(1)).toContainText("4U_wt");          // the construct's display name
+  await expect(first.locator("td").nth(2)).toContainText(/#1 \d{6}_\w+/);    // the sequencing run's name
+  await expect(first.locator("td").nth(6)).toContainText("%");               // % aligned
+  // drop one from its page: back in the table it keeps its count, and QC says it was dropped
+  await first.locator("td").nth(1).locator("a").click();
+  await page.getByRole("button", { name: /Drop from fits/ }).first().click();
+  await page.locator(".why button").first().click();
+  await open(page, `#/p/${P}/count`);
+  const dropped = rows.filter({ hasText: "dropped" });
+  await expect(dropped).toHaveCount(1);
+  await expect(dropped.locator("td").nth(3)).not.toContainText("not run");
+  await expect(dropped.locator("td").nth(4)).not.toBeEmpty(); // median depth
+  // pick a group in the sidebar: the All pill becomes that group, ✕ goes back to the whole experiment
+  await open(page, `#/p/${P}/count?g=15_1`);
+  const pill = page.locator(".scopechip");
+  await expect(pill).toContainText("15_1");
+  await expect(rows).toHaveCount(7);
+  await pill.getByRole("button", { name: "Show the whole experiment" }).click();
+  await expect(page.locator(".scopechip")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "All", exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(96);
+});
+
+test("group fit: the k_deg card's R² strip outlines the sites in the global fit", async ({ page }) => {
+  await open(page, `#/p/${P}/group?g=10_1&d=1`);
+  const strip = page.locator("#plot-kdeg .r2strip");
+  await expect(strip).toBeVisible({ timeout: 10_000 });
+  const cells = strip.locator("g[data-site]");
+  const n = await cells.count();
+  expect(n).toBeGreaterThan(10);
+  const used = strip.locator("g[data-used=true]");
+  expect(await used.count()).toBeGreaterThan(0);
+  expect(await used.count()).toBeLessThan(n);
+  await expect(used.first().locator("rect.used")).toHaveCount(1);
+  await expect(strip).toContainText(/\(\d+ of \d+\)/);
+  await expect(page.locator("#plot-kdeg")).not.toContainText("global fit uses");
+  await strip.screenshot({ path: "test-results/r2strip.png" });
 });

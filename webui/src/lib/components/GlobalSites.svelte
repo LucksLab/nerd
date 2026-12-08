@@ -10,7 +10,8 @@
   import { fullResult, summaryOf } from "../stores/experiment.svelte";
   import { vlabel } from "../stores/session.svelte";
 
-  let { groups, gb, r2 }: { groups: Node[]; gb: string; r2: string } = $props();
+  /** gb and r2 are the values in effect (A/C and 0.5 unless changed); defaults says nothing was changed */
+  let { groups, gb, r2, defaults = false }: { groups: Node[]; gb: string; r2: string; defaults?: boolean } = $props();
 
   const ALL = ["A", "C", "G", "U"];
   const PRESETS: [string, string][] = [["AC", "A/C only"], ["ACG", "A/C/G"], ["ACGU", "all four"]];
@@ -21,7 +22,7 @@
   function toggle(b: string) {
     const s = new Set(bases.length ? bases : []);
     if (s.has(b)) s.delete(b); else s.add(b);
-    setQ({ gb: ALL.filter((x) => s.has(x)).join("") });
+    setQ({ gb: ALL.filter((x) => s.has(x)).join("") || "AC" });
   }
 
   type Site = { base: string; r2: number | null };
@@ -56,14 +57,14 @@
   <div class="gsrow">
     <span class="k">Bases</span>
     <span class="seg" role="group" aria-label="Bases">{#each ALL as b (b)}<button class={bases.includes(b) ? "on" : ""} aria-pressed={bases.includes(b)} onclick={() => toggle(b)}>{b}</button>{/each}</span>
-    <span class="row" style="gap:4px">{#each PRESETS as [v, l] (v)}<button class="btn ghost sm {gb === v ? 'on' : ''}" onclick={() => setQ({ gb: v })}>{l}</button>{/each}{#if gb}<button class="btn linkish" onclick={() => setQ({ gb: "" })}>use the default</button>{/if}</span>
+    <span class="row" style="gap:4px">{#each PRESETS as [v, l] (v)}<button class="btn ghost sm {gb === v ? 'on' : ''}" onclick={() => setQ({ gb: v })}>{l}</button>{/each}{#if !defaults}<button class="btn linkish" onclick={() => setQ({ gb: "", r2: "" })}>back to the defaults</button>{/if}</span>
   </div>
   <label class="gsrow">
     <span class="k">Round-1 R² ≥</span>
-    <input class="input tabnum sm" style="width:80px" placeholder="any" aria-label="Minimum round-1 R²" value={r2} oninput={(e) => setQ({ r2: (e.target as HTMLInputElement).value.trim() })} />
+    <input class="input tabnum sm" style="width:80px" placeholder="any" aria-label="Minimum round-1 R²" value={r2} oninput={(e) => { const v = (e.target as HTMLInputElement).value.trim(); setQ({ r2: v === "" ? "any" : v }); }} />
     <span class="faint">{r2bad ? "a number from 0 to 1" : r2 === "" ? "every site that fit in round 1" : "only sites whose own timecourse fit this well"}</span>
   </label>
-  <div class="faint" style="margin-top:6px">{bases.length ? `Bases ${bases.join(", ")}` : "Bases: the default (all four, unless your lab or experiment sets global_selection)"}{r2n != null && !r2bad ? `, R² ≥ ${r2n}` : ""}.</div>
+  <div class="faint" style="margin-top:6px">Bases {bases.join(", ")}{r2n != null && !r2bad ? `, R² ≥ ${r2n}` : ", any R²"}{defaults ? " (the defaults)" : ""}.</div>
   {#if groups.length}
     <table class="t gsprev"><tbody>
       {#each groups as g (g.id)}
