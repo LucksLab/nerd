@@ -13,6 +13,7 @@ import type {
   Id, ImportOutcome, Inputs, Kdeg, KdegContext, Ladder, Me, PatternPreview, Progress, ProgressState, Registry, Residuals, Result,
   ResultQuery, ResultSummary, RunRequest, ServerEvent, Settings, SheetColumn, StageRequest, Staged, Step, StepProgress, StepSpec, Task,
   TaskState, Token, Tree, TreeGroup, TreeNmrReaction, TreeReaction, TreeSample, TreeSeries,
+  QuestSsh, SetupChecks,
 } from "./types";
 import { SHEET_COLUMNS } from "./types";
 
@@ -490,8 +491,9 @@ export class HttpApi implements Api {
     return { ...x, title: x.title ?? "", loaded: x.loaded !== false };
   }
   importSheet = (e: string, path: string) => post<SheetImported>(`${E(e)}/import-sheet`, { path });
-  saveSetting = async (section: string, key: string, value: string, confirmLab = false) => {
-    await post(`/settings/value${qs({ experiment: this.current })}`, { section, key, value, confirm_lab: confirmLab });
+  saveSetting = async (section: string, key: string, value: string, confirmLab = false, experiment?: string | null) => {
+    const e = experiment === undefined ? this.current : experiment ?? undefined;
+    await post(`/settings/value${qs({ experiment: e })}`, { section, key, value, confirm_lab: confirmLab });
   };
   saveIdentity = async (name: string, netid: string) => { await post("/setup/identity", { name, netid }); };
   joinLab = async (path: string) => { await post("/setup/lab", { path }); };
@@ -500,6 +502,11 @@ export class HttpApi implements Api {
     await post("/setup/executor", { name, ssh_host, netid, account: lab.account, partition: lab.partition, container_sif: lab.containerSif, confirm_lab: lab.confirmLab ?? false });
   };
   sshAliases = async (): Promise<string[]> => (await get("/setup/ssh-aliases")).aliases ?? [];
+  labFolder = async () => (await get<{ path: string | null }>("/setup/lab-folder")).path;
+  questSsh = (netid: string) => get<QuestSsh>(`/setup/quest-ssh${qs({ netid })}`);
+  addQuestSsh = (netid: string, alias?: string) => post<{ alias: string; message: string }>("/setup/quest-ssh", { netid, alias: alias || null });
+  makeExecutorFolders = (name: string) => post<{ ok: boolean; message: string; hint?: string }>(`/setup/executor/${encodeURIComponent(name)}/folders`);
+  setupChecks = (executor = "quest") => get<SetupChecks>(`/setup/checks${qs({ executor })}`);
   addRegistryEntry = (kind: RegistryKind, fields: Record<string, string | number | string[]>) => post<{ status: string; id: string }>("/lab/registry", { kind, fields });
   checkExecutor = (name: string) => post<ExecutorCheck>(`/executors/${encodeURIComponent(name)}/check${qs({ experiment: this.current })}`);
 
@@ -659,10 +666,11 @@ export class HttpApi implements Api {
   }
   /** The lab module (A6) is not in this wave: no experiment but the ones open here has accepted results. */
   externalAccepted = async () => [];
-  async settings(): Promise<Settings> {
+  async settings(experiment?: string | null): Promise<Settings> {
     try {
-      const r = await get(`/settings${qs({ experiment: this.current })}`);
-      return { sections: (r.sections ?? []).map((s: any) => ({ section: s.section, rows: (s.rows ?? []).map((x: any) => ({ ...x, value: String(x.value ?? ""), source: SOURCE[x.source] ?? x.source, overrides: x.overrides ?? "" })) })) };
+      const e = experiment === undefined ? this.current : experiment ?? undefined;
+      const r = await get(`/settings${qs({ experiment: e })}`);
+      return { sections: (r.sections ?? []).map((s: any) => ({ section: s.section, rows: (s.rows ?? []).map((x: any) => ({ ...x, value: settingText(x.value), source: SOURCE[x.source] ?? x.source, overrides: x.overrides ?? "" })) })) };
     } catch (err) {
       if ((err as ApiError).status === 404) return { sections: [] };
       throw err;
@@ -678,6 +686,12 @@ export class HttpApi implements Api {
   }
 }
 
+/** A setting's value as its field shows it and saves it back (TOML: lists as [..], booleans as true/false). */
+function settingText(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
 /** Settings levels as the API names them, to the words the UI shows. */
 const SOURCE: Record<string, string> = { user: "you", you: "you", experiment: "experiment", lab: "lab", nerd: "built-in", default: "built-in", builtin: "built-in", "built-in": "built-in", preset: "built-in" };
 

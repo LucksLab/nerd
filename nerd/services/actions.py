@@ -261,5 +261,91 @@ def ssh_aliases() -> List[str]:
         return []
 
 
-__all__ = ["add_registry_entry", "executor_setup_status", "import_sheet", "join_lab", "open_experiment", "save_executor_login",
+def found_lab_folder() -> Optional[str]:
+    """The lab folder in your Dropbox that ``nerd setup`` offers (LucksLab/DataDrop/nerd_main), or None."""
+    from nerd.settings.lab import find_lab_folder
+
+    try:
+        found = find_lab_folder()
+    except Exception:
+        return None
+    return str(found) if found else None
+
+
+def quest_ssh(netid: Optional[str] = None, *, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """What ``nerd setup`` knows about reaching Quest from ``~/.ssh/config``.
+
+    ``reaching``: the aliases whose Host connects to Quest's login node;
+    when there is none, ``suggested`` is the alias and Host block nerd would
+    add (as ``nerd setup`` offers to), for ``netid``.
+    """
+    from nerd.settings.sshconfig import (QUEST_LOGIN, aliases_reaching, free_alias, quest_host_block,
+                                         read_host_entries, ssh_config_path)
+
+    path = ssh_config_path(environ)
+    try:
+        entries = read_host_entries(path)
+    except OSError:
+        entries = []
+    reaching = aliases_reaching(QUEST_LOGIN, entries)
+    out: Dict[str, Any] = {"config": str(path), "login": QUEST_LOGIN, "reaching": reaching, "suggested": None}
+    if not reaching and netid:
+        alias = free_alias(entries, "quest")
+        out["suggested"] = {"alias": alias, "block": quest_host_block(netid, alias)}
+    return out
+
+
+def add_quest_ssh_host(netid: str, alias: Optional[str] = None, *,
+                       environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Add the Quest ``Host`` block to ``~/.ssh/config`` (as ``nerd setup`` does after a yes); its alias."""
+    from nerd.settings.sshconfig import (append_host_block, free_alias, quest_host_block, read_host_entries,
+                                         ssh_config_path, validate_alias)
+    from nerd.settings.user import validate_netid
+
+    netid = validate_netid(netid)
+    path = ssh_config_path(environ)
+    try:
+        entries = read_host_entries(path)
+    except OSError:
+        entries = []
+    alias = validate_alias(alias) if alias else free_alias(entries, "quest")
+    written = append_host_block(quest_host_block(netid, alias), path)
+    return {"status": "saved", "alias": alias, "config": str(written),
+            "message": "Added Host %s to %s. Log in once with `ssh %s` (password and Duo); nerd then "
+                       "reuses that login for 15 minutes." % (alias, written, alias)}
+
+
+def make_executor_folders(name: str = "quest", *, runner_factory: Any = None,
+                          environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """``mkdir -p`` the executor's task and container folders on the cluster (``nerd setup`` offers this)."""
+    from nerd.settings.errors import SettingsError
+    from nerd.settings.executors import executor_profile_for
+    from nerd.settings.remote import make_dirs
+    from nerd.settings.services import settings_for
+
+    settings = settings_for(None, environ=environ)
+    profile = executor_profile_for(name, settings)
+    alias = profile.options.get("host")
+    if not alias:
+        raise SettingsError("Executor %r has no SSH alias yet." % name, hint="Save your SSH alias first.")
+    folders = [f for f in (profile.options.get("remote_base_dir"), profile.options.get("container_cache_dir")) if f]
+    made = make_dirs(str(alias), folders, runner_factory=runner_factory)
+    return {"status": "saved" if made["ok"] else "failed", **made}
+
+
+def setup_checks(name: Optional[str] = "quest", *, runner_factory: Any = None,
+                 environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """The checks ``nerd setup`` ends with: you, the lab, then the executor (SSH, Slurm, folders, image)."""
+    from nerd.settings.executors import plain_summary
+    from nerd.settings.services import settings_for
+    from nerd.settings.wizard import setup_checks as checks
+
+    settings = settings_for(None, environ=environ)
+    executor = name if name and name in settings.executor_names() else None
+    report = checks(settings, executor, runner_factory=runner_factory)
+    data = report.to_dict()
+    return {"summary": plain_summary(report), "checks": data.get("checks", data), "executor": executor}
+
+
+__all__ = ["found_lab_folder", "add_registry_entry", "add_quest_ssh_host", "make_executor_folders", "quest_ssh", "setup_checks", "executor_setup_status", "import_sheet", "join_lab", "open_experiment", "save_executor_login",
            "save_identity", "save_setting", "ssh_aliases"]

@@ -774,3 +774,57 @@ body.resizing #app { transition: none; }
 .r2scale i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; }
 .r2scale i.grad { width: 48px; background: linear-gradient(90deg, var(--seq-1), var(--seq-7)); }
 i.r2used { display: inline-block; width: 12px; height: 10px; border-radius: 3px; border: 2px solid var(--accent); margin-right: 4px; vertical-align: -1px; }
+
+/* first-run setup: Quest in three steps, and the closing checks */
+.qs-h { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 16px 0 2px; }
+.qs-cmd { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+.setup-checks { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+
+/* ================= Settings, as VS Code's or the Claude app's ================= */
+.st-wrap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; max-width: 1080px; }
+.st-nav { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+.st-nl { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: 8px; cursor: pointer; color: var(--ink); }
+.st-nl b { font-size: 13px; font-weight: 600; } .st-nl span { font-size: 11px; color: var(--ink-3); }
+.st-nl:hover { background: var(--surface-2); } .st-nl.on { background: var(--surface-3); }
+.st-main { min-width: 0; padding-bottom: 40vh; }
+.st-top { position: sticky; top: calc(-1 * var(--sp5)); z-index: 3; background: var(--page); margin-top: calc(-1 * var(--sp5)); padding: var(--sp5) 0 12px; }
+.st-search { width: 100%; font-size: 14px; padding: 8px 12px; }
+.st-scope { font-size: 12px; }
+.st-scopebar { display: flex; align-items: center; gap: 14px; margin-top: 10px; flex-wrap: wrap; }
+.st-tabs { display: inline-flex; border-bottom: 1px solid var(--line); }
+.st-tabs button { border: 0; background: none; padding: 6px 12px; font-size: 13px; color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.st-tabs button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.st-tabs button:disabled { opacity: .45; cursor: default; }
+.st-sec { scroll-margin-top: 90px; margin-bottom: 30px; }
+.st-sec h2 { font-size: 18px; margin: 10px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.st-h2sub { font: 400 12px var(--mono); margin-left: 6px; }
+.st-group { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); padding: 2px 16px; margin-top: 12px; }
+.st-gh { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); margin: 12px 0 2px; font-weight: 600; }
+.st-note { font-size: 12px; color: var(--ink-2); margin: 2px 0 6px; }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); }
+.st-group > .st-row:first-of-type, .st-gh + .st-row, .st-note + .st-row { border-top: 0; }
+.st-row.set { box-shadow: inset 3px 0 0 var(--accent); margin-left: -16px; padding-left: 13px; }
+.st-label { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.st-help { font-size: 12px; color: var(--ink-2); margin-top: 2px; max-width: 560px; }
+.st-key { font-size: 11px; color: var(--ink-3); margin-top: 3px; overflow-wrap: anywhere; }
+.st-ctl { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.st-ctl .input.mono { width: 240px; }
+.st-src { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: var(--surface-3); color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.st-src.you { background: color-mix(in oklab, var(--accent) 18%, var(--surface)); color: var(--accent); }
+.st-src.experiment { background: color-mix(in oklab, var(--s1) 18%, var(--surface)); color: var(--s1); }
+.st-src.lab { background: color-mix(in oklab, var(--s3) 18%, var(--surface)); color: var(--s3); }
+.st-reset { font-size: 12px; }
+.st-more { border-top: 1px solid var(--line); padding: 8px 0; }
+.st-more summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
+.st-more[open] summary { margin-bottom: 4px; }
+.st-check { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; flex-wrap: wrap; }
+.switch { position: relative; display: inline-block; width: 34px; height: 20px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch span { position: absolute; inset: 0; background: var(--line-2); border-radius: 10px; transition: background .15s; cursor: pointer; }
+.switch span::before { content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; background: var(--surface); border-radius: 50%; transition: transform .15s; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::before { transform: translateX(14px); }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch input:disabled + span { opacity: .5; }
+@media (max-width: 900px) { .st-wrap { grid-template-columns: minmax(0, 1fr); } .st-nav { position: static; flex-direction: row; flex-wrap: wrap; } }
+#view:has(.st-top) { scroll-padding-top: 150px; }

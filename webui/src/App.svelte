@@ -45,6 +45,8 @@
     ready = true;
   });
 
+  // first run (no NetID yet): the setup screens, as `nerd setup` would ask
+  $effect(() => { if (ready && session.me?.setup_needed && (route.parts[0] ?? "") === "") go("#/setup"); });
   // the experiment in the URL is the open one
   $effect(() => { if (ready && ctx.experiment) openExperiment(ctx.experiment); });
   // body classes drive the prototype's CSS

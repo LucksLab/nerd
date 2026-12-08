@@ -2,7 +2,8 @@
 
 This page makes an experiment and imports its samples: the FASTQ pairs, the
 constructs, buffers and sequencing runs they name, and the reaction groups
-they form. It assumes you have done [Set up](setup.md) on this computer.
+they form. It assumes you have done [Set up](setup.md) on this computer, including the
+Quest connection test.
 
 Every step from here on can be done in the **web app** (`nerd ui`) or in the
 **Terminal**, and each page shows both. Both read and write the same
@@ -39,8 +40,12 @@ open: the server is what talks to Quest.
 Only the experiment owner imports samples. Your FASTQ files stay where they
 are; nerd copies them to Quest when it submits a job.
 
-**Web app.** Click the **＋** next to the experiment's name in the sidebar
-(Add samples). The import has five steps, and the draft is saved as you go:
+**Web app.** An empty experiment says *No samples imported yet*: click
+**New samples…** (or the **＋** next to the experiment's name in the sidebar,
+or **New samples** in the menu under your name). The import opens as a window
+over the experiment; ✕ or Esc closes it, and the draft is saved as you go.
+Its **Lab registry** button shows the lab's constructs, buffers and
+sequencing runs beside it. The import has five steps:
 
 1. **Source.** Point it at the FASTQ folder. It lists the files and pairs R1
    with R2.

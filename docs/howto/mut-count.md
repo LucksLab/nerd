@@ -11,7 +11,15 @@ Before you start: [samples are imported](import-samples.md), and
 
 ## 1. Check Quest
 
-From inside the experiment folder:
+Check that nerd still reaches Quest before you submit (the login from setup
+lasts 15 minutes; run `ssh quest` again in the Terminal when it has run out).
+
+**Web app.** The Run dialog checks the connection when you choose **Quest**
+and says *Quest connected as abc123*; **Run on Quest** stays off until it
+does. For everything at once, use **Settings** (the menu under your name) ›
+**Quest** › **Full check**.
+
+**Terminal.** From inside the experiment folder:
 
 ```bash
 nerd executor test quest
@@ -44,8 +52,11 @@ When the lab defines `quest`, this only records the experiment's default
 The options come from the step defaults of the lab and the experiment; the
 starting values suit a first run.
 
-**Web app.** Your name (lower left) › **Settings** lists each default with
-where it comes from. Changing a value there saves it.
+**Web app.** Your name (lower left) › **Settings** › **Mutation count**
+lists each ShapeMapper option (DMS mode, amplicon, N7 counts, mutations per
+read, …) with what it does and where its value comes from. Pick **Lab** or
+**Experiment** at the top for where a change goes; a switch or a field saves
+as you change it, and **reset** puts the level below back.
 
 **Terminal.**
 

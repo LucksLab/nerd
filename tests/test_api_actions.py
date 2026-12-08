@@ -152,3 +152,33 @@ def test_add_registry_entry(api_experiment, own_lab):
     buffer = client.post("/api/lab/registry", json={"kind": "buffer", "fields": {"name": "B1", "ph": 7.0, "components": "MgCl2=10mM, NaCl=50mM"}})
     assert buffer.status_code == 200, buffer.text
     assert client.post("/api/lab/registry", json={"kind": "probe", "fields": {"name": "x", "ph": 1}}).status_code == 400
+
+
+def test_setup_adds_the_quest_host_as_nerd_setup_does(tmp_path, monkeypatch):
+    """The web app's first-run setup: no Host reaches Quest, nerd offers its block, adds it; then it is found."""
+    from nerd.services import actions
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    found = actions.quest_ssh("ekc")
+    assert found["reaching"] == [] and found["suggested"]["alias"] == "quest"
+    assert "HostName login.quest.northwestern.edu" in found["suggested"]["block"]
+    assert "User ekc" in found["suggested"]["block"] and "ControlPersist 15m" in found["suggested"]["block"]
+    added = actions.add_quest_ssh_host("ekc")
+    assert added["alias"] == "quest" and "\nHost quest\n" in (tmp_path / ".ssh" / "config").read_text()
+    again = actions.quest_ssh("ekc")
+    assert again["reaching"] == ["quest"] and again["suggested"] is None
+    # a second one gets a free alias; an alias in use is refused
+    with pytest.raises(Exception):
+        actions.add_quest_ssh_host("ekc", "quest")
+    assert actions.add_quest_ssh_host("ekc")["alias"] == "quest-nerd"
+
+
+def test_setup_routes(api_experiment, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    client = api_experiment.client
+    got = client.get("/api/setup/quest-ssh", params={"netid": "ekc"})
+    assert got.status_code == 200 and got.json()["suggested"]["alias"] == "quest"
+    made = client.post("/api/setup/quest-ssh", json={"netid": "ekc"})
+    assert made.status_code == 200 and made.json()["alias"] == "quest"
+    checks = client.get("/api/setup/checks", params={"executor": "none-such"})
+    assert checks.status_code == 200 and checks.json()["summary"]

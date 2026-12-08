@@ -9,7 +9,7 @@ in one go.
 
 ### nerd cannot connect to Quest
 
-`nerd executor test quest` (or **Test Quest** in the web app) says `cannot
+`nerd executor test quest` (or **Settings › Quest › Test connection** in the web app) says `cannot
 connect`. nerd never types a password, so log in once yourself, in another
 Terminal window:
 
